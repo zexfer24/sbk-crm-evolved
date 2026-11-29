@@ -1034,6 +1034,70 @@ describe("El turno de Seba v2: las guardas de salida", () => {
       ],
     });
 
+  describe("T1 (29/11/2026): existencia solo si la búsqueda del turno la encontró", () => {
+    const PIDE = [...CONVERSACION_VIVA, cliente("m1", "tienen casco negro?", 1)];
+
+    it("el modelo afirma «sí lo tenemos» sin haber buscado: primer intento rechazado, reintento y sale el respaldo si vuelve a fallar", async () => {
+      const m = montar({
+        historial: PIDE,
+        modelo: [{ texto: "Sí lo tenemos, ¿para qué moto es?" }, { texto: "Claro, hay disponibles en negro." }],
+      });
+
+      const resumen = await m.correr();
+
+      expect(m.generar).toHaveBeenCalledTimes(2);
+      const mensajes = m.llamadas[1].messages as { role: string; content: string }[];
+      expect(mensajes.at(-1)?.content).toContain("Reescribe tu respuesta");
+      expect(mensajes.at(-1)?.content).toContain("Sí lo tenemos");
+      // Quedan registradas las dos veces, con el fragmento que afirmaba.
+      expect(resumen.guardas).toEqual([
+        { guarda: "existencia_sin_busqueda", fragmento: "Sí lo tenemos" },
+        { guarda: "existencia_sin_busqueda", fragmento: "Claro, hay disponibles en negro." },
+      ]);
+      // Nada del modelo llegó al cliente: rige el respaldo del código y el caso no queda sin dueño.
+      expect(textos(m).join("\n")).not.toMatch(/lo tenemos|hay disponibles/i);
+      expect(m.efectos.registro.pases).toHaveLength(1);
+    });
+
+    it("si la reescritura ya no afirma, esa sale y la guarda queda registrada una vez", async () => {
+      const m = montar({
+        historial: PIDE,
+        modelo: [{ texto: "Sí lo tenemos" }, { texto: "¿Qué casco buscas y para qué moto?" }],
+      });
+
+      const resumen = await m.correr();
+
+      expect(resumen.guardas).toEqual([{ guarda: "existencia_sin_busqueda", fragmento: "Sí lo tenemos" }]);
+      expect(textos(m)).toEqual(["¿Qué casco buscas y para qué moto?"]);
+      expect(m.efectos.registro.pases).toHaveLength(0);
+    });
+
+    it("con la búsqueda encontrando stock, la línea del modelo puede decir que hay", async () => {
+      const m = cotizaYLineaDe("Sí lo tenemos, ¿lo quieres llevar?");
+
+      const resumen = await m.correr();
+
+      expect(resumen.guardas).toEqual([]);
+      expect(textos(m)[1]).toBe("Sí lo tenemos, ¿lo quieres llevar?");
+    });
+
+    it("con todo agotado, la línea del modelo NO puede decir que hay (stock 0 no es existencia)", async () => {
+      const m = montar({
+        historial: [...CONVERSACION_VIVA, cliente("m1", "precio del impermeable", 1)],
+        catalogo: cotiza([linea(ID_CASCO, "IMPERMEABLE GIVI TALLA L", 0)]),
+        modelo: [
+          { herramientas: [{ nombre: "buscarRepuesto", entrada: { query: "impermeable" } }], texto: "Sí lo tenemos en otra talla" },
+          { texto: "Ese modelo está agotado por ahora." },
+        ],
+      });
+
+      const resumen = await m.correr();
+
+      expect(resumen.guardas.map((g) => g.guarda)).toEqual(["existencia_sin_busqueda"]);
+      expect(textos(m).join("\n")).not.toContain("Sí lo tenemos");
+    });
+  });
+
   it("10a. el modelo se nombra «Seba»: una reescritura; si pasa, sale la reescrita", async () => {
     const m = cotizaYLineaDe("Soy Seba, ¿lo quieres llevar?", "¿Lo quieres llevar?");
 
@@ -1082,8 +1146,11 @@ describe("El turno de Seba v2: las guardas de salida", () => {
     expect(resumen.accion).toBe("answered");
   });
 
-  it("una cifra con fuente en la biblioteca de ESTE turno puede citarse; sin esa consulta, se frena", async () => {
-    const conFuente = montar({
+  it("T1 (29/11/2026): una cifra que solo trae la biblioteca ya NO puede citarse; solo el precio del inventario es origen de un monto", async () => {
+    // Antes (17/11/2026) la biblioteca de ESTE turno era fuente de cifras. La decisión del operador es que el
+    // ÚNICO origen válido de un monto sea el precio del inventario: la biblioteca sigue sirviendo para enlaces y
+    // textos, pero un monto citado de ahí se frena.
+    const conBiblioteca = montar({
       historial: [...CONVERSACION_VIVA, cliente("m1", "cuál es la compra mínima?", 1)],
       biblioteca: { resultados: [{ title: "Cashea", content: "La compra mínima con Cashea es de $25 BCV." }] },
       modelo: [
@@ -1091,21 +1158,20 @@ describe("El turno de Seba v2: las guardas de salida", () => {
           herramientas: [{ nombre: "consultarBiblioteca", entrada: { tema: "cashea" } }],
           texto: "La compra mínima con Cashea es de $25 BCV.",
         },
+        { texto: "Son $25 BCV de mínimo." },
       ],
     });
-    const r1 = await conFuente.correr();
-    expect(textos(conFuente)).toEqual(["La compra mínima con Cashea es de $25 BCV."]);
+    const r1 = await conBiblioteca.correr();
     expect(r1.herramientas).toContain("consultarBiblioteca");
-    expect(r1.guardas).toEqual([]);
+    expect(textos(conBiblioteca).join("\n")).not.toContain("25");
+    expect(r1.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
 
-    // 17/11/2026 (R1/C5): el 25 de la compra mínima de Cashea ya es fuente (lo trae el sufijo del prompt); la
-    // prueba de «sin fuente» usa una cifra que no está en ninguna parte del turno.
     const sinFuente = montar({
       historial: [...CONVERSACION_VIVA, cliente("m1", "cuál es la compra mínima?", 1)],
       modelo: [{ texto: "La compra mínima con Cashea es de $40 BCV." }, { texto: "Son $40 BCV de mínimo." }],
     });
     const r2 = await sinFuente.correr();
-    expect(r2.guardas.map((g) => g.guarda)).toEqual(["cifra_sin_fuente", "cifra_sin_fuente"]);
+    expect(r2.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
     // Sin texto usable, el cliente nunca queda sin respuesta ni sin dueño.
     expect(sinFuente.efectos.registro.pases).toHaveLength(1);
   });
@@ -1484,7 +1550,7 @@ describe("Las pautas del operador (P1-P11)", () => {
     const resumen = await m.correr();
 
     expect(textos(m).join("\n")).not.toContain("108");
-    expect(resumen.guardas.map((g) => g.guarda)).toEqual(["cifra_sin_fuente", "cifra_sin_fuente"]);
+    expect(resumen.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
 
     const cuota = montar({
       historial: [...CONVERSACION_VIVA, cliente("m1", "cuánto pago con cashea?", 1)],
@@ -1706,72 +1772,66 @@ describe("R1 (17/11/2026): cinco correcciones al turno halladas en la revisión 
     });
   });
 
-  describe("C5: los montos de Cashea del sufijo del prompt son fuente de la guarda de cifras", () => {
+  describe("C5 (revertido el 29/11/2026, T1): los montos de Cashea del sufijo del prompt YA NO son fuente de cifras", () => {
+    // El 17/11/2026 una línea de montos de configuración servía de fuente para que «la compra mínima es de 25 $»
+    // saliera sin reescritura. Decisión del operador (29/11/2026): el ÚNICO origen válido de un monto es el precio
+    // del inventario devuelto en el turno, y hoy no se trabaja con Cashea. Estos tests fijan lo contrario de antes.
     const historialCashea = [...CONVERSACION_VIVA, cliente("m1", "cómo es lo de cashea?", 1)];
 
-    it("«la compra mínima es de 25 $» sale tal cual, sin reescritura (una sola llamada al modelo)", async () => {
+    it("«la compra mínima es de 25 $» se frena y se pide UNA reescritura (dos llamadas al modelo)", async () => {
       const m = montar({
         historial: historialCashea,
-        modelo: [{ texto: "Con Cashea la compra mínima es de 25 $ y el envío es gratis." }],
+        modelo: [
+          { texto: "Con Cashea la compra mínima es de 25 $ y el envío es gratis." },
+          { texto: "Son 25 $ de mínimo." },
+        ],
       });
 
       const resumen = await m.correr();
 
-      expect(m.generar).toHaveBeenCalledTimes(1);
-      expect(textos(m)).toEqual(["Con Cashea la compra mínima es de 25 $ y el envío es gratis."]);
-      expect(resumen.guardas).toEqual([]);
+      expect(m.generar).toHaveBeenCalledTimes(2);
+      expect(textos(m).join("\n")).not.toContain("25");
+      expect(resumen.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
     });
 
-    it("cubre las formas en que el modelo escribe el monto («$25», «25$», «100 $» de las seis cuotas)", async () => {
+    it("ninguna forma de escribir el monto («$25», «25$», «100 $» de las seis cuotas) escapa", async () => {
       for (const texto of [
         "La compra mínima con Cashea es de $25.",
         "La compra mínima con Cashea es de 25$.",
         "Puedes pagar en seis cuotas desde 100 $.",
       ]) {
-        const m = montar({ historial: historialCashea, modelo: [{ texto }] });
+        const m = montar({ historial: historialCashea, modelo: [{ texto }, { texto }] });
         const resumen = await m.correr();
-        expect(resumen.guardas).toEqual([]);
-        expect(textos(m)).toEqual([texto]);
-        expect(m.generar).toHaveBeenCalledTimes(1);
+        expect(resumen.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
+        expect(textos(m)).not.toContain(texto);
+        expect(m.generar).toHaveBeenCalledTimes(2);
       }
     });
 
-    it("un monto con decimales se escribe como en el sufijo («25,50»)", async () => {
+    it("la reescritura sin cifra sale (el reintento resuelve)", async () => {
       const m = montar({
         historial: historialCashea,
-        datos: { config: { ...datos().config, casheaMinimoUsd: 25.5 } },
-        modelo: [{ texto: "La compra mínima con Cashea es de 25,50 $." }],
+        modelo: [{ texto: "Con Cashea la compra mínima es de 30 $." }, { texto: "Dime qué repuesto buscas y te ayudo." }],
       });
 
       const resumen = await m.correr();
 
-      expect(resumen.guardas).toEqual([]);
-      expect(m.generar).toHaveBeenCalledTimes(1);
-    });
-
-    it("una cifra que NO está en ninguna fuente («30 $») sigue disparando la guarda", async () => {
-      const m = montar({
-        historial: historialCashea,
-        modelo: [{ texto: "Con Cashea la compra mínima es de 30 $." }, { texto: "Son 30 $ de mínimo." }],
-      });
-
-      const resumen = await m.correr();
-
-      expect(resumen.guardas.map((g) => g.guarda)).toEqual(["cifra_sin_fuente", "cifra_sin_fuente"]);
+      expect(resumen.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario"]);
+      expect(textos(m)).toEqual(["Dime qué repuesto buscas y te ayudo."]);
       expect(m.generar).toHaveBeenCalledTimes(2);
     });
 
-    it("con la escalada abierta (solo biblioteca) el sufijo también trae el monto y también es fuente", async () => {
+    it("con la escalada abierta (solo biblioteca) tampoco: el monto de configuración no es fuente", async () => {
       const m = montar({
         historial: historialCashea,
         datos: { escaladaAbierta: true, esperaDeAsesor: { area: "ventas", minutos: 12 } },
-        modelo: [{ texto: "La compra mínima con Cashea es de 25 $." }],
+        modelo: [{ texto: "La compra mínima con Cashea es de 25 $." }, { texto: "Son 25 $." }],
       });
 
-      await m.correr();
+      const resumen = await m.correr();
 
-      expect(textos(m)).toEqual(["La compra mínima con Cashea es de 25 $."]);
-      expect(m.generar).toHaveBeenCalledTimes(1);
+      expect(textos(m).join("\n")).not.toContain("25 $");
+      expect(resumen.guardas.map((g) => g.guarda)).toEqual(["precio_fuera_de_inventario", "precio_fuera_de_inventario"]);
     });
   });
 });

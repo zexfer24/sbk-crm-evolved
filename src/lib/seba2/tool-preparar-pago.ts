@@ -239,8 +239,10 @@ export async function ejecutarPrepararPago(
           complementoSugerido: true,
           actualizadoEn: sesion.ahora.toISOString(),
         };
-        // El modelo va a repetir esta cifra al cliente: tiene que tener fuente en el turno.
+        // El modelo va a repetir esta cifra al cliente: tiene que tener fuente en el turno. Sale de los precios que
+        // esta llamada acaba de releer de `products`, no de lo cotizado antes.
         sesion.fuentes.push(sugerencia);
+        sesion.fuentesDeCifras.push(sugerencia);
         return sugerencia;
       }
     }
@@ -331,6 +333,8 @@ function finalizar(
   devuelto: string,
 ): string {
   sesion.fuentes.push(mensaje);
+  // El mensaje se armó con los precios que `prepararPago` releyó de `products` AHORA (nunca los cotizados antes).
+  sesion.fuentesDeCifras.push(mensaje);
   for (const l of lineas) sesion.productos.add(l.productId);
   sesion.terminado = true;
   return devuelto;

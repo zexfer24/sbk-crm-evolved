@@ -15,6 +15,8 @@ import {
 function ctx(parcial: Partial<ContextoDeSalida> = {}): ContextoDeSalida {
   return {
     fuentes: [],
+    fuentesDeCifras: [],
+    hayExistenciaEnElTurno: false,
     pasoEnEsteTurno: false,
     nombresDeAsesores: [],
     rafaga: [],
@@ -29,11 +31,12 @@ function guardaDe(texto: string, parcial: Partial<ContextoDeSalida> = {}): Guard
 }
 
 describe("GUARDAS — el orden de la lista es el orden de evaluación", () => {
-  it("lista las nueve guardas en el orden del brief", () => {
+  it("lista las diez guardas en el orden del brief", () => {
     expect([...GUARDAS]).toEqual([
       "identidad",
       "nombre_propio",
-      "cifra_sin_fuente",
+      "precio_fuera_de_inventario",
+      "existencia_sin_busqueda",
       "promesa_sin_pase",
       "estado_interno",
       "nombre_interno",
@@ -50,7 +53,7 @@ describe("GUARDAS — el orden de la lista es el orden de evaluación", () => {
   });
 
   it("un texto limpio devuelve ok", () => {
-    expect(revisarSalida("Quedan pocas, te recomiendo apartarla hoy", ctx())).toEqual({ ok: true });
+    expect(revisarSalida("Dime para qué moto es y te ayudo", ctx())).toEqual({ ok: true });
   });
 
   it("el fragmento se recorta a 120 caracteres", () => {
@@ -87,7 +90,8 @@ describe("nombre_propio (D7: «Seba» es un nombre interno)", () => {
 
   it("no se dispara con nombres de cliente o palabras que solo se le parecen", () => {
     expect(guardaDe("Hola Sebastián, ¿qué buscas para tu moto?")).toBeNull();
-    expect(guardaDe("Tenemos cebada para tu caballo")).toBeNull();
+    // Afirma existencia, así que el turno la encontró: lo que se prueba acá es que «cebada» no es «Seba».
+    expect(guardaDe("Tenemos cebada para tu caballo", { hayExistenciaEnElTurno: true })).toBeNull();
     expect(guardaDe("Sebas, dime qué buscas")).toBeNull();
   });
 
@@ -100,36 +104,70 @@ describe("nombre_propio (D7: «Seba» es un nombre interno)", () => {
   });
 });
 
-describe("cifra_sin_fuente", () => {
-  it("frena una cifra de dinero que no vino de ninguna herramienta", () => {
-    expect(guardaDe("El intercomunicador sale en 108$ BCV")).toBe("cifra_sin_fuente");
+describe("precio_fuera_de_inventario", () => {
+  it("frena una cifra de dinero que no vino del inventario", () => {
+    expect(guardaDe("El intercomunicador sale en 108$ BCV")).toBe("precio_fuera_de_inventario");
   });
 
   it("el fragmento es la cifra sin fuente", () => {
     expect(revisarSalida("Sale en $44", ctx())).toEqual({
       ok: false,
-      guarda: "cifra_sin_fuente",
+      guarda: "precio_fuera_de_inventario",
       fragmento: "44",
     });
   });
 
-  it("deja pasar el precio que devolvió la herramienta en este turno", () => {
-    const fuentes = ["Casco LS2 — $12,50 BCV (Bs. 9.850,00)"];
-    expect(guardaDe("Te sale en $12,50 BCV (Bs. 9.850,00)", { fuentes })).toBeNull();
+  it("deja pasar el precio que devolvió el inventario en este turno", () => {
+    const fuentesDeCifras = ["Casco LS2 — $12,50 BCV (Bs. 9.850,00)"];
+    expect(guardaDe("Te sale en $12,50 BCV (Bs. 9.850,00)", { fuentesDeCifras })).toBeNull();
   });
 
-  it("deja pasar una cifra que el propio cliente escribió en la ráfaga", () => {
-    expect(guardaDe("Sí, por 44$ lo tenemos", { rafaga: ["tienen alguno de 44$?"] })).toBeNull();
+  it("T1 (b): un monto que solo está en la ráfaga del cliente se rechaza", () => {
+    expect(guardaDe("Te sale en 44$", { rafaga: ["tienen alguno de 44$?"] })).toBe("precio_fuera_de_inventario");
   });
 
-  it("deja pasar una cifra de una lección o herramienta de este turno", () => {
+  it("T1 (c): un monto que solo está en `fuentes` (lección, configuración, biblioteca) se rechaza", () => {
     expect(
       guardaDe("El envío es gratis con Cashea, compra mínima de 25 $", { fuentes: ["compra mínima 25 $"] })
+    ).toBe("precio_fuera_de_inventario");
+  });
+
+  it("T1 (d): un monto que está en `fuentesDeCifras` pasa aunque no esté en ninguna otra parte", () => {
+    expect(
+      guardaDe("Son 25 $ BCV", { fuentesDeCifras: ["compra de 25 $"], fuentes: [], rafaga: [] })
     ).toBeNull();
   });
 
   it("no cuenta números sin moneda: medidas, cantidades", () => {
-    expect(guardaDe("Tenemos la medida 90/90-18, quedan 5")).toBeNull();
+    expect(guardaDe("Tenemos la medida 90/90-18, quedan 5", { hayExistenciaEnElTurno: true })).toBeNull();
+  });
+});
+
+describe("existencia_sin_busqueda", () => {
+  it("T1 (a): afirmar existencia sin que el turno la haya encontrado se rechaza", () => {
+    expect(guardaDe("Sí lo tenemos, ¿para qué moto es?")).toBe("existencia_sin_busqueda");
+  });
+
+  it("el fragmento es la oración que afirma", () => {
+    expect(revisarSalida("Hola. Hay disponibles en negro. ¿Cuántos quieres?", ctx())).toEqual({
+      ok: false,
+      guarda: "existencia_sin_busqueda",
+      fragmento: "Hay disponibles en negro.",
+    });
+  });
+
+  it("con existencia encontrada en el turno pasa", () => {
+    expect(guardaDe("Sí lo tenemos, ¿para qué moto es?", { hayExistenciaEnElTurno: true })).toBeNull();
+  });
+
+  it("no afirmar nada (pregunta, negación, servicio de la tienda) pasa sin búsqueda", () => {
+    expect(guardaDe("¿Para qué moto es?")).toBeNull();
+    expect(guardaDe("Ese modelo no lo tenemos por ahora")).toBeNull();
+    expect(guardaDe("Tenemos envío a todo el país")).toBeNull();
+  });
+
+  it("va después de precio_fuera_de_inventario: un texto con las dos violaciones devuelve la primera", () => {
+    expect(guardaDe("Sí lo tenemos en 108$")).toBe("precio_fuera_de_inventario");
   });
 });
 
@@ -294,19 +332,19 @@ describe("dato_de_pago", () => {
 describe("cashea_calculada (D4: la inicial y las cuotas las da un asesor)", () => {
   // Las cifras llevan fuente a propósito: esta guarda frena aun así la CUENTA
   // de Cashea, que no es un dato de herramienta sino un cálculo del modelo.
-  const fuentes = ["36,60 14,23 100"];
+  const fuentesDeCifras = ["36,60 14,23 100"];
 
   it("frena el caso real: «inicial $36,60 y 6 cuotas de $14,23»", () => {
-    expect(guardaDe("Con Cashea sería inicial de $36,60 y 6 cuotas de $14,23", { fuentes })).toBe(
+    expect(guardaDe("Con Cashea sería inicial de $36,60 y 6 cuotas de $14,23", { fuentesDeCifras })).toBe(
       "cashea_calculada"
     );
   });
 
   it("frena «cuotas de» con un monto en bolívares, en dólares o con decimales", () => {
-    expect(guardaDe("Son cuotas de Bs 14,23", { fuentes })).toBe("cashea_calculada");
-    expect(guardaDe("Serían cuotas de 14,23 dólares", { fuentes })).toBe("cashea_calculada");
-    expect(guardaDe("La cuota de 14,23 va cada quincena", { fuentes })).toBe("cashea_calculada");
-    expect(guardaDe("Una inicial de 36,60", { fuentes })).toBe("cashea_calculada");
+    expect(guardaDe("Son cuotas de Bs 14,23", { fuentesDeCifras })).toBe("cashea_calculada");
+    expect(guardaDe("Serían cuotas de 14,23 dólares", { fuentesDeCifras })).toBe("cashea_calculada");
+    expect(guardaDe("La cuota de 14,23 va cada quincena", { fuentesDeCifras })).toBe("cashea_calculada");
+    expect(guardaDe("Una inicial de 36,60", { fuentesDeCifras })).toBe("cashea_calculada");
   });
 
   it("frena el porcentaje junto a inicial, nivel o cuota", () => {
@@ -324,8 +362,11 @@ describe("cashea_calculada (D4: la inicial y las cuotas las da un asesor)", () =
     ).toBeNull();
   });
 
-  it("«seis cuotas desde 100 $» lo dice el sistema: pasa con ese dato en las fuentes", () => {
-    expect(guardaDe("Con Cashea tienes seis cuotas desde 100 $", { fuentes: ["100 $"] })).toBeNull();
+  it("«seis cuotas desde 100 $»: un monto de configuración ya no es fuente (T1, 29/11/2026), solo el inventario", () => {
+    expect(guardaDe("Con Cashea tienes seis cuotas desde 100 $", { fuentes: ["100 $"] })).toBe(
+      "precio_fuera_de_inventario"
+    );
+    expect(guardaDe("Con Cashea tienes seis cuotas desde 100 $", { fuentesDeCifras: ["100 $"] })).toBeNull();
   });
 
   it("nombrar Cashea o las cuotas sin calcular nada pasa", () => {
@@ -339,13 +380,13 @@ describe("falsos positivos que NO se permiten (frases reales de un vendedor)", (
     "La medida es 90/90-18",
     "Hola Sebastián, ¿qué buscas para tu moto?",
     "¿Para qué moto es? Así te confirmo si te sirve.",
-    "Sí lo tenemos, quedan 3 disponibles",
     "Atendemos de lunes a viernes de 8 a 6",
     "Te lo apartamos hasta mañana",
   ];
   for (const texto of limpios) {
     it(`deja pasar: ${texto}`, () => {
-      expect(guardaDe(texto)).toBeNull();
+      // Con existencia encontrada en el turno: esta lista prueba las demás guardas, no la de existencia.
+      expect(guardaDe(texto, { hayExistenciaEnElTurno: true })).toBeNull();
     });
   }
 });
@@ -354,7 +395,8 @@ describe("instruccionDeReescritura", () => {
   const fragmentos: Array<{ guarda: Guarda; fragmento: string }> = [
     { guarda: "identidad", fragmento: "soy un bot" },
     { guarda: "nombre_propio", fragmento: "Seba" },
-    { guarda: "cifra_sin_fuente", fragmento: "108" },
+    { guarda: "precio_fuera_de_inventario", fragmento: "108" },
+    { guarda: "existencia_sin_busqueda", fragmento: "Sí lo tenemos" },
     { guarda: "promesa_sin_pase", fragmento: "Ya pasé tu caso a un asesor" },
     { guarda: "estado_interno", fragmento: "apagada" },
     { guarda: "nombre_interno", fragmento: "Asesor 2" },

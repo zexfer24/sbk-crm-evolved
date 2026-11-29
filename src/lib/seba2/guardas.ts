@@ -20,6 +20,15 @@
 //     cuenta de memoria que ya se había prohibido en el guion).
 //   - nombre_propio: «Soy Seba».
 //   - dato_de_pago: un número de cuenta inventado por el modelo.
+//   - precio_fuera_de_inventario (antes `cifra_sin_fuente`, 29/11/2026): un monto
+//     que no salió del precio del inventario que devolvieron las herramientas
+//     en ESTE turno. El 20/9/2026 Seba repitió «108$ BCV» que un asesor había
+//     escrito 244 h antes y la tasa ya había cambiado. Desde el 29/11/2026
+//     (decisión del operador, «entrena 48 h en la sombra») ni lo que el
+//     cliente escribió, ni las lecciones, ni los montos de configuración
+//     cuentan como origen: solo el inventario, sin excepciones.
+//   - existencia_sin_busqueda (29/11/2026): «sí lo tenemos» / «hay disponible»
+//     cuando la búsqueda del turno no encontró nada con stock.
 //
 // Se REUTILIZAN, sin tocarlas, las tres guardas de v1 (`identity-guard`,
 // `price-guard`, `promise-guard`). Módulo puro a propósito, igual que ellas:
@@ -30,12 +39,14 @@
 import { revealsIdentity } from "@/lib/ai/identity-guard";
 import { findUnsourcedFigure } from "@/lib/ai/price-guard";
 import { afirmaPromesaDeAsesor } from "@/lib/ai/promise-guard";
+import { oracionQueAfirmaExistencia } from "./existencia";
 
 /** En el orden en que se evalúan: se devuelve la primera que falla. */
 export const GUARDAS = [
   "identidad",
   "nombre_propio",
-  "cifra_sin_fuente",
+  "precio_fuera_de_inventario",
+  "existencia_sin_busqueda",
   "promesa_sin_pase",
   "estado_interno",
   "nombre_interno",
@@ -47,8 +58,12 @@ export const GUARDAS = [
 export type Guarda = (typeof GUARDAS)[number];
 
 export interface ContextoDeSalida {
-  /** Textos de los que una cifra, un enlace o un dato puede salir legítimamente: lo que devolvieron las herramientas EN ESTE turno y las lecciones del equipo. */
+  /** Textos de los que un enlace o un dato de pago puede salir legítimamente: lo que devolvieron las herramientas EN ESTE turno y las lecciones del equipo. NO sirven de origen de un monto. */
   fuentes: string[];
+  /** El ÚNICO origen válido de un monto: el precio del inventario que devolvieron las herramientas EN ESTE turno (`buscarRepuesto`, `prepararPago`). */
+  fuentesDeCifras: string[];
+  /** ¿La búsqueda de este turno encontró algún producto con stock? Sin eso no se afirma existencia. */
+  hayExistenciaEnElTurno: boolean;
   /** ¿Este turno ya le pasó el caso a un asesor (o había una escalada abierta)? */
   pasoEnEsteTurno: boolean;
   /** `display_name` de los asesores, para que el modelo no nombre a ninguno. */
@@ -244,8 +259,13 @@ const REGLAS: readonly Regla[] = [
     revisar: (v) => NOMBRE_PROPIO.exec(v.original)?.[0] ?? null,
   },
   {
-    guarda: "cifra_sin_fuente",
-    revisar: (v, ctx) => findUnsourcedFigure(v.original, [...ctx.fuentes, ...ctx.rafaga]),
+    // Solo `fuentesDeCifras`: ni la ráfaga del cliente, ni las lecciones, ni la configuración.
+    guarda: "precio_fuera_de_inventario",
+    revisar: (v, ctx) => findUnsourcedFigure(v.original, ctx.fuentesDeCifras),
+  },
+  {
+    guarda: "existencia_sin_busqueda",
+    revisar: (v, ctx) => (ctx.hayExistenciaEnElTurno ? null : oracionQueAfirmaExistencia(v.original)),
   },
   {
     guarda: "promesa_sin_pase",
@@ -316,8 +336,10 @@ export function instruccionDeReescritura(veredicto: { guarda: Guarda; fragmento:
       return `Reescribe tu respuesta sin decir ${cita}: no te describas ni digas qué eres; céntrate en ayudar con lo que el cliente pidió.`;
     case "nombre_propio":
       return "Reescribe tu respuesta sin presentarte con ningún nombre propio: no digas cómo te llamas.";
-    case "cifra_sin_fuente":
-      return `Reescribe tu respuesta sin la cifra ${cita}: no puedes dar ese monto; si hace falta, di que un asesor lo confirma.`;
+    case "precio_fuera_de_inventario":
+      return `Reescribe tu respuesta sin la cifra ${cita}: ese monto no salió del precio del inventario de esta consulta, así que no lo des; si hace falta, di que un asesor lo confirma.`;
+    case "existencia_sin_busqueda":
+      return `Reescribe tu respuesta sin decir ${cita}: no afirmes que hay existencia de un repuesto si la búsqueda de este turno no lo encontró con stock; si no buscaste, busca el repuesto o pregúntale al cliente qué repuesto necesita.`;
     case "promesa_sin_pase":
       return `Reescribe tu respuesta sin decir ${cita}: todavía no le has pasado el caso a nadie, así que no prometas que un asesor lo atiende.`;
     case "estado_interno":

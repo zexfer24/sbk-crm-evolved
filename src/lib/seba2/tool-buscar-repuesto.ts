@@ -30,8 +30,8 @@ import type { SesionDeTurno } from "./sesion";
 //      precios» y «Nunca digas cuántas unidades hay». Si el modelo ve el precio
 //      y el stock en la salida, termina copiándolos o redondeándolos: por eso
 //      la salida de esta herramienta no trae ninguno de los dos. Los precios
-//      siguen existiendo, pero en `sesion.fuentes` (la fuente de las cifras que
-//      dejan pasar las guardas de salida) y en el bloque que arma el código
+//      siguen existiendo, pero en `sesion.fuentesDeCifras` (el único origen de un
+//      monto para las guardas de salida; también en `sesion.fuentes`) y en el bloque que arma el código
 //      (`armarCotizacion` con `existencia: "sin_cantidad"`).
 //
 // Esta herramienta NO envía nada al cliente: el turno arma la salida.
@@ -244,8 +244,10 @@ export function buildBuscarRepuestoV2(deps: DepsDeBusqueda) {
       const { caso, lineas, avisos } = casoDeLaLlamada(antes, catalogOutcome, salidaV1);
 
       for (const linea of lineas) sesion.productos.add(linea.productId);
-      // La salida de v1 trae los precios: es la fuente de las cifras del turno.
-      sesion.fuentes.push(JSON.stringify(salidaV1));
+      // La salida de v1 trae los precios del inventario: es la fuente de las cifras del turno.
+      const textoDeSalida = JSON.stringify(salidaV1);
+      sesion.fuentes.push(textoDeSalida);
+      sesion.fuentesDeCifras.push(textoDeSalida);
 
       return {
         productos: lineas.map((l) => ({

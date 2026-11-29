@@ -33,6 +33,11 @@ export interface DepsDePase {
   rafaga: string[];
   /** `display_name` de los asesores, para que el modelo no nombre a ninguno. */
   nombresDeAsesores: string[];
+  /**
+   * ¿La búsqueda de este turno encontró algo con stock? Es una función porque la herramienta se arma ANTES de que
+   * el modelo busque: se consulta al momento de revisar el mensaje (T1, 29/11/2026).
+   */
+  hayExistenciaEnElTurno: () => boolean;
 }
 
 const AVISO_YA_PASADO = "El caso ya está con un asesor: no lo pases de nuevo.";
@@ -55,6 +60,8 @@ export async function ejecutarPase(
   // texto fijo del área: el pase no se frena por una frase mal redactada.
   const veredicto = revisarSalida(entrada.mensajeAlCliente, {
     fuentes: sesion.fuentes,
+    fuentesDeCifras: sesion.fuentesDeCifras,
+    hayExistenciaEnElTurno: deps.hayExistenciaEnElTurno(),
     pasoEnEsteTurno: true,
     nombresDeAsesores: deps.nombresDeAsesores,
     rafaga: deps.rafaga,

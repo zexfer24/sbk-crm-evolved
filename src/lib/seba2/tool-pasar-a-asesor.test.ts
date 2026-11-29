@@ -22,7 +22,13 @@ function montar(guion: GuionDeMemoria = {}, sesionParcial: { escaladaAbierta?: b
     cuandoAbre: null,
     ahora: AHORA,
   });
-  const deps: DepsDePase = { effects, sesion, rafaga: ["quiero comprar las pastillas"], nombresDeAsesores: ["Pedro"] };
+  const deps: DepsDePase = {
+    effects,
+    sesion,
+    rafaga: ["quiero comprar las pastillas"],
+    nombresDeAsesores: ["Pedro"],
+    hayExistenciaEnElTurno: () => false,
+  };
   return { effects, sesion, deps };
 }
 
@@ -70,6 +76,19 @@ describe("ejecutarPase", () => {
     expect(sesion.guardas[0].guarda).toBe("identidad");
     // Y aun así el caso se asignó, antes del envío.
     expect(effects.registro.secuencia).toEqual(["pasarAAsesor", "enviarTexto"]);
+  });
+
+  it("T1 (29/11/2026): afirmar existencia en el mensaje del pase exige que la búsqueda del turno la haya encontrado", async () => {
+    const sin = montar();
+    await ejecutarPase(sin.deps, { ...ENTRADA, mensajeAlCliente: "Sí lo tenemos, ya te paso con ventas." });
+    expect(sin.effects.registro.mensajes[0]).toMatchObject({ texto: TEXTO_PASE.ventas, origen: "fijo" });
+    expect(sin.sesion.guardas.map((g) => g.guarda)).toEqual(["existencia_sin_busqueda"]);
+
+    const con = montar();
+    con.deps.hayExistenciaEnElTurno = () => true;
+    await ejecutarPase(con.deps, { ...ENTRADA, mensajeAlCliente: "Sí lo tenemos, ya te paso con ventas." });
+    expect(con.effects.registro.mensajes[0].texto).toBe("Sí lo tenemos, ya te paso con ventas.");
+    expect(con.sesion.guardas).toEqual([]);
   });
 
   it("con la tienda cerrada manda un segundo mensaje con cuándo abre", async () => {

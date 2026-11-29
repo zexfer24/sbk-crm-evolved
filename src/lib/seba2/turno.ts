@@ -701,6 +701,7 @@ function construirHerramientas(c: Corrida, renglones: RenglonDeNota[], soloBibli
     sesion,
     rafaga: rafaga.lineas,
     nombresDeAsesores: datos.nombresDeAsesores,
+    hayExistenciaEnElTurno: () => hayExistenciaEnElTurno(c),
   });
   herramientas[NOMBRE_RECIBIR_COMPROBANTE] = vigilar(c, NOMBRE_RECIBIR_COMPROBANTE, recibirComprobanteTool);
   herramientas[NOMBRE_PASAR_A_ASESOR] = vigilar(c, NOMBRE_PASAR_A_ASESOR, pasarAAsesor);
@@ -724,24 +725,6 @@ function sumarUso(c: Corrida, usage: unknown): void {
   };
 }
 
-/** 25 → «25»; 25.5 → «25,50»: el mismo formato con que `prompt.ts` escribe los montos de Cashea en el sufijo. */
-function montoCashea(monto: number): string {
-  return Number.isInteger(monto) ? String(monto) : monto.toFixed(2).replace(".", ",");
-}
-
-/**
- * Los montos de Cashea que el sufijo del prompt le da al modelo (compra mínima y desde cuánto hay seis cuotas) y
- * que el guion le permite decir son FUENTE de la guarda de cifras: sin esto `cifra_sin_fuente` frenaba una
- * respuesta correcta («la compra mínima es de 25 $»), provocaba una reescritura y a veces un pase innecesario
- * (observado en el arnés, R1/C5, 17/11/2026). La guarda compara el NÚMERO sin importar la forma («25 $», «$25»,
- * «25$»), así que una sola línea con los dos montos cubre cómo los escriba el modelo. Una vez por turno.
- */
-function agregarFuenteDeCashea(c: Corrida): void {
-  const { casheaMinimoUsd, casheaSeisCuotasDesdeUsd } = c.datos.config;
-  const linea = `Cashea: envío gratis · compra mínima ${montoCashea(casheaMinimoUsd)} $ · seis cuotas desde ${montoCashea(casheaSeisCuotasDesdeUsd)} $`;
-  if (!c.sesion.fuentes.includes(linea)) c.sesion.fuentes.push(linea);
-}
-
 /**
  * Llama al modelo con el guion de v2 y devuelve lo que escribió (`""` si el turno ya se resolvió por
  * código). Si `generar` LANZA: sin nada enviado todavía, relanza (quien llama reintenta; no hay texto a
@@ -751,7 +734,6 @@ function agregarFuenteDeCashea(c: Corrida): void {
 async function redactar(c: Corrida, opciones: { soloBiblioteca: boolean }): Promise<string> {
   const renglones = await renglonesDelEstado(c);
   c.system = buildSeba2Instructions(contextoDelPrompt(c, renglones));
-  agregarFuenteDeCashea(c);
   const tools = construirHerramientas(c, renglones, opciones.soloBiblioteca);
   const modelo = c.deps.modelo("redactar");
   const generar = c.deps.generar as unknown as ModeloGenerar;
@@ -831,6 +813,11 @@ async function pasarPorCodigo(c: Corrida, nota: string): Promise<void> {
 
 // ------------------------------- 9. Guardas ---------------------------------
 
+/** ¿La búsqueda de ESTE turno encontró algún producto con stock? Sin eso, Seba no afirma existencia. */
+function hayExistenciaEnElTurno(c: Corrida): boolean {
+  return c.catalogOutcome.cotizacion.some((linea) => linea.stock > 0);
+}
+
 /**
  * Revisa un texto del modelo. Si falla: lo anota en la sesión, pide UNA reescritura y la revisa. Devuelve el
  * texto (original o reescrito) que puede salir, o `null` si ninguno pasa y rige el respaldo del código.
@@ -839,6 +826,8 @@ async function pasarGuardas(c: Corrida, texto: string): Promise<string | null> {
   const revisar = (t: string): VeredictoDeSalida =>
     revisarSalida(t, {
       fuentes: c.sesion.fuentes,
+      fuentesDeCifras: c.sesion.fuentesDeCifras,
+      hayExistenciaEnElTurno: hayExistenciaEnElTurno(c),
       // Con la escalada abierta «un asesor te atiende» es verdad: ya hay quien atienda.
       pasoEnEsteTurno: c.sesion.paso !== null || c.sesion.escaladaAbierta,
       nombresDeAsesores: c.datos.nombresDeAsesores,
@@ -948,8 +937,10 @@ async function cargarFotoDe(c: Corrida): Promise<(productId: string) => string |
 }
 
 async function entregarCotizacion(c: Corrida, plan: Extract<PlanDeSalida, { tipo: "cotizacion" }>): Promise<void> {
-  // El bloque es lo que el cliente ve: de aquí pueden salir las cifras que cite la línea del modelo.
+  // El bloque es lo que el cliente ve y sale de las líneas del inventario (`formatQuote`, `usdFromBs`): de aquí
+  // pueden salir las cifras que cite la línea del modelo.
   c.sesion.fuentes.push(plan.bloque);
+  c.sesion.fuentesDeCifras.push(plan.bloque);
 
   const linea = await lineaDeCierre(c, plan);
   const items = armarItemsDeCotizacion(plan, linea);
@@ -1050,7 +1041,13 @@ async function pasarPorRedDeSeguridad(c: Corrida, huboBusqueda: boolean): Promis
     : `El modelo no dejó una respuesta para el cliente. El cliente escribió: ${cita}`;
   log.warn("seba2_salida_vacia", { conversationId: c.entrada.conversationId, motivo });
   await ejecutarPase(
-    { effects: c.fx, sesion: c.sesion, rafaga: c.rafaga.lineas, nombresDeAsesores: c.datos.nombresDeAsesores },
+    {
+      effects: c.fx,
+      sesion: c.sesion,
+      rafaga: c.rafaga.lineas,
+      nombresDeAsesores: c.datos.nombresDeAsesores,
+      hayExistenciaEnElTurno: () => hayExistenciaEnElTurno(c),
+    },
     { motivo, nota: nota.slice(0, NOTA_MAX_CARACTERES), mensajeAlCliente: TEXTO_PASE[areaDeMotivo(motivo)] }
   );
   c.detalle.push("El modelo no dejó respuesta: el caso se pasó por código.");

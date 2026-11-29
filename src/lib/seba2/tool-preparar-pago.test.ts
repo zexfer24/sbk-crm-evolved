@@ -134,6 +134,8 @@ describe("prepararPago — datos de pago de contado", () => {
     expect(sesion.herramientas).toEqual([NOMBRE_PREPARAR_PAGO]);
     expect(sesion.productos.has(ID)).toBe(true);
     expect(sesion.fuentes).toEqual([fx.registro.mensajes[0].texto]);
+    // T1 (29/11/2026): el mensaje, armado con los precios releídos de `products`, es origen válido de un monto.
+    expect(sesion.fuentesDeCifras).toEqual([fx.registro.mensajes[0].texto]);
     expect(salida).toBe("Listo: el resumen y los datos de pago ya se enviaron. No escribas nada más.");
   });
 
@@ -143,6 +145,24 @@ describe("prepararPago — datos de pago de contado", () => {
     expect(fx.registro.carrito).toEqual([{ productId: ID, cantidad: 1, priceKind: "estandar" }]);
     expect(sesion.estado).toMatchObject({ priceKind: "estandar", totalUsd: 33, ciudad: "Barinas", entrega: "envio" });
     expect(fx.registro.mensajes[0].texto).toContain("Total con envío MRW incluido: ");
+  });
+
+  it("T1 (29/11/2026): un producto cotizado antes a 10 $ y hoy a 12 $ se cobra a 12 $ (precio más reciente, nunca el cotizado)", async () => {
+    // Hoy en `products`: 12 $. Lo cotizado antes (otro turno) a 10 $ está en `yaCotizados` solo como id: el precio
+    // jamás se guarda con la cotización, y lo que el turno tenía como fuente de cifras de aquella cotización tampoco
+    // se usa para cobrar.
+    const { deps, fx, sesion } = montar([producto({ price: 12 })]);
+    sesion.fuentesDeCifras.push("CASCO FRANKIE NEGRO MATE — $10,00 BCV (Bs. 400,00)");
+
+    await ejecutarPrepararPago(deps, pedir(ID, "pago_movil"));
+
+    const mensaje = fx.registro.mensajes[0].texto;
+    expect(mensaje).toContain("Total: $12,00 BCV (Bs. 480,00)");
+    expect(mensaje).not.toContain("10,00");
+    expect(sesion.estado).toMatchObject({ totalUsd: 12, totalBs: 480 });
+    // El carrito guarda producto, cantidad y tipo de precio, nunca el precio: se factura el vigente.
+    expect(fx.registro.carrito).toEqual([{ productId: ID, cantidad: 1, priceKind: "promocion" }]);
+    expect(JSON.stringify(fx.registro.carrito)).not.toMatch(/10|12/);
   });
 
   it("un envío fallido no pasa a asesor ni marca terminado", async () => {
@@ -192,6 +212,7 @@ describe("prepararPago — Cashea (D1)", () => {
     expect(primera).toContain("compra mínima de Cashea");
     expect(primera).toContain("UNA vez");
     expect(sesion.fuentes).toContain(primera);
+    expect(sesion.fuentesDeCifras).toContain(primera);
 
     const segunda = await ejecutarPrepararPago(deps, pedir(ID, "cashea"));
     expect(fx.registro.secuencia).toEqual(["guardarCarrito", "enviarTexto", "pasarAAsesor"]);

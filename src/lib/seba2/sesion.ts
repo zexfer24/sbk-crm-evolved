@@ -29,6 +29,12 @@ export interface SesionDeTurno {
   productos: Set<string>;
   /** Lo que devolvieron las herramientas en este turno: de ahí puede salir una cifra o un enlace. */
   fuentes: string[];
+  /**
+   * El ÚNICO origen válido de un monto (T1, 29/11/2026): el precio del inventario que devolvieron las herramientas
+   * en este turno (`buscarRepuesto`, `prepararPago`, el bloque de cotización). Un subconjunto de `fuentes`: la
+   * biblioteca, las lecciones y la configuración NO entran acá.
+   */
+  fuentesDeCifras: string[];
   /** Guardas de salida que se dispararon. */
   guardas: GuardaDisparada[];
   /** Si la tienda está abierta ahora y, si no, cuándo abre («el lunes a las 8:00 am»). */
@@ -53,6 +59,7 @@ export function crearSesion(inicio: {
     herramientas: [],
     productos: new Set<string>(),
     fuentes: [],
+    fuentesDeCifras: [],
     guardas: [],
     tiendaAbierta: inicio.tiendaAbierta,
     cuandoAbre: inicio.cuandoAbre,
