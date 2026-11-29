@@ -160,7 +160,7 @@ services:
       # 25/9/2026): PREGUNTA cada minuto si toca releer el BCV, no fuerza
       # nada. Este shell NO calcula horarios -esta imagen alpine no trae
       # tzdata-, es `/api/cron/bcv-refresh` la que decide si de verdad toca
-      # salir a la red contra los horarios 00/06/12/18 VE (`shouldRefetchBcv`,
+      # salir a la red contra los horarios 00/06/12/16/17/18 VE (`shouldRefetchBcv`,
       # bcv-schedule.ts); si no toca, la llamada es solo una lectura de la
       # base.
       - |

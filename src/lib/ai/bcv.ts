@@ -114,7 +114,7 @@ export const BCV_FAILURE_BACKOFF_MS = 5 * 60_000;
 /**
  * Fallos seguidos a partir de los cuales el log sube a `error`
  * (`bcv_sin_actualizar`). El cron reintenta cada minuto, así que 240 son
- * ~4 h sin una lectura buena: ya se perdió el horario de las 00/06/12/18 que
+ * ~4 h sin una lectura buena: ya se perdió el horario de las 00/06/12/16/17/18 que
  * tocaba. Se avisa UNA vez, justo al cruzar el umbral, no en cada minuto.
  */
 export const BCV_FALLOS_PARA_ALERTA = 240;
@@ -254,7 +254,7 @@ async function reportFailedFetch(
  * (`fetched_on`). Ese día la única lectura fue a las 07:08, antes de que el
  * BCV publicara la tasa de mañana (suele salir por la tarde), y a las 23:53
  * el chip seguía mostrando la tasa vieja con la nueva ya disponible. Ahora se
- * relee contra cuatro horarios fijos por día (`BCV_READ_HOURS`,
+ * relee contra seis horarios fijos por día (`BCV_READ_HOURS`,
  * `bcv-schedule.ts`), comparando el último horario cumplido contra el
  * instante exacto en que se leyó por última vez (`fetched_at`), no contra un
  * día calendario.

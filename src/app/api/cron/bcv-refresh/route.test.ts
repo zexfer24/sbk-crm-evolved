@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 /**
  * Portón del cron que fuerza la relectura de la tasa BCV cada minuto. La
- * ruta decide si de verdad toca leer (shouldRefetchBcv, horarios 00/06/12/18
+ * ruta decide si de verdad toca leer (shouldRefetchBcv, horarios 00/06/12/16/17/18
  * VE) — el shell del compose solo dispara el POST, nunca calcula horas
  * (alpine sin tzdata). Mismo patrón de guarda que process-queue/route.test.ts:
  * fábricas completas, sin `importOriginal`, porque `@/lib/ai/bcv` real

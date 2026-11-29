@@ -14,7 +14,7 @@ import { CRM_TIME_ZONE } from "@/lib/time-zone";
 
 /**
  * Horas sin una lectura buena a partir de las cuales hay alerta. El cron lee
- * a las 00/06/12/18 VE: más de 8 h sin éxito significa que ya se perdió al
+ * a las 00/06/12/16/17/18 VE: más de 8 h sin éxito significa que ya se perdió al
  * menos un horario completo y van dos horas del siguiente sin poder leer
  * (6 h entre horarios + margen para reintentos).
  */

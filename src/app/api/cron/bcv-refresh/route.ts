@@ -9,7 +9,7 @@ import { errorText, log } from "@/lib/log";
 // Fuerza la relectura de la tasa BCV cada minuto. Plan "La tasa BCV se lee
 // cuatro veces al día" (25/9/2026): hasta esa fecha la única relectura la
 // disparaba el request de un agente en la bandeja, y si nadie abría el CRM
-// justo después de un horario (00/06/12/18 VE), la tasa vieja quedaba puesta
+// justo después de un horario (00/06/12/16/17/18 VE), la tasa vieja quedaba puesta
 // horas de más — el caso real del 24/9 a las 23:53 mostrando la tasa de la
 // mañana con la de mañana ya publicada por el BCV.
 //
