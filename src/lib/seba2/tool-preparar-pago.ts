@@ -335,7 +335,11 @@ function finalizar(
   sesion.fuentes.push(mensaje);
   // El mensaje se armó con los precios que `prepararPago` releyó de `products` AHORA (nunca los cotizados antes).
   sesion.fuentesDeCifras.push(mensaje);
-  for (const l of lineas) sesion.productos.add(l.productId);
+  for (const l of lineas) {
+    sesion.productos.add(l.productId);
+    // T3 (29/11/2026): el pedido se armó con éxito (`finalizar` solo corre tras el envío): cuenta como existencia verificada.
+    if (!sesion.pagoProductIds.includes(l.productId)) sesion.pagoProductIds.push(l.productId);
+  }
   sesion.terminado = true;
   return devuelto;
 }

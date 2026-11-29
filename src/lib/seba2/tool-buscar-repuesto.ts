@@ -244,6 +244,8 @@ export function buildBuscarRepuestoV2(deps: DepsDeBusqueda) {
       const { caso, lineas, avisos } = casoDeLaLlamada(antes, catalogOutcome, salidaV1);
 
       for (const linea of lineas) sesion.productos.add(linea.productId);
+      // T3 (29/11/2026): lo que esta llamada le devolvió al modelo, para la autorrevisión del borrador.
+      sesion.busquedas.push({ caso, productIds: lineas.map((l) => l.productId) });
       // La salida de v1 trae los precios del inventario: es la fuente de las cifras del turno.
       const textoDeSalida = JSON.stringify(salidaV1);
       sesion.fuentes.push(textoDeSalida);

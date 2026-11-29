@@ -5,6 +5,8 @@ import type { SeenMarker } from "@/lib/ai/history-line";
 import { turnCallsSnapshot } from "@/lib/ai/turn-telemetry";
 import { businessStatus, type BusinessHours, type BusinessStatus } from "@/lib/business-hours";
 import { errorText, log } from "@/lib/log";
+import { revisarBorrador, type RevisionAutomatica } from "./autorrevision";
+import { borradorParaRevision, catalogoDelResumen } from "./autorrevision-entrada";
 import type { RazonDeSilencio, TurnEffects } from "./effects";
 import type { MotivoV2 } from "./motivos";
 import {
@@ -79,6 +81,17 @@ export function crearEffectsDeSombra(deps: DepsDeEffectsDeSombra): TurnEffects {
 
   function acumular(mensaje: Omit<MensajeDeTurno, "orden">): void {
     mensajes.push({ orden: mensajes.length + 1, ...mensaje });
+  }
+
+  /** La revisión automática del borrador (T3): nunca impide el insert; si lanza, queda un warn y el borrador sale sin ella. */
+  function autorrevisar(resumen: ResumenDeTurno): RevisionAutomatica | null {
+    try {
+      const b = borradorParaRevision({ id: "pendiente", createdAt: deps.ahora().toISOString(), resumen, mensajes });
+      return revisarBorrador(b);
+    } catch (err) {
+      log.warn("sombra_autorrevision_fallo", { conversationId, detail: errorText(err) });
+      return null;
+    }
   }
 
   return {
@@ -230,6 +243,8 @@ export function crearEffectsDeSombra(deps: DepsDeEffectsDeSombra): TurnEffects {
 
       try {
         const llamadas = (deps.llamadas ?? turnCallsSnapshot)();
+        const catalogo = catalogoDelResumen(resumen);
+        const autorrevision = autorrevisar(resumen);
         const fila: Database["public"]["Tables"]["agent_shadow_drafts"]["Insert"] = {
           conversation_id: conversationId,
           modo,
@@ -256,6 +271,10 @@ export function crearEffectsDeSombra(deps: DepsDeEffectsDeSombra): TurnEffects {
             accion: resumen.accion,
             resumen: resumen.resumen,
             // Solo si los hubo: un borrador de un turno que habló no necesita las claves vacías.
+            // T3 (29/11/2026): lo que de verdad encontró la búsqueda y la revisión automática del borrador
+            // (la lee la RPC `sombra_entrenamiento`: `{ v, veredicto, hallazgos: [{ regla, tipo, detalle }] }`).
+            ...(catalogo !== null ? { catalogo: catalogo as unknown as Json } : {}),
+            ...(autorrevision !== null ? { autorrevision: autorrevision as unknown as Json } : {}),
             ...(silencio !== null ? { silencio } : {}),
             ...(notas.length > 0 ? { notas } : {}),
           },
@@ -271,7 +290,17 @@ export function crearEffectsDeSombra(deps: DepsDeEffectsDeSombra): TurnEffects {
         };
 
         const { error } = await supabase.from("agent_shadow_drafts").insert(fila);
-        if (error) log.error("sombra_borrador_no_escrito", { conversationId, modo, detail: error.message });
+        if (error) {
+          log.error("sombra_borrador_no_escrito", { conversationId, modo, detail: error.message });
+        } else if (autorrevision !== null) {
+          // Sin texto del cliente ni del modelo: solo el veredicto y los nombres de las reglas que saltaron.
+          log.info("sombra_autorrevision", {
+            conversationId,
+            veredicto: autorrevision.veredicto,
+            // `LogContext` no admite arreglos: los nombres van separados por coma («» si no hubo hallazgos).
+            reglas: autorrevision.hallazgos.map((h) => h.regla).join(","),
+          });
+        }
       } catch (err) {
         // El borrador es medición: perderlo nunca puede tumbar el turno.
         log.error("sombra_borrador_no_escrito", { conversationId, modo, detail: errorText(err) });

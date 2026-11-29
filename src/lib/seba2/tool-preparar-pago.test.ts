@@ -165,12 +165,33 @@ describe("prepararPago — datos de pago de contado", () => {
     expect(JSON.stringify(fx.registro.carrito)).not.toMatch(/10|12/);
   });
 
+  it("T3 (29/11/2026): un pedido armado con éxito deja sus ids en sesion.pagoProductIds, sin duplicar", async () => {
+    const { deps, sesion } = montar();
+    expect(sesion.pagoProductIds).toEqual([]);
+    await ejecutarPrepararPago(deps, {
+      lineas: [
+        { productId: ID, cantidad: 1 },
+        { productId: ID, cantidad: 2 },
+      ],
+      formaDePago: "pago_movil",
+      entrega: "retiro",
+    });
+    expect(sesion.pagoProductIds).toEqual([ID]);
+  });
+
+  it("T3: Cashea armado con éxito también llena pagoProductIds", async () => {
+    const { deps, sesion } = montar([producto({ price: 50 })]);
+    await ejecutarPrepararPago(deps, pedir(ID, "cashea"));
+    expect(sesion.pagoProductIds).toEqual([ID]);
+  });
+
   it("un envío fallido no pasa a asesor ni marca terminado", async () => {
     const { deps, fx, sesion } = montar([producto()], { envioFalla: true });
     const salida = await ejecutarPrepararPago(deps, pedir(ID, "pago_movil"));
     expect(fx.registro.secuencia).toEqual(["guardarCarrito", "enviarTexto"]);
     expect(fx.registro.pases).toEqual([]);
     expect(sesion.terminado).toBe(false);
+    expect(sesion.pagoProductIds).toEqual([]);
     expect(sesion.estado.etapa).toBe("entender");
     expect(salida).toBe("No se pudo enviar el mensaje.");
   });
@@ -205,6 +226,8 @@ describe("prepararPago — Cashea (D1)", () => {
     const primera = await ejecutarPrepararPago(deps, pedir(ID, "cashea"));
     expect(fx.registro.secuencia).toEqual([]);
     expect(fx.registro.mensajes).toEqual([]);
+    // T3: la sugerencia de complemento no arma ningún pedido: no cuenta como pago.
+    expect(sesion.pagoProductIds).toEqual([]);
     expect(sesion.estado.complementoSugerido).toBe(true);
     expect(sesion.estado.etapa).toBe("entender");
     expect(sesion.terminado).toBe(false);
@@ -325,6 +348,7 @@ describe("prepararPago — rechazos: no envía nada y le explica al modelo", () 
     const { deps, fx, sesion } = montar();
     const salida = await ejecutarPrepararPago(deps, pedir(ID, "pago_movil", "envio"));
     expect(fx.registro.secuencia).toEqual([]);
+    expect(sesion.pagoProductIds).toEqual([]);
     expect(salida).toBe("Falta la ciudad de envío: pregúntasela al cliente.");
     expect(sesion.terminado).toBe(false);
     expect(sesion.herramientas).toEqual([NOMBRE_PREPARAR_PAGO]);

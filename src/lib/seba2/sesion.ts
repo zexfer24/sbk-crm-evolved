@@ -1,4 +1,5 @@
 import type { MotivoV2 } from "@/lib/seba2/motivos";
+import type { CasoDeBusqueda } from "@/lib/seba2/tool-buscar-repuesto";
 import type { Area, EstadoSeba, GuardaDisparada } from "@/lib/seba2/tipos";
 
 /**
@@ -35,6 +36,17 @@ export interface SesionDeTurno {
    * biblioteca, las lecciones y la configuración NO entran acá.
    */
   fuentesDeCifras: string[];
+  /**
+   * Una entrada por cada llamada a `buscarRepuesto` del turno (T3, 29/11/2026): el caso que calculó
+   * `casoDeLaLlamada` y los ids que ESA llamada devolvió al modelo. Es lo que la autorrevisión del borrador
+   * necesita para saber qué encontró de verdad la búsqueda.
+   */
+  busquedas: { caso: CasoDeBusqueda; productIds: string[] }[];
+  /**
+   * Ids de producto de un pedido que `prepararPago` armó CON ÉXITO en este turno (precio releído de `products`).
+   * Un pago armado cuenta como existencia verificada: `prepararPago` rechaza el producto agotado.
+   */
+  pagoProductIds: string[];
   /** Guardas de salida que se dispararon. */
   guardas: GuardaDisparada[];
   /** Si la tienda está abierta ahora y, si no, cuándo abre («el lunes a las 8:00 am»). */
@@ -60,6 +72,8 @@ export function crearSesion(inicio: {
     productos: new Set<string>(),
     fuentes: [],
     fuentesDeCifras: [],
+    busquedas: [],
+    pagoProductIds: [],
     guardas: [],
     tiendaAbierta: inicio.tiendaAbierta,
     cuandoAbre: inicio.cuandoAbre,

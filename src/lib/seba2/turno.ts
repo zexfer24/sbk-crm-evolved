@@ -813,9 +813,10 @@ async function pasarPorCodigo(c: Corrida, nota: string): Promise<void> {
 
 // ------------------------------- 9. Guardas ---------------------------------
 
-/** ¿La búsqueda de ESTE turno encontró algún producto con stock? Sin eso, Seba no afirma existencia. */
+/** ¿La búsqueda de ESTE turno encontró algún producto con stock (o armó un pago)? Sin eso, Seba no afirma existencia. */
 function hayExistenciaEnElTurno(c: Corrida): boolean {
-  return c.catalogOutcome.cotizacion.some((linea) => linea.stock > 0);
+  // Un pedido armado con éxito (`prepararPago`) también lo es: relee `products` y rechaza lo agotado (T3, 29/11/2026).
+  return c.catalogOutcome.cotizacion.some((linea) => linea.stock > 0) || c.sesion.pagoProductIds.length > 0;
 }
 
 /**
@@ -1163,6 +1164,7 @@ function resumenDeUnaLinea(c: Corrida): string {
 /** El resumen con lo que el turno sabe hasta aquí (sirve al cierre normal y al de error). */
 function armarResumen(c: Corrida, accion: ResumenDeTurno["accion"], resumen: string): ResumenDeTurno {
   const consultas = c.catalogOutcome.consultas;
+  const cotizacion = c.catalogOutcome.cotizacion;
   return {
     accion,
     resumen,
@@ -1182,6 +1184,10 @@ function armarResumen(c: Corrida, accion: ResumenDeTurno["accion"], resumen: str
     modelo: c.llamadasAlModelo > 0 ? c.deps.etiquetaDeModelo() : null,
     duracionMs: Date.now() - c.inicio,
     ...(consultas.length > 0 ? { consultasCatalogo: consultas } : {}),
+    // T3 (29/11/2026): lo que de verdad encontró la búsqueda y armó el pago, para la autorrevisión del borrador.
+    ...(cotizacion.length > 0 ? { cotizacion: [...cotizacion] } : {}),
+    ...(c.sesion.busquedas.length > 0 ? { busquedas: c.sesion.busquedas.map((b) => ({ ...b, productIds: [...b.productIds] })) } : {}),
+    ...(c.sesion.pagoProductIds.length > 0 ? { pagoProductIds: [...c.sesion.pagoProductIds] } : {}),
   };
 }
 

@@ -252,6 +252,11 @@ interface PasoDeModelo {
   lanza?: Error;
   /** Imita al SDK: un error de herramienta no lanza, queda como parte del paso y el bucle sigue hasta `stopWhen`. */
   tragaErrores?: boolean;
+  /**
+   * Imita al SDK real: las herramientas de UN MISMO paso corren todas (el `stopWhen` se mira entre pasos, no entre
+   * herramientas del mismo paso). Sin esto, el mock corta tras la primera que termina el turno.
+   */
+  pasoEnParalelo?: boolean;
   uso?: { input?: number; output?: number; cache?: number; razonamiento?: number };
   /** Por qué terminó la generación; `"length"` = la cortó el tope de tokens (texto a medias). Default «stop». */
   finishReason?: string;
@@ -278,7 +283,7 @@ function crearGenerar(pasos: PasoDeModelo[]) {
         if (!paso.tragaErrores) throw err;
       }
       steps.push({ toolName: h.nombre });
-      if (paradas.some((parada) => parada({ steps }))) break;
+      if (!paso.pasoEnParalelo && paradas.some((parada) => parada({ steps }))) break;
     }
 
     return {
@@ -1395,6 +1400,29 @@ describe("El turno de Seba v2: el resumen", () => {
     expect(m.efectos.registro.cierre).toBe(resumen);
   });
 
+  it("T3 (29/11/2026): expone la cotización, las búsquedas con su caso y, si hubo, los ids del pago; vacíos no aparecen", async () => {
+    const m = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "precio del impermeable", 1)],
+      catalogo: cotiza([linea(ID_CASCO, "IMPERMEABLE GIVI TALLA L", 5)]),
+      modelo: [{ herramientas: [{ nombre: "buscarRepuesto", entrada: { query: "impermeable" } }], texto: "¿Lo quieres llevar?" }],
+    });
+
+    const resumen = await m.correr();
+
+    expect(resumen.cotizacion).toEqual([linea(ID_CASCO, "IMPERMEABLE GIVI TALLA L", 5)]);
+    expect(resumen.busquedas).toEqual([{ caso: "con_existencia", productIds: [ID_CASCO] }]);
+    expect(resumen).not.toHaveProperty("pagoProductIds");
+
+    const saludo = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "hola?", 1)],
+      modelo: [{ texto: "Dime." }],
+    });
+    const sin = await saludo.correr();
+    expect(sin).not.toHaveProperty("cotizacion");
+    expect(sin).not.toHaveProperty("busquedas");
+    expect(sin).not.toHaveProperty("pagoProductIds");
+  });
+
   it("guarda el estado con `actualizadoEn` = ahora y lo hace antes de marcar visto y de cerrar", async () => {
     const m = montar({
       historial: [...CONVERSACION_VIVA, cliente("m1", "precio del impermeable", 1)],
@@ -1956,6 +1984,45 @@ describe("R2/C3: el modelo tiene el id del producto ya cotizado al pagar", () =>
     ultimaFraseApertura: null,
     actualizadoEn: AHORA.toISOString(),
   };
+
+  it("T3 (29/11/2026): tras un prepararPago exitoso, «lo tenemos apartado» no dispara existencia_sin_busqueda y el resumen lleva pagoProductIds", async () => {
+    const m = montar({
+      historial: [
+        ...CONVERSACION_VIVA,
+        cliente("m1", "precio del impermeable", 20),
+        bot("b1", "IMPERMEABLE GIVI TALLA L · $30,00 BCV", 19),
+        cliente("m2", "sí lo quiero, pago móvil y retiro en tienda", 1),
+      ],
+      efectos: { estado: ESTADO_COTIZADO, yaCotizados: [ID_CASCO] },
+      catalogo: sinResultados,
+      modelo: [
+        {
+          herramientas: [
+            {
+              nombre: "prepararPago",
+              entrada: { lineas: [{ productId: ID_CASCO, cantidad: 1 }], formaDePago: "pago_movil", entrega: "retiro" },
+            },
+            {
+              nombre: "pasarAAsesor",
+              entrada: {
+                motivo: "pide_persona",
+                nota: "El cliente eligió pago móvil y retiro en tienda.",
+                mensajeAlCliente: "Perfecto, lo tenemos apartado. Un asesor de ventas te escribe por este chat.",
+              },
+            },
+          ],
+          texto: "",
+          pasoEnParalelo: true,
+        },
+      ],
+    });
+
+    const resumen = await m.correr();
+
+    expect(resumen.pagoProductIds).toEqual([ID_CASCO]);
+    expect(resumen.guardas).toEqual([]);
+    expect(textos(m).join("\n")).toContain("lo tenemos apartado");
+  });
 
   it("turno 2 con estado cotizado: el system trae «productId: <id>» y prepararPago arma el pago sin llamar a buscarRepuesto", async () => {
     const buscar = vi.fn(sinResultados);

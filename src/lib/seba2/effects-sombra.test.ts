@@ -3,15 +3,27 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 
+const logInfo = vi.fn();
 const logWarn = vi.fn();
 const logError = vi.fn();
+// T3 (29/11/2026): por defecto la revisión es la REAL; un test la hace lanzar.
+const revisarEspia = vi.fn();
 
 vi.mock("@/lib/log", () => ({
-  log: { info: vi.fn(), warn: (...a: unknown[]) => logWarn(...a), error: (...a: unknown[]) => logError(...a) },
+  log: { info: (...a: unknown[]) => logInfo(...a), warn: (...a: unknown[]) => logWarn(...a), error: (...a: unknown[]) => logError(...a) },
   errorText: (err: unknown) => (err instanceof Error ? err.message : JSON.stringify(err)),
 }));
 
+vi.mock("./autorrevision", async (importOriginal) => {
+  const real = await importOriginal<typeof import("./autorrevision")>();
+  return {
+    ...real,
+    revisarBorrador: (...a: Parameters<typeof real.revisarBorrador>) => revisarEspia(...a) ?? real.revisarBorrador(...a),
+  };
+});
+
 import { crearEffectsDeSombra, leerVistoDeSombra, type DepsDeEffectsDeSombra } from "./effects-sombra";
+import type { LineaCotizada } from "@/lib/ai/tools";
 import { estadoInicial, type EstadoSeba, type ResumenDeTurno } from "./tipos";
 
 // Martes 17/11/2026 11:00 en Caracas: la tienda está abierta.
@@ -155,6 +167,7 @@ function crear(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  revisarEspia.mockReset();
 });
 
 describe("efectos de sombra: un turno entero", () => {
@@ -215,7 +228,11 @@ describe("efectos de sombra: un turno entero", () => {
     // El estado que el turno guardó gana sobre el del resumen.
     expect(fila.estado_despues).toEqual(estadoGuardado);
     expect(fila.guardas).toEqual([{ guarda: "precio", fragmento: "$99" }]);
-    expect(fila.contexto).toEqual({
+    // T3: `catalogo` y `autorrevision` se prueban aparte (al final del archivo); aquí el resto de `contexto`, exacto.
+    const { catalogo, autorrevision, ...contextoSinRevision } = fila.contexto as Record<string, unknown>;
+    expect(catalogo).toBeDefined();
+    expect(autorrevision).toBeDefined();
+    expect(contextoSinRevision).toEqual({
       ia_global: true,
       asesor_asignado: false,
       asesor_escribio_hace_min: null,
@@ -543,5 +560,124 @@ describe("efectos de sombra: silencios y notas para el asesor", () => {
     const { efectos, operaciones } = crear();
     await expect(efectos.anotarParaAsesor("nota")).resolves.toBeUndefined();
     expect(operaciones).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T3 (29/11/2026): el borrador guarda lo que de verdad encontró la búsqueda y su autorrevisión.
+// ---------------------------------------------------------------------------
+
+const LINEA_CASCO = {
+  productId: "p1",
+  nombre: "CASCO FRANKIE NEGRO MATE",
+  precioUsd: 30,
+  precioBs: 1200,
+  stock: 4,
+  productoPedido: null,
+} satisfies LineaCotizada;
+
+function contextoDeLaFila(escrituras: () => Operacion[]): Record<string, unknown> {
+  const fila = escrituras()[0].payload as Record<string, unknown>;
+  return fila.contexto as Record<string, unknown>;
+}
+
+describe("efectos de sombra: catálogo y autorrevisión del borrador (T3)", () => {
+  it("un turno con búsqueda guarda contexto.catalogo (nombre, stock, precio, caso) y contexto.autorrevision con su veredicto", async () => {
+    const { efectos, escrituras } = crear();
+    await efectos.enviarTexto("¿Lo quieres llevar?", "modelo");
+    await efectos.cerrar(
+      resumen({
+        herramientas: ["buscarRepuesto"],
+        productos: ["p1"],
+        guardas: [],
+        cotizacion: [LINEA_CASCO],
+        busquedas: [{ caso: "con_existencia", productIds: ["p1"] }],
+      }),
+    );
+
+    const contexto = contextoDeLaFila(escrituras);
+    const catalogo = contexto.catalogo as {
+      v: number;
+      cotizacion: LineaCotizada[];
+      busquedas: unknown[];
+      pagoProductIds: string[];
+    };
+    expect(catalogo.v).toBe(1);
+    expect(catalogo.cotizacion[0]).toMatchObject({ nombre: "CASCO FRANKIE NEGRO MATE", stock: 4, precioUsd: 30 });
+    expect(catalogo.busquedas).toEqual([{ caso: "con_existencia", productIds: ["p1"] }]);
+    expect(catalogo.pagoProductIds).toEqual([]);
+    expect(contexto.autorrevision).toEqual({ v: 1, veredicto: "limpio", hallazgos: [] });
+  });
+
+  it("la autorrevision guarda exactamente { v, veredicto, hallazgos: [{ regla, tipo, detalle }] } (la lee la RPC sombra_entrenamiento)", async () => {
+    const { efectos, escrituras } = crear();
+    // Afirma existencia sin haber buscado: F2.
+    await efectos.enviarTexto("Sí lo tenemos, hay disponibles", "modelo");
+    await efectos.cerrar(resumen({ herramientas: [], productos: [], guardas: [], rafaga: ["ok"] }));
+
+    const autorrevision = contextoDeLaFila(escrituras).autorrevision as {
+      v: number;
+      veredicto: string;
+      hallazgos: Record<string, unknown>[];
+    };
+    expect(Object.keys(autorrevision).sort()).toEqual(["hallazgos", "v", "veredicto"]);
+    expect(autorrevision.veredicto).toBe("falla");
+    expect(autorrevision.hallazgos[0]).toEqual({
+      regla: "existencia_sin_busqueda",
+      tipo: "falla",
+      detalle: expect.any(String),
+    });
+  });
+
+  it("un turno de saludo sin búsqueda no guarda catalogo y su autorrevision es no_aplica", async () => {
+    const { efectos, escrituras } = crear();
+    await efectos.enviarTexto("Hola, buen día, mi nombre es Seba.", "fijo");
+    await efectos.cerrar(resumen({ herramientas: [], productos: [], guardas: [], rafaga: ["hola"] }));
+
+    const contexto = contextoDeLaFila(escrituras);
+    expect(contexto).not.toHaveProperty("catalogo");
+    expect((contexto.autorrevision as { veredicto: string }).veredicto).toBe("no_aplica");
+  });
+
+  it("si revisarBorrador lanza, el borrador se inserta igual (sin autorrevision) y queda un warn", async () => {
+    revisarEspia.mockImplementation(() => {
+      throw new Error("revisión rota");
+    });
+    const { efectos, escrituras } = crear();
+    await efectos.enviarTexto("Hola", "fijo");
+    await expect(efectos.cerrar(resumen())).resolves.toBeUndefined();
+
+    expect(escrituras()).toHaveLength(1);
+    expect(contextoDeLaFila(escrituras)).not.toHaveProperty("autorrevision");
+    expect(logWarn).toHaveBeenCalledWith("sombra_autorrevision_fallo", { conversationId: CONV, detail: "revisión rota" });
+    expect(logInfo).not.toHaveBeenCalledWith("sombra_autorrevision", expect.anything());
+  });
+
+  it("tras el insert emite sombra_autorrevision con el veredicto y los nombres de las reglas, sin texto del cliente", async () => {
+    const { efectos } = crear();
+    await efectos.enviarTexto("Sí lo tenemos, hay disponibles", "modelo");
+    await efectos.cerrar(resumen({ herramientas: [], productos: [], guardas: [], rafaga: ["ok"] }));
+
+    expect(logInfo).toHaveBeenCalledWith("sombra_autorrevision", {
+      conversationId: CONV,
+      veredicto: "falla",
+      reglas: "existencia_sin_busqueda",
+    });
+  });
+
+  it("si el insert falla no se emite sombra_autorrevision", async () => {
+    const { efectos } = crear({}, (op) => (op.op === "insert" ? { error: { message: "boom" } } : {}));
+    await efectos.enviarTexto("Hola", "fijo");
+    await efectos.cerrar(resumen());
+    expect(logInfo).not.toHaveBeenCalledWith("sombra_autorrevision", expect.anything());
+  });
+
+  it("un borrador que solo armó un pago guarda catalogo con pagoProductIds", async () => {
+    const { efectos, escrituras } = crear();
+    await efectos.enviarTexto("Resumen del pedido… Total: $30,00 BCV", "herramienta");
+    await efectos.cerrar(
+      resumen({ herramientas: ["prepararPago"], productos: ["p1"], guardas: [], pagoProductIds: ["p1"], rafaga: ["pago móvil"] }),
+    );
+    expect((contextoDeLaFila(escrituras).catalogo as { pagoProductIds: string[] }).pagoProductIds).toEqual(["p1"]);
   });
 });

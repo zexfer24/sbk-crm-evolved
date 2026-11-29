@@ -1,4 +1,4 @@
-import type { ConsultaCatalogo } from "@/lib/ai/tools";
+import type { ConsultaCatalogo, LineaCotizada } from "@/lib/ai/tools";
 import type { Area } from "@/lib/seba-v2-config";
 import type { CartPriceKind } from "@/lib/types";
 
@@ -193,6 +193,12 @@ export interface ResumenDeTurno {
   modelo: string | null;
   duracionMs: number;
   consultasCatalogo?: ConsultaCatalogo[];
+  /** T3 (29/11/2026): lo que la búsqueda cotizó de verdad en el turno (nombre, stock, precio). Solo si hubo. */
+  cotizacion?: LineaCotizada[];
+  /** T3: una entrada por llamada a `buscarRepuesto`, con su caso y los ids devueltos. Solo si hubo. */
+  busquedas?: { caso: string; productIds: string[] }[];
+  /** T3: ids que `prepararPago` armó con éxito en el turno. Solo si hubo. */
+  pagoProductIds?: string[];
 }
 
 export interface LineaDeCarrito {
