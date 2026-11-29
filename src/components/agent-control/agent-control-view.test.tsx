@@ -2,6 +2,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import type { ComponentProps } from "react";
+import userEvent from "@testing-library/user-event";
 import { AgentControlView } from "@/components/agent-control/agent-control-view";
 import { ConfigWriteDeniedError } from "@/lib/config-write";
 import type { Area, SebaV2Config } from "@/lib/seba-v2-config";
@@ -108,8 +109,34 @@ vi.mock("@/components/agent-control/catalog-searches-panel", () => ({
 // Entrega 3 de Seba v2 (17/11/2026): el panel «Sombra» tiene su propio test; acá solo interesa
 // quién ve la pestaña y qué le pasa la vista.
 vi.mock("@/components/agent-control/shadow-panel", () => ({
-  ShadowPanel: (props: { dailyCapUsd: number | null; currentAgent: { id: string } }) => (
-    <div data-testid="panel-sombra" data-tope={String(props.dailyCapUsd)} data-agente={props.currentAgent.id} />
+  ShadowPanel: (props: {
+    dailyCapUsd: number | null;
+    currentAgent: { id: string };
+    initialAuto?: string;
+    initialPeriod?: string;
+    initialOpenId?: string | null;
+  }) => (
+    <div
+      data-testid="panel-sombra"
+      data-tope={String(props.dailyCapUsd)}
+      data-agente={props.currentAgent.id}
+      data-auto={props.initialAuto ?? ""}
+      data-periodo={props.initialPeriod ?? ""}
+      data-abierto={props.initialOpenId ?? ""}
+    />
+  ),
+}));
+// T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): el tablero «Entrenamiento» tiene su propio test.
+vi.mock("@/components/agent-control/training-panel", () => ({
+  TrainingPanel: (props: { currentAgent: { id: string }; onVerEnSombra: (id: string | null) => void }) => (
+    <div data-testid="panel-entrenamiento" data-agente={props.currentAgent.id}>
+      <button type="button" onClick={() => props.onVerEnSombra("d9")}>
+        ver d9
+      </button>
+      <button type="button" onClick={() => props.onVerEnSombra(null)}>
+        ver todos
+      </button>
+    </div>
   ),
 }));
 vi.mock("@/components/app-rail", () => ({ AppRail: () => null, AppTopNav: () => null }));
@@ -1098,5 +1125,87 @@ describe("AgentControlView — pestaña «Sombra» (entrega 3, 17/11/2026)", () 
     act(() => pills.onChange("sombra"));
 
     expect(await screen.findByTestId("panel-sombra")).toHaveAttribute("data-tope", "null");
+  });
+});
+
+/**
+ * T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): la pestaña
+ * «Entrenamiento» es solo de supervisor y admin (la RPC lanza 42501 a los
+ * demás) y puede mandar a «Sombra» ya filtrada.
+ */
+describe("AgentControlView — pestaña «Entrenamiento» (29/11/2026)", () => {
+  beforeEach(() => {
+    pills.items = [];
+  });
+
+  it("un asesor NO la ve", async () => {
+    montar(encendida, [], {}, { ...currentAgent, role: "agent" });
+    await waitFor(() => expect(pills.items.length).toBeGreaterThan(0));
+
+    expect(pills.items.some((item) => item.value === "entrenamiento")).toBe(false);
+    expect(screen.queryByTestId("panel-entrenamiento")).not.toBeInTheDocument();
+  });
+
+  it.each(["supervisor", "admin"] as const)("un %s la ve, justo después de «Sombra»", async (role) => {
+    montar(encendida, [], {}, { ...currentAgent, role });
+    await waitFor(() => expect(pills.items.length).toBeGreaterThan(0));
+
+    const values = pills.items.map((item) => item.value);
+    expect(values.indexOf("entrenamiento")).toBe(values.indexOf("sombra") + 1);
+    expect(pills.items.find((item) => item.value === "entrenamiento")?.label).toBe("Entrenamiento");
+  });
+
+  it("al elegirla monta el panel con el agente y el título cambia", async () => {
+    montar(encendida);
+    await waitFor(() => expect(pills.items.some((item) => item.value === "entrenamiento")).toBe(true));
+
+    act(() => pills.onChange("entrenamiento"));
+
+    expect(await screen.findByTestId("panel-entrenamiento")).toHaveAttribute("data-agente", currentAgent.id);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Entrenamiento de Seba v2");
+  });
+
+  it("«Ver en Sombra» cambia de pestaña y abre Sombra en «Para revisar», con ese borrador y 7 días", async () => {
+    const user = userEvent.setup({ delay: null });
+    montar(encendida);
+    await waitFor(() => expect(pills.items.some((item) => item.value === "entrenamiento")).toBe(true));
+    act(() => pills.onChange("entrenamiento"));
+
+    await user.click(await screen.findByRole("button", { name: "ver d9" }));
+
+    const sombra = await screen.findByTestId("panel-sombra");
+    expect(sombra).toHaveAttribute("data-auto", "para_revisar");
+    expect(sombra).toHaveAttribute("data-abierto", "d9");
+    expect(sombra).toHaveAttribute("data-periodo", "7");
+    expect(screen.queryByTestId("panel-entrenamiento")).not.toBeInTheDocument();
+  });
+
+  it("sin id, Sombra abre en «Para revisar» sin nada abierto", async () => {
+    const user = userEvent.setup({ delay: null });
+    montar(encendida);
+    await waitFor(() => expect(pills.items.some((item) => item.value === "entrenamiento")).toBe(true));
+    act(() => pills.onChange("entrenamiento"));
+
+    await user.click(await screen.findByRole("button", { name: "ver todos" }));
+
+    const sombra = await screen.findByTestId("panel-sombra");
+    expect(sombra).toHaveAttribute("data-auto", "para_revisar");
+    expect(sombra).toHaveAttribute("data-abierto", "");
+  });
+
+  it("entrar a «Sombra» a mano, después de haber saltado, abre sin filtro ni borrador", async () => {
+    const user = userEvent.setup({ delay: null });
+    montar(encendida);
+    await waitFor(() => expect(pills.items.some((item) => item.value === "entrenamiento")).toBe(true));
+    act(() => pills.onChange("entrenamiento"));
+    await user.click(await screen.findByRole("button", { name: "ver d9" }));
+    await screen.findByTestId("panel-sombra");
+
+    act(() => pills.onChange("ia"));
+    act(() => pills.onChange("sombra"));
+
+    const sombra = await screen.findByTestId("panel-sombra");
+    expect(sombra).toHaveAttribute("data-auto", "");
+    expect(sombra).toHaveAttribute("data-abierto", "");
   });
 });

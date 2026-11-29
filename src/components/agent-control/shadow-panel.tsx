@@ -26,11 +26,13 @@ import {
   ERROR_TIPOS,
   UMBRAL_DE_PREPARACION,
   VERDICTS,
+  guardLabel,
   guardNames,
   hasActiveShadowFilters,
   matchesShadowFilters,
   medirPreparacion,
   proyectarConsumo,
+  reglaLabel,
   shadowStats,
   validateShadowReview,
   type EjeMedido,
@@ -84,6 +86,34 @@ const VERDICT_TONE: Record<ShadowVerdict, string> = {
   cambio_menor: "wait",
   no: "hot",
 };
+
+const AUTO_LABEL = { falla: "Falla", dudoso: "Dudoso", limpio: "Limpio" } as const;
+const AUTO_TONE = { falla: "hot", dudoso: "wait", limpio: "good" } as const;
+
+const AUTO_FILTER_OPTIONS: { value: ShadowFilters["auto"]; label: string }[] = [
+  { value: "todas", label: "Toda revisión automática" },
+  { value: "para_revisar", label: "Para revisar" },
+  { value: "falla", label: "Falla" },
+  { value: "dudoso", label: "Dudoso" },
+  { value: "limpio", label: "Limpio" },
+];
+
+/**
+ * La insignia de la revisión automática (T5, 29/11/2026). Nada para `no_aplica`
+ * (el borrador no tocó el catálogo) ni para un borrador anterior a T3 (sin
+ * dato: una insignia «Limpio» inventada sería peor que ninguna). El `title`
+ * lista cada hallazgo como «regla: detalle».
+ */
+function AutoBadge({ draft }: { draft: ShadowDraft }) {
+  const auto = draft.autorrevision;
+  if (!auto || auto.veredicto === "no_aplica") return null;
+  const detalle = auto.hallazgos.map((h) => `${reglaLabel(h.regla)}: ${h.detalle}`).join("\n");
+  return (
+    <span className="ac-badge" data-tone={AUTO_TONE[auto.veredicto]} title={detalle || undefined}>
+      {AUTO_LABEL[auto.veredicto]}
+    </span>
+  );
+}
 
 function dateTimeLabel(iso: string): string {
   return new Date(iso).toLocaleString("es-VE", {
@@ -223,7 +253,7 @@ function DraftColumns({ draft }: { draft: ShadowDraft }) {
           <ul className="ac-sh-guards" aria-label="Guardas que dispararon">
             {draft.guardas.map((g, index) => (
               <li key={`${g.guarda}-${index}`}>
-                <strong>{g.guarda}</strong>
+                <strong>{guardLabel(g.guarda)}</strong>
                 {g.fragmento && <span> — «{g.fragmento}»</span>}
               </li>
             ))}
@@ -467,9 +497,10 @@ function DraftRow({
           )}
           {draft.guardas.map((g, index) => (
             <span className="ac-badge" data-tone="hot" key={`${g.guarda}-${index}`}>
-              {g.guarda}
+              {guardLabel(g.guarda)}
             </span>
           ))}
+          <AutoBadge draft={draft} />
           {review && (
             <span className="ac-badge" data-tone={VERDICT_TONE[review.veredicto]}>
               {VERDICT_LABEL[review.veredicto]}
@@ -766,6 +797,16 @@ interface ShadowPanelProps {
   currentAgent: Agent;
   /** `agent_settings.shadow_daily_cap_usd`; `null` = no se pudo leer la configuración. */
   dailyCapUsd: number | null;
+  /**
+   * Para llegar desde el tablero «Entrenamiento» (T5, 29/11/2026): el corte de
+   * revisión automática con el que abre, el período (los borradores del tablero
+   * pueden ser de ayer) y el borrador que se abre solo. Solo cuentan al
+   * montar; si ese borrador no llegó entre los 200 más nuevos del período, la
+   * lista abre filtrada y sin nada abierto.
+   */
+  initialAuto?: ShadowFilters["auto"];
+  initialPeriod?: SearchPeriod;
+  initialOpenId?: string | null;
 }
 
 interface Loaded {
@@ -773,8 +814,14 @@ interface Loaded {
   reviews: ShadowReview[];
 }
 
-export function ShadowPanel({ currentAgent, dailyCapUsd }: ShadowPanelProps) {
-  const [period, setPeriod] = useState<SearchPeriod>("hoy");
+export function ShadowPanel({
+  currentAgent,
+  dailyCapUsd,
+  initialAuto = "todas",
+  initialPeriod = "hoy",
+  initialOpenId = null,
+}: ShadowPanelProps) {
+  const [period, setPeriod] = useState<SearchPeriod>(initialPeriod);
   const [retry, setRetry] = useState(0);
   // `undefined` = cargando.
   const [loaded, setLoaded] = useState<Loaded | undefined>(undefined);
@@ -785,8 +832,8 @@ export function ShadowPanel({ currentAgent, dailyCapUsd }: ShadowPanelProps) {
   const [resumen, setResumen] = useState<ResumenState>(undefined);
   const [resumenError, setResumenError] = useState(false);
   const [retryResumen, setRetryResumen] = useState(0);
-  const [filters, setFilters] = useState<ShadowFilters>(EMPTY_SHADOW_FILTERS);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [filters, setFilters] = useState<ShadowFilters>({ ...EMPTY_SHADOW_FILTERS, auto: initialAuto });
+  const [openId, setOpenId] = useState<string | null>(initialOpenId);
 
   // Borradores y revisiones del período. Inline, con `.then()` y bandera
   // `cancelado` (react-hooks/set-state-in-effect).
@@ -998,7 +1045,19 @@ export function ShadowPanel({ currentAgent, dailyCapUsd }: ShadowPanelProps) {
             <option value="todas">Todas las guardas</option>
             {guards.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {guardLabel(name)}
+              </option>
+            ))}
+          </select>
+          <select
+            className="lm-select"
+            aria-label="Filtrar por revisión automática"
+            value={filters.auto}
+            onChange={(e) => setFilter("auto", e.target.value as ShadowFilters["auto"])}
+          >
+            {AUTO_FILTER_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
               </option>
             ))}
           </select>

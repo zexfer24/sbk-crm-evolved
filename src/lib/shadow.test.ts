@@ -3,8 +3,11 @@ import {
   DESTINOS,
   ERROR_TIPOS,
   SUGGESTION_TTL_MINUTES,
+  guardLabel,
   guardNames,
+  hasActiveShadowFilters,
   matchesShadowFilters,
+  reglaLabel,
   shadowDraftFromRow,
   shadowReviewFromRow,
   shadowStats,
@@ -27,6 +30,7 @@ import {
   type ShadowFilters,
   type ShadowReview,
 } from "@/lib/shadow";
+import { enMuestraHumana } from "@/lib/seba2/autorrevision";
 
 const T0 = "2026-11-17T15:00:00.000Z";
 const MIN = 60_000;
@@ -618,5 +622,113 @@ describe("proyectarConsumo", () => {
       )
     );
     expect(p).toEqual({ costoPorBorradorUsd: null, alCienPorCientoUsd: null, diasEnElPeriodo: 0, promedioDiarioUsd: null });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): la revisión
+// automática dentro del borrador, el filtro `auto` y las etiquetas legibles.
+// ---------------------------------------------------------------------------
+
+describe("autorrevisión del borrador", () => {
+  const base = { id: "x", conversation_id: "c", modo: "sombra", created_at: T0 };
+
+  it("un borrador viejo (sin la clave) no trae revisión", () => {
+    expect(shadowDraftFromRow(base).autorrevision).toBeNull();
+    expect(shadowDraftFromRow({ ...base, autorrevision: null }).autorrevision).toBeNull();
+  });
+
+  it("lee el veredicto y los hallazgos válidos", () => {
+    const d = shadowDraftFromRow({
+      ...base,
+      autorrevision: {
+        v: 1,
+        veredicto: "falla",
+        hallazgos: [
+          { regla: "precio_fuera_de_inventario", tipo: "falla", detalle: "trae $35" },
+          { regla: 5, tipo: "falla", detalle: "raro" },
+          { regla: "guarda_disparada", tipo: "otro", detalle: "tipo desconocido" },
+        ],
+      },
+    });
+    expect(d.autorrevision).toEqual({
+      v: 1,
+      veredicto: "falla",
+      hallazgos: [{ regla: "precio_fuera_de_inventario", tipo: "falla", detalle: "trae $35" }],
+    });
+  });
+
+  it("un veredicto desconocido o un objeto raro no tumba el mapeo: queda sin revisión", () => {
+    expect(shadowDraftFromRow({ ...base, autorrevision: { v: 1, veredicto: "quizas", hallazgos: [] } }).autorrevision).toBeNull();
+    expect(shadowDraftFromRow({ ...base, autorrevision: "texto" }).autorrevision).toBeNull();
+    expect(shadowDraftFromRow({ ...base, autorrevision: [] }).autorrevision).toBeNull();
+  });
+
+  it("hallazgos que no es arreglo da lista vacía", () => {
+    const d = shadowDraftFromRow({ ...base, autorrevision: { v: 1, veredicto: "limpio", hallazgos: "x" } });
+    expect(d.autorrevision).toEqual({ v: 1, veredicto: "limpio", hallazgos: [] });
+  });
+});
+
+describe("matchesShadowFilters — filtro auto", () => {
+  const rev = (veredicto: "limpio" | "dudoso" | "falla" | "no_aplica") => ({ v: 1, veredicto, hallazgos: [] });
+  const idEnMuestra = Array.from({ length: 200 }, (_, i) => `id-${i}`).find((id) => enMuestraHumana(id))!;
+  const idFueraDeMuestra = Array.from({ length: 200 }, (_, i) => `id-${i}`).find((id) => !enMuestraHumana(id))!;
+  const f = (auto: ShadowFilters["auto"]): ShadowFilters => ({ ...EMPTY_SHADOW_FILTERS, auto });
+
+  it("el default es «todas» y deja pasar incluso lo que no tiene revisión", () => {
+    expect(EMPTY_SHADOW_FILTERS.auto).toBe("todas");
+    expect(matchesShadowFilters(draft({ autorrevision: null }), null, EMPTY_SHADOW_FILTERS)).toBe(true);
+  });
+
+  it("falla, dudoso y limpio filtran por el veredicto exacto", () => {
+    expect(matchesShadowFilters(draft({ autorrevision: rev("falla") }), null, f("falla"))).toBe(true);
+    expect(matchesShadowFilters(draft({ autorrevision: rev("dudoso") }), null, f("falla"))).toBe(false);
+    expect(matchesShadowFilters(draft({ autorrevision: rev("dudoso") }), null, f("dudoso"))).toBe(true);
+    expect(matchesShadowFilters(draft({ autorrevision: rev("limpio") }), null, f("limpio"))).toBe(true);
+    expect(matchesShadowFilters(draft({ autorrevision: rev("limpio") }), null, f("dudoso"))).toBe(false);
+  });
+
+  it("un borrador sin revisión o no_aplica no calza con ningún valor distinto de «todas»", () => {
+    for (const valor of ["para_revisar", "falla", "dudoso", "limpio"] as const) {
+      expect(matchesShadowFilters(draft({ autorrevision: null }), null, f(valor))).toBe(false);
+      expect(matchesShadowFilters(draft({ autorrevision: rev("no_aplica") }), null, f(valor))).toBe(false);
+    }
+  });
+
+  it("para_revisar: falla y dudoso siempre; limpio solo si cae en la muestra humana", () => {
+    expect(matchesShadowFilters(draft({ id: idFueraDeMuestra, autorrevision: rev("falla") }), null, f("para_revisar"))).toBe(true);
+    expect(matchesShadowFilters(draft({ id: idFueraDeMuestra, autorrevision: rev("dudoso") }), null, f("para_revisar"))).toBe(true);
+    expect(matchesShadowFilters(draft({ id: idEnMuestra, autorrevision: rev("limpio") }), null, f("para_revisar"))).toBe(true);
+    expect(matchesShadowFilters(draft({ id: idFueraDeMuestra, autorrevision: rev("limpio") }), null, f("para_revisar"))).toBe(false);
+  });
+
+  it("cuenta como filtro activo", () => {
+    expect(hasActiveShadowFilters(EMPTY_SHADOW_FILTERS)).toBe(false);
+    expect(hasActiveShadowFilters(f("falla"))).toBe(true);
+  });
+});
+
+describe("etiquetas de guardas y reglas", () => {
+  it("traduce las guardas nuevas y la vieja, y deja el resto tal cual", () => {
+    expect(guardLabel("precio_fuera_de_inventario")).toBe("Precio fuera del inventario");
+    expect(guardLabel("existencia_sin_busqueda")).toBe("Existencia sin búsqueda");
+    expect(guardLabel("cifra_sin_fuente")).toBe("Cifra sin fuente (antes)");
+    expect(guardLabel("identidad")).toBe("identidad");
+  });
+
+  it("todas las reglas de la revisión automática tienen etiqueta propia", () => {
+    for (const regla of [
+      "precio_fuera_de_inventario",
+      "existencia_sin_busqueda",
+      "contradice_inventario",
+      "producto_sin_respaldo",
+      "pidio_y_no_busco",
+      "consulta_sin_resultado",
+      "guarda_disparada",
+    ] as const) {
+      expect(reglaLabel(regla)).not.toBe(regla);
+    }
+    expect(reglaLabel("regla_futura")).toBe("regla_futura");
   });
 });

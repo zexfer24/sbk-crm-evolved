@@ -700,3 +700,161 @@ describe("ShadowPanel — el resumen no se pudo leer", () => {
     expect(new Date(ultimo?.[1].desde).getTime()).toBeLessThan(new Date(primero[1].desde).getTime());
   });
 });
+
+// ---------------------------------------------------------------------------
+// T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): la revisión
+// automática en la lista, su filtro y las etiquetas legibles de las guardas.
+// ---------------------------------------------------------------------------
+
+const AUTO_FALLA = {
+  v: 1,
+  veredicto: "falla" as const,
+  hallazgos: [{ regla: "precio_fuera_de_inventario" as const, tipo: "falla" as const, detalle: "El mensaje 1 trae «$35»" }],
+};
+const AUTO_DUDOSO = {
+  v: 1,
+  veredicto: "dudoso" as const,
+  hallazgos: [{ regla: "guarda_disparada" as const, tipo: "dudoso" as const, detalle: "Guardas disparadas: identidad" }],
+};
+
+function borradoresConAuto(): ShadowDraft[] {
+  return [
+    draft("d1", { autorrevision: AUTO_FALLA }),
+    draft("d2", { autorrevision: AUTO_DUDOSO }),
+    draft("d3", { autorrevision: { v: 1, veredicto: "limpio", hallazgos: [] } }),
+    draft("d4", { autorrevision: { v: 1, veredicto: "no_aplica", hallazgos: [] } }),
+    draft("d5", { autorrevision: null }),
+  ];
+}
+
+function filas(): HTMLElement[] {
+  return screen.getAllByRole("listitem").filter((li) => li.classList.contains("ac-sh-row"));
+}
+
+describe("ShadowPanel — revisión automática (T5, 29/11/2026)", () => {
+  beforeEach(() => {
+    fetchShadowDraftsMock.mockResolvedValue(borradoresConAuto());
+    fetchShadowReviewsMock.mockResolvedValue([]);
+  });
+
+  it("pinta Falla, Dudoso y Limpio; nada para no_aplica ni para un borrador sin revisión", async () => {
+    await montar();
+
+    const f1 = screen.getByText("Mensaje del cliente d1").closest("li") as HTMLElement;
+    const f2 = screen.getByText("Mensaje del cliente d2").closest("li") as HTMLElement;
+    const f3 = screen.getByText("Mensaje del cliente d3").closest("li") as HTMLElement;
+    const f4 = screen.getByText("Mensaje del cliente d4").closest("li") as HTMLElement;
+    const f5 = screen.getByText("Mensaje del cliente d5").closest("li") as HTMLElement;
+    expect(within(f1).getByText("Falla")).toBeInTheDocument();
+    expect(within(f2).getByText("Dudoso")).toBeInTheDocument();
+    expect(within(f3).getByText("Limpio")).toBeInTheDocument();
+    for (const f of [f4, f5]) {
+      expect(within(f).queryByText("Falla")).not.toBeInTheDocument();
+      expect(within(f).queryByText("Dudoso")).not.toBeInTheDocument();
+      expect(within(f).queryByText("Limpio")).not.toBeInTheDocument();
+    }
+  });
+
+  it("el title de la insignia lista cada hallazgo con su regla legible y su detalle", async () => {
+    await montar();
+
+    const f1 = screen.getByText("Mensaje del cliente d1").closest("li") as HTMLElement;
+    expect(within(f1).getByText("Falla")).toHaveAttribute("title", "Precio fuera del inventario: El mensaje 1 trae «$35»");
+  });
+
+  it("el selector tiene los cinco cortes y por defecto muestra todos", async () => {
+    await montar();
+
+    const select = screen.getByLabelText("Filtrar por revisión automática") as HTMLSelectElement;
+    expect(select.value).toBe("todas");
+    expect(within(select).getAllByRole("option").map((o) => o.getAttribute("value"))).toEqual([
+      "todas",
+      "para_revisar",
+      "falla",
+      "dudoso",
+      "limpio",
+    ]);
+    expect(filas()).toHaveLength(5);
+  });
+
+  it.each([
+    ["falla", ["d1"]],
+    ["dudoso", ["d2"]],
+    ["limpio", ["d3"]],
+  ])("elegir «%s» deja solo esos borradores", async (valor, ids) => {
+    await montar();
+
+    await userEvent.setup().selectOptions(screen.getByLabelText("Filtrar por revisión automática"), valor);
+
+    expect(filas()).toHaveLength(ids.length);
+    for (const id of ids) expect(screen.getByText(`Mensaje del cliente ${id}`)).toBeInTheDocument();
+  });
+
+  it("«Para revisar» deja siempre las fallas y los dudosos", async () => {
+    await montar();
+
+    await userEvent.setup().selectOptions(screen.getByLabelText("Filtrar por revisión automática"), "para_revisar");
+
+    expect(screen.getByText("Mensaje del cliente d1")).toBeInTheDocument();
+    expect(screen.getByText("Mensaje del cliente d2")).toBeInTheDocument();
+    expect(screen.queryByText("Mensaje del cliente d4")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mensaje del cliente d5")).not.toBeInTheDocument();
+  });
+
+  it("el filtro cuenta como activo y «Limpiar filtros» lo devuelve a «todas»", async () => {
+    await montar();
+    const user = userEvent.setup();
+
+    await user.selectOptions(screen.getByLabelText("Filtrar por revisión automática"), "falla");
+    await user.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+
+    expect((screen.getByLabelText("Filtrar por revisión automática") as HTMLSelectElement).value).toBe("todas");
+    expect(filas()).toHaveLength(5);
+  });
+
+  it("puede abrir ya filtrado y con un borrador abierto (viene del tablero «Entrenamiento»)", async () => {
+    render(<ShadowPanel currentAgent={SUPERVISOR} dailyCapUsd={2} initialAuto="para_revisar" initialOpenId="d2" initialPeriod="7" />);
+    await screen.findByText("Mensaje del cliente d1");
+
+    expect((screen.getByLabelText("Filtrar por revisión automática") as HTMLSelectElement).value).toBe("para_revisar");
+    expect(fetchShadowDraftsMock).toHaveBeenCalledWith(FAKE_CLIENT, expect.objectContaining({ desde: expect.any(String) }));
+    // Abierto, el texto del cliente sale dos veces (la fila y la columna): la fila es la primera.
+    const abierta = screen.getAllByText("Mensaje del cliente d2")[0].closest("li") as HTMLElement;
+    expect(abierta).toHaveAttribute("data-open", "true");
+    expect(screen.getByRole("button", { name: "7 días" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("ShadowPanel — etiquetas de las guardas (T5, 29/11/2026)", () => {
+  beforeEach(() => {
+    fetchShadowDraftsMock.mockResolvedValue([
+      draft("d1", { guardas: [{ guarda: "precio_fuera_de_inventario", fragmento: "$35" }] }),
+      draft("d2", { guardas: [{ guarda: "existencia_sin_busqueda", fragmento: "tenemos 3" }] }),
+      draft("d3", { guardas: [{ guarda: "cifra_sin_fuente", fragmento: "$10" }] }),
+      draft("d4", { guardas: [{ guarda: "identidad", fragmento: "soy un bot" }] }),
+    ]);
+    fetchShadowReviewsMock.mockResolvedValue([]);
+  });
+
+  it("las tres guardas con nombre propio salen legibles y el resto, tal cual", async () => {
+    await montar();
+
+    const f = (id: string) => screen.getByText(`Mensaje del cliente ${id}`).closest("li") as HTMLElement;
+    expect(within(f("d1")).getByText("Precio fuera del inventario")).toBeInTheDocument();
+    expect(within(f("d2")).getByText("Existencia sin búsqueda")).toBeInTheDocument();
+    expect(within(f("d3")).getByText("Cifra sin fuente (antes)")).toBeInTheDocument();
+    expect(within(f("d4")).getByText("identidad")).toBeInTheDocument();
+  });
+
+  it("el selector de guardas muestra la etiqueta pero filtra por el nombre crudo", async () => {
+    await montar();
+
+    const select = screen.getByLabelText("Filtrar por guarda") as HTMLSelectElement;
+    const opcion = within(select).getByRole("option", { name: "Existencia sin búsqueda" });
+    expect(opcion).toHaveAttribute("value", "existencia_sin_busqueda");
+
+    await userEvent.setup().selectOptions(select, "existencia_sin_busqueda");
+    expect(filas()).toHaveLength(1);
+    expect(screen.getByText("Mensaje del cliente d2")).toBeInTheDocument();
+  });
+});

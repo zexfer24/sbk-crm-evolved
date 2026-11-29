@@ -6,6 +6,7 @@ import {
   fetchShadowDrafts,
   fetchShadowReviews,
   fetchShadowSpendToday,
+  fetchSombraEntrenamiento,
   fetchSombraResumen,
 } from "@/lib/shadow-data";
 
@@ -229,5 +230,65 @@ describe("fetchSombraResumen", () => {
   it("una respuesta que no tiene la forma esperada da null", async () => {
     const { client } = fakeSupabase({}, { data: { cualquier: "cosa" } });
     expect(await fetchSombraResumen(client, RANGO)).toBeNull();
+  });
+});
+
+describe("columnas de los borradores (T5, 29/11/2026)", () => {
+  it("pide la revisión automática como `autorrevision`, sin traer el `contexto` entero", async () => {
+    const { client, calls } = fakeSupabase({ data: [] });
+    await fetchShadowDrafts(client, { desde: "2026-11-10T00:00:00.000Z" });
+    const select = calls[0].ops.find((op) => op[0] === "select")?.[1] as string;
+    expect(select).toContain("autorrevision:contexto->autorrevision");
+    expect(select.split(",").map((c) => c.trim())).not.toContain("contexto");
+  });
+
+  it("la revisión viaja hasta el borrador mapeado", async () => {
+    const { client } = fakeSupabase({
+      data: [{ ...ROW, autorrevision: { v: 1, veredicto: "dudoso", hallazgos: [{ regla: "guarda_disparada", tipo: "dudoso", detalle: "x" }] } }],
+    });
+    const [d] = await fetchShadowDrafts(client, { desde: "2026-11-10T00:00:00.000Z" });
+    expect(d.autorrevision?.veredicto).toBe("dudoso");
+  });
+});
+
+describe("fetchSombraEntrenamiento", () => {
+  const DESDE = "2026-11-28T12:00:00.000Z";
+  const FILA = {
+    inicio: "2026-11-29T12:00:00+00:00",
+    reinicios: [],
+    por_hora: [],
+    por_regla: [],
+    ultimos: [],
+    fallas_at: [],
+    humanas: [],
+    corridas: [],
+    gasto_hoy: 0.25,
+    tope_diario: 5,
+  };
+
+  it("llama a la RPC con `p_desde` y devuelve los datos mapeados", async () => {
+    const { client, rpcCalls } = fakeSupabase({}, { data: FILA });
+    const out = await fetchSombraEntrenamiento(client, DESDE);
+    expect(rpcCalls).toEqual([{ fn: "sombra_entrenamiento", args: { p_desde: DESDE } }]);
+    expect(out?.inicio).toBe("2026-11-29T12:00:00+00:00");
+    expect(out?.gastoHoy).toBe(0.25);
+  });
+
+  it("un 42501 (no es supervisor ni admin) se RELANZA", async () => {
+    const { client } = fakeSupabase({}, { error: { code: "42501", message: "solo supervisor o admin" } });
+    await expect(fetchSombraEntrenamiento(client, DESDE)).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it.each(["42883", "PGRST202"])("función inexistente (%s: falta la migración 20261129010000) devuelve null", async (code) => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { client } = fakeSupabase({}, { error: { code, message: "no existe" } });
+    expect(await fetchSombraEntrenamiento(client, DESDE)).toBeNull();
+    expect(spy).toHaveBeenCalled();
+    spy.mockRestore();
+  });
+
+  it("cualquier otro error se relanza", async () => {
+    const { client } = fakeSupabase({}, { error: { code: "57014", message: "statement timeout" } });
+    await expect(fetchSombraEntrenamiento(client, DESDE)).rejects.toMatchObject({ code: "57014" });
   });
 });

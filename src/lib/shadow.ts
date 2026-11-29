@@ -13,6 +13,7 @@
 // ---------------------------------------------------------------------------
 
 import { isArea, type Area } from "@/lib/seba-v2-config";
+import { paraRevisar, type Hallazgo, type RevisionAutomatica } from "@/lib/seba2/autorrevision";
 
 /** Cuántos minutos vive una sugerencia de copiloto sin que nadie la use. */
 export const SUGGESTION_TTL_MINUTES = 10;
@@ -64,6 +65,13 @@ export interface ShadowDraft {
   sugerenciaResueltaPor: string | null;
   sugerenciaResueltaAt: string | null;
   createdAt: string;
+  /**
+   * La revisión automática que T3 guarda en `contexto.autorrevision`
+   * (29/11/2026). `null` = borrador anterior a T3 o con una clave que no se
+   * entiende: la lista no pinta insignia (nunca un «limpio» inventado).
+   * Opcional en el tipo para no obligar a cada fixture viejo a declararla.
+   */
+  autorrevision?: RevisionAutomatica | null;
 }
 
 export interface ShadowReview {
@@ -176,6 +184,29 @@ function mapGuards(value: unknown): ShadowGuard[] {
   return out;
 }
 
+const AUTO_VEREDICTOS: readonly RevisionAutomatica["veredicto"][] = ["limpio", "dudoso", "falla", "no_aplica"];
+
+/**
+ * `contexto.autorrevision` (T3). Tolerante a jsonb raro: algo que no sea un
+ * objeto con un veredicto conocido da `null`; un hallazgo mal formado se salta
+ * (la regla se lee como texto, no se valida contra la lista actual: una regla
+ * futura sigue pintándose con su nombre crudo).
+ */
+function mapAutorrevision(value: unknown): RevisionAutomatica | null {
+  if (!isRecord(value)) return null;
+  const veredicto = AUTO_VEREDICTOS.find((v) => v === value.veredicto);
+  if (!veredicto) return null;
+  const hallazgos: Hallazgo[] = [];
+  if (Array.isArray(value.hallazgos)) {
+    for (const h of value.hallazgos) {
+      if (!isRecord(h) || typeof h.regla !== "string") continue;
+      if (h.tipo !== "falla" && h.tipo !== "dudoso") continue;
+      hallazgos.push({ regla: h.regla as Hallazgo["regla"], tipo: h.tipo, detalle: asString(h.detalle) ?? "" });
+    }
+  }
+  return { v: asNumber(value.v) ?? 1, veredicto, hallazgos };
+}
+
 /** Una fila cruda de `agent_shadow_drafts` (o el `new` de un evento Realtime). */
 export function shadowDraftFromRow(row: Record<string, unknown>): ShadowDraft {
   const estado = SUGGESTION_STATES.find((s) => s === row.sugerencia_estado) ?? null;
@@ -202,6 +233,7 @@ export function shadowDraftFromRow(row: Record<string, unknown>): ShadowDraft {
     sugerenciaResueltaPor: asString(row.sugerencia_resuelta_por),
     sugerenciaResueltaAt: asString(row.sugerencia_resuelta_at),
     createdAt: String(row.created_at ?? ""),
+    autorrevision: mapAutorrevision(row.autorrevision),
   };
 }
 
@@ -282,6 +314,8 @@ export interface ShadowFilters {
   escalaria: "todos" | "si" | "no";
   area: Area | "todas";
   guarda: string | "todas";
+  /** Revisión automática (T5, 29/11/2026): `para_revisar` usa `paraRevisar` de `seba2/autorrevision`. */
+  auto: "todas" | "para_revisar" | "falla" | "dudoso" | "limpio";
 }
 
 export const EMPTY_SHADOW_FILTERS: ShadowFilters = {
@@ -291,6 +325,7 @@ export const EMPTY_SHADOW_FILTERS: ShadowFilters = {
   escalaria: "todos",
   area: "todas",
   guarda: "todas",
+  auto: "todas",
 };
 
 export function matchesShadowFilters(draft: ShadowDraft, review: ShadowReview | null, filters: ShadowFilters): boolean {
@@ -311,6 +346,17 @@ export function matchesShadowFilters(draft: ShadowDraft, review: ShadowReview | 
 
   if (filters.guarda !== "todas" && !draft.guardas.some((g) => g.guarda === filters.guarda)) return false;
 
+  if (filters.auto !== "todas") {
+    // Sin revisión (borrador viejo) o `no_aplica`: no es de búsqueda, no calza con ningún corte.
+    const auto = draft.autorrevision;
+    if (!auto || auto.veredicto === "no_aplica") return false;
+    if (filters.auto === "para_revisar") {
+      if (!paraRevisar(auto, draft.id)) return false;
+    } else if (auto.veredicto !== filters.auto) {
+      return false;
+    }
+  }
+
   return true;
 }
 
@@ -319,8 +365,37 @@ export function hasActiveShadowFilters(filters: ShadowFilters): boolean {
     filters.veredicto !== "todos" ||
     filters.escalaria !== "todos" ||
     filters.area !== "todas" ||
-    filters.guarda !== "todas"
+    filters.guarda !== "todas" ||
+    filters.auto !== "todas"
   );
+}
+
+// ------------------------------ Etiquetas ----------------------------------
+
+const GUARDA_LABELS: Record<string, string> = {
+  precio_fuera_de_inventario: "Precio fuera del inventario",
+  existencia_sin_busqueda: "Existencia sin búsqueda",
+  cifra_sin_fuente: "Cifra sin fuente (antes)",
+};
+
+/** El nombre legible de una guarda; una que no conocemos se pinta con su nombre crudo. */
+export function guardLabel(guarda: string): string {
+  return GUARDA_LABELS[guarda] ?? guarda;
+}
+
+const REGLA_LABELS: Record<string, string> = {
+  precio_fuera_de_inventario: "Precio fuera del inventario",
+  existencia_sin_busqueda: "Existencia sin búsqueda",
+  contradice_inventario: "Contradice el inventario",
+  producto_sin_respaldo: "Producto sin respaldo en el turno",
+  pidio_y_no_busco: "El cliente pidió un producto y no se buscó",
+  consulta_sin_resultado: "Búsqueda sin resultado",
+  guarda_disparada: "Guarda disparada",
+};
+
+/** El nombre legible de una regla de la revisión automática (T5, 29/11/2026). */
+export function reglaLabel(regla: string): string {
+  return REGLA_LABELS[regla] ?? regla;
 }
 
 /** Los nombres distintos de guardas que dispararon en estos borradores, para el selector. */

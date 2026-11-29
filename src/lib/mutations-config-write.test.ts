@@ -15,6 +15,8 @@ import {
   createPaymentMethod,
   deletePaymentMethod,
   guardarMetaVenta,
+  iniciarEntrenamiento,
+  registrarReinicioEntrenamiento,
   markSuggestionReviewed,
   resolveSuggestion,
   saveShadowReview,
@@ -243,6 +245,9 @@ const CASES: {
   { name: "guardarMetaVenta", table: "metas_venta", op: "upsert", denied: /supervisor o administrador/, run: (c) => guardarMetaVenta(c, "online", 2600, "2026-11-13") },
   // Entrega 3 de Seba v2 (17/11/2026): la revisión de un borrador de sombra es solo de supervisor/admin.
   { name: "saveShadowReview", table: "shadow_reviews", op: "upsert", denied: /supervisor o administrador/, run: (c) => saveShadowReview(c, SUPERVISOR, "d-1", { veredicto: "no", errorTipo: "precio", correccion: "Era $12", destino: "leccion" }) },
+  // T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): iniciar el entrenamiento y registrar un reinicio.
+  { name: "iniciarEntrenamiento", table: "agent_settings", op: "update", denied: /supervisor o administrador/, run: (c) => iniciarEntrenamiento(c, SUPERVISOR, { pasarASombra: false }) },
+  { name: "registrarReinicioEntrenamiento", table: "agent_settings", op: "update", denied: /supervisor o administrador/, run: (c) => registrarReinicioEntrenamiento(c, SUPERVISOR) },
   { name: "deleteSticker", table: "stickers", op: "delete", denied: /subió el sticker o un supervisor/, run: (c) => deleteSticker(c, STICKER) },
   // Fuera de la lista original del plan, mismo defecto: `notes_update`/`notes_delete` exigen ser el autor o supervisor.
   { name: "updateNote", table: "notes", op: "update", denied: /autor de la nota o un supervisor/, run: (c) => updateNote(c, "n-1", "texto") },
@@ -543,6 +548,48 @@ describe("Seba v2 (16/11/2026)", () => {
       await setSebaV2Mode(client, SUPERVISOR, "copiloto");
 
       expect(writes[0].payload).toEqual({ seba_v2_modo: "copiloto", updated_by: "sup-1", updated_at: expect.any(String) });
+      expect(writes[0].filters).toEqual([["id", true]]);
+    });
+
+    it("iniciarEntrenamiento sin pasar a sombra: fija el inicio, vacía los reinicios y NO toca el modo", async () => {
+      const { client, writes } = fakeSupabase({ rows: [{ id: true }] });
+
+      const inicio = await iniciarEntrenamiento(client, SUPERVISOR, { pasarASombra: false });
+
+      expect(writes[0].payload).toEqual({
+        entrenamiento_inicio: inicio,
+        entrenamiento_reinicios: [],
+        updated_by: "sup-1",
+        updated_at: expect.any(String),
+      });
+      expect(Number.isNaN(Date.parse(inicio))).toBe(false);
+      expect(writes[0].filters).toEqual([["id", true]]);
+    });
+
+    it("iniciarEntrenamiento pasando a sombra: además escribe seba_v2_modo = sombra en el MISMO UPDATE", async () => {
+      const { client, writes } = fakeSupabase({ rows: [{ id: true }] });
+
+      await iniciarEntrenamiento(client, SUPERVISOR, { pasarASombra: true });
+
+      expect(writes).toHaveLength(1);
+      expect(writes[0].payload).toMatchObject({ seba_v2_modo: "sombra", entrenamiento_reinicios: [] });
+    });
+
+    it("registrarReinicioEntrenamiento agrega el instante de ahora a los reinicios que ya había", async () => {
+      const { client, writes } = fakeSupabase({
+        rows: [{ id: true }],
+        reads: { agent_settings: [{ entrenamiento_reinicios: ["2026-11-29T20:00:00+00:00"] }] },
+      });
+
+      const reinicios = await registrarReinicioEntrenamiento(client, SUPERVISOR);
+
+      expect(reinicios).toHaveLength(2);
+      expect(reinicios[0]).toBe("2026-11-29T20:00:00+00:00");
+      expect(writes[0].payload).toEqual({
+        entrenamiento_reinicios: reinicios,
+        updated_by: "sup-1",
+        updated_at: expect.any(String),
+      });
       expect(writes[0].filters).toEqual([["id", true]]);
     });
 

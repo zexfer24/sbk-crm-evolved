@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Modal, toast } from "@heroui/react";
-import { BookOpen, Bot, Eye, GraduationCap, KeyRound, Search, ShieldAlert, Sparkles, Users, Wrench, Zap } from "lucide-react";
+import { BookOpen, Bot, Eye, GraduationCap, FlaskConical, KeyRound, Search, ShieldAlert, Sparkles, Users, Wrench, Zap } from "lucide-react";
 import type { BacklogCounts } from "@/lib/data";
 import { BUSINESS_NAME } from "@/lib/brand";
 import type {
@@ -95,6 +95,7 @@ import { TeamPanel } from "@/components/agent-control/team-panel";
 import { AgentToolsPanel } from "@/components/agent-control/agent-tools-panel";
 import { SebaV2Panel } from "@/components/agent-control/seba-v2-panel";
 import { ShadowPanel } from "@/components/agent-control/shadow-panel";
+import { TrainingPanel } from "@/components/agent-control/training-panel";
 import { WelcomePanel } from "@/components/agent-control/welcome-panel";
 import { PaymentMethodsPanel } from "@/components/agent-control/payment-methods-panel";
 import { KnowledgePanel } from "@/components/agent-control/knowledge-panel";
@@ -172,6 +173,7 @@ type AgentControlTab =
   | "ia"
   | "seba"
   | "sombra"
+  | "entrenamiento"
   | "respuestas"
   | "biblioteca"
   | "lecciones"
@@ -243,6 +245,7 @@ const TAB_TITLE: Record<AgentControlTab, string> = {
   ia: "Control del agente de IA",
   seba: "Seba v2",
   sombra: "Sombra de Seba v2",
+  entrenamiento: "Entrenamiento de Seba v2",
   respuestas: "Respuestas predeterminadas",
   biblioteca: "Biblioteca de conocimiento",
   lecciones: "Lecciones de Seba",
@@ -257,6 +260,8 @@ const TAB_SUBTITLE: Record<AgentControlTab, string> = {
   seba: "El modo de la Seba nueva, la bienvenida que recibe cada cliente y las formas de pago que entrega.",
   sombra:
     "Lo que Seba v2 habría respondido, al lado de lo que contestó el asesor. Revisa cada borrador y deja dicho qué estuvo mal.",
+  entrenamiento:
+    "Cómo va el entrenamiento de 48 h de Seba v2 en la sombra: qué ha revisado el código solo, qué falla y qué falta para darlo por terminado.",
   respuestas:
     "Los casos que la IA ya sabe resolver con un texto tuyo, y los mensajes de clientes que todavía no calzan con ninguno.",
   biblioteca:
@@ -304,6 +309,15 @@ export function AgentControlView({
   const supabase = useMemo(() => createClient(), []);
 
   const [tab, setTab] = useState<AgentControlTab>("ia");
+  // T5, «Seba v2 entrena 48 h en la sombra» (29/11/2026): «Ver en Sombra» del
+  // tablero «Entrenamiento» abre la pestaña Sombra ya en «Para revisar» y, si
+  // hay id, con ese borrador abierto. Vive solo mientras se está en Sombra: al
+  // elegir cualquier otra pestaña se borra, y entrar a Sombra a mano abre limpia.
+  const [sombraSalto, setSombraSalto] = useState<{ draftId: string | null } | null>(null);
+  const changeTab = useCallback((next: AgentControlTab) => {
+    setTab(next);
+    if (next !== "sombra") setSombraSalto(null);
+  }, []);
   // La lista viva de conversaciones va por su propio carril: el hook aplica
   // en memoria lo que el evento ya trae y solo refetchea lo que arrastra
   // relaciones. Se pide únicamente el trabajo vivo: la cola de la IA y el
@@ -1007,7 +1021,7 @@ export function AgentControlView({
                 variant="tablist"
                 ariaLabel="Secciones de control"
                 value={tab}
-                onChange={setTab}
+                onChange={changeTab}
                 items={[
                   { value: "ia", label: "Control de IA" },
                   { value: "seba", label: "Seba v2", icon: <Sparkles size={13} /> },
@@ -1015,6 +1029,11 @@ export function AgentControlView({
                   // un supervisor o admin (RLS), así que a un asesor la pestaña ni
                   // se le ofrece.
                   ...(canEditConfig ? [{ value: "sombra" as const, label: "Sombra", icon: <Eye size={13} /> }] : []),
+                  // T5 de «Seba v2 entrena 48 h en la sombra» (29/11/2026): la RPC
+                  // `sombra_entrenamiento` lanza 42501 a quien no es supervisor/admin.
+                  ...(canEditConfig
+                    ? [{ value: "entrenamiento" as const, label: "Entrenamiento", icon: <FlaskConical size={13} /> }]
+                    : []),
                   { value: "respuestas", label: "Respuestas", icon: <Zap size={13} />, count: playbooks.length },
                   {
                     value: "biblioteca",
@@ -1584,7 +1603,24 @@ export function AgentControlView({
             {tab === "sombra" && canEditConfig && (
               // Carga perezosa: el panel pide sus datos al montarse, o sea recién
               // al abrir la pestaña (no suma lecturas al `refresh` del panel).
-              <ShadowPanel currentAgent={currentAgent} dailyCapUsd={sebaV2Config?.shadowDailyCapUsd ?? null} />
+              <ShadowPanel
+                currentAgent={currentAgent}
+                dailyCapUsd={sebaV2Config?.shadowDailyCapUsd ?? null}
+                initialAuto={sombraSalto ? "para_revisar" : undefined}
+                // Los borradores del tablero pueden ser de ayer: «hoy» no los traería.
+                initialPeriod={sombraSalto ? "7" : undefined}
+                initialOpenId={sombraSalto?.draftId ?? null}
+              />
+            )}
+
+            {tab === "entrenamiento" && canEditConfig && (
+              <TrainingPanel
+                currentAgent={currentAgent}
+                onVerEnSombra={(draftId) => {
+                  setSombraSalto({ draftId });
+                  setTab("sombra");
+                }}
+              />
             )}
 
             {tab === "herramientas" && (

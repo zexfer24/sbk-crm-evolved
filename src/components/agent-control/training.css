@@ -1,0 +1,282 @@
+/* --------------------------------------------------------------------------
+   Pestaña «Entrenamiento» de Control IA (T5 de «Seba v2 entrena 48 h en la
+   sombra», 29/11/2026). Varios paneles (.dash-panel de dashboard.css) dentro de
+   UN solo contenedor: el padre (.dash-content) es una columna flex y un
+   fragmento le entregaría N hijos —trampa del 9/9/2026 en CLAUDE.md—.
+
+   Reusa las clases `.ac-sh-*` de shadow.css (cabecera, tarjetas, tablas,
+   avisos): el componente importa las dos hojas. Lo propio lleva prefijo
+   `ac-tr-`. Los colores del gráfico son los de ESTADO del tema (--lm-good,
+   --lm-wait, --lm-hot, con su variante oscura ya definida en theme.css); la
+   identidad nunca va solo en el color: leyenda con nombre y totales, `title`
+   en cada barra y una tabla equivalente debajo.
+   -------------------------------------------------------------------------- */
+
+.ac-tr {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.ac-tr-solo {
+  padding-top: 22px;
+}
+
+.ac-tr-sub {
+  margin: 18px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink-soft);
+}
+
+.ac-tr-reloj p {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-tr-reloj .ac-sh-muted {
+  margin-top: 6px;
+}
+
+.ac-tr-faltan {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+/* Confirmación en línea (iniciar / registrar reinicio) */
+.ac-tr-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--lm-line);
+  border-radius: 14px;
+  background: var(--lm-sunken);
+}
+
+.ac-tr-confirm p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.ac-tr-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+/* Gráfico por hora: barras apiladas en HTML (se acotan al ancho sin deformarse) */
+.ac-tr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-tr-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ac-tr-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.ac-tr-swatch[data-serie="good"],
+.ac-tr-seg[data-serie="good"] {
+  background: var(--lm-good);
+}
+
+.ac-tr-swatch[data-serie="wait"],
+.ac-tr-seg[data-serie="wait"] {
+  background: var(--lm-wait);
+}
+
+.ac-tr-swatch[data-serie="hot"],
+.ac-tr-seg[data-serie="hot"] {
+  background: var(--lm-hot);
+}
+
+.ac-tr-chart-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+}
+
+.ac-tr-chart-scroll:focus-visible {
+  outline: 2px solid var(--lm-link);
+  outline-offset: 2px;
+}
+
+.ac-tr-chart {
+  position: relative;
+  min-width: 520px;
+  padding: 18px 0 22px 26px;
+}
+
+.ac-tr-chart-max {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--lm-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-tr-bars {
+  display: grid;
+  grid-template-columns: repeat(48, minmax(0, 1fr));
+  gap: 3px;
+  height: 150px;
+  border-bottom: 1px solid var(--lm-line);
+}
+
+.ac-tr-col {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+}
+
+/* Un 2px de superficie entre segmentos apilados; el extremo de datos (arriba) redondeado a 4px. */
+.ac-tr-seg {
+  flex: none;
+  min-height: 2px;
+  width: 100%;
+}
+
+.ac-tr-seg:first-child {
+  border-radius: 4px 4px 0 0;
+}
+
+.ac-tr-col[data-vacia="true"]::after {
+  content: "";
+  height: 2px;
+  background: var(--lm-line);
+}
+
+.ac-tr-tick {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  margin-top: 5px;
+  color: var(--lm-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ac-tr-detalle {
+  margin-top: 14px;
+}
+
+.ac-tr-detalle summary {
+  cursor: pointer;
+  width: fit-content;
+  padding: 4px 0;
+  color: var(--lm-link);
+  font-size: 13px;
+}
+
+.ac-tr-detalle .ac-sh-table-scroll {
+  margin-top: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.ac-tr-reglas th:first-child,
+.ac-tr-reglas td:first-child {
+  text-align: left;
+}
+
+.ac-tr-reglas td:nth-child(2) {
+  text-align: left;
+}
+
+/* Últimas fallas y dudosos */
+.ac-tr-ultimos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ac-tr-ultimo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--lm-line);
+  border-radius: 14px;
+  background: var(--lm-surface);
+}
+
+.ac-tr-ultimo-hora {
+  color: var(--lm-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-tr-ultimo-reglas {
+  flex: 1 1 200px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Corridas de los scripts */
+.ac-tr-corrida {
+  gap: 4px;
+}
+
+.ac-tr-numeros {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+}
+
+.ac-tr-numeros div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ac-tr-numeros dt {
+  color: var(--lm-muted);
+}
+
+.ac-tr-numeros dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .ac-tr {
+    gap: 16px;
+  }
+}

@@ -2638,3 +2638,69 @@ export async function setAgentAreas(supabase: SupabaseClient, agentId: string, a
   }
   assertRowsAffected(data);
 }
+
+// ---------------------------------------------------------------------------
+// Entrenamiento de 48 h de Seba v2 en la sombra (T5, 29/11/2026). Corren en el
+// navegador con la sesión del agente: la política `agent_settings_update`
+// (20260820050000) exige supervisor/admin y un UPDATE ignorado afecta 0 filas
+// sin error, así que van con `.select("id")` + `assertRowsAffected`.
+// ---------------------------------------------------------------------------
+
+/**
+ * Empieza a contar las 48 h desde AHORA: fija `entrenamiento_inicio`, vacía los
+ * reinicios y, si el operador lo pide, deja `seba_v2_modo = 'sombra'` en el
+ * MISMO UPDATE (un solo paso: nunca queda iniciado sin sombra por un corte
+ * entre dos escrituras). Devuelve el instante, para que la pantalla lo
+ * muestre sin esperar a releer.
+ */
+export async function iniciarEntrenamiento(
+  supabase: SupabaseClient,
+  agent: Agent,
+  options: { pasarASombra: boolean }
+): Promise<string> {
+  const inicio = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("agent_settings")
+    .update({
+      entrenamiento_inicio: inicio,
+      entrenamiento_reinicios: [],
+      ...(options.pasarASombra ? { seba_v2_modo: "sombra" } : {}),
+      updated_by: agent.id,
+      updated_at: inicio,
+    })
+    .eq("id", true)
+    .select("id");
+  if (error) throw error;
+  assertRowsAffected(data);
+  return inicio;
+}
+
+/**
+ * Anota un reinicio manual (un deploy, por ejemplo): la ventana limpia de 24 h
+ * vuelve a contar desde este instante. Lee el arreglo y escribe arreglo + ahora;
+ * SIN concurrencia optimista a propósito: dos supervisores registrando un
+ * reinicio en el mismo segundo es un caso que no existe, y si pasara, el peor
+ * efecto es perder uno de dos instantes casi idénticos. Devuelve el arreglo
+ * nuevo.
+ */
+export async function registrarReinicioEntrenamiento(supabase: SupabaseClient, agent: Agent): Promise<string[]> {
+  const { data: actual, error: readError } = await supabase
+    .from("agent_settings")
+    .select("entrenamiento_reinicios")
+    .eq("id", true);
+  if (readError) throw readError;
+  const previos = (actual as { entrenamiento_reinicios?: unknown }[] | null)?.[0]?.entrenamiento_reinicios;
+  const reinicios = [
+    ...(Array.isArray(previos) ? previos.filter((x): x is string => typeof x === "string") : []),
+    new Date().toISOString(),
+  ];
+
+  const { data, error } = await supabase
+    .from("agent_settings")
+    .update({ entrenamiento_reinicios: reinicios, updated_by: agent.id, updated_at: new Date().toISOString() })
+    .eq("id", true)
+    .select("id");
+  if (error) throw error;
+  assertRowsAffected(data);
+  return reinicios;
+}

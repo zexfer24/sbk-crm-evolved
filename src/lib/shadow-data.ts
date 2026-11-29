@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { datosDeEntrenamientoFromRpc, type DatosDeEntrenamiento } from "@/lib/training";
 import {
   shadowDraftFromRow,
   shadowReviewFromRow,
@@ -16,11 +17,14 @@ import {
 // eso este archivo no importa `lib/log.ts` (los fallos van a `console.error`).
 //
 // Se piden columnas explícitas y NO `*`: `estado_antes`, `estado_despues` y
-// `contexto` son jsonb grandes que ninguna pantalla pinta todavía.
+// `contexto` son jsonb grandes que ninguna pantalla pinta todavía. Del
+// `contexto` solo sale `autorrevision` (T3/T5 de «Seba v2 entrena 48 h en la
+// sombra», 29/11/2026), con alias de PostgREST: llega como `row.autorrevision`
+// y los borradores anteriores a T3 traen `null`.
 // ---------------------------------------------------------------------------
 
 const DRAFT_COLUMNS =
-  "id, conversation_id, modo, trigger_message_id, rafaga, mensajes, herramientas, productos, escalaria, motivo, area, nota, guardas, model, input_tokens, output_tokens, llamadas, duration_ms, sugerencia_estado, sugerencia_resuelta_por, sugerencia_resuelta_at, created_at";
+  "id, conversation_id, modo, trigger_message_id, rafaga, mensajes, herramientas, productos, escalaria, motivo, area, nota, guardas, model, input_tokens, output_tokens, llamadas, duration_ms, sugerencia_estado, sugerencia_resuelta_por, sugerencia_resuelta_at, created_at, autorrevision:contexto->autorrevision";
 
 /** Cuántos ids viajan en un `in.(…)`: 100 uuids son ~4 KB de URL, bajo el tope de cualquier proxy. */
 const REVIEW_IDS_PER_REQUEST = 100;
@@ -162,4 +166,26 @@ export async function fetchSombraResumen(
     throw error;
   }
   return sombraResumenFromRow(data);
+}
+
+/**
+ * Los datos del tablero «Entrenamiento» (T4/T5, 29/11/2026): una sola RPC,
+ * `sombra_entrenamiento`, solo supervisor/admin. `desde` se acota a 7 días en la
+ * base. `null` = la función no existe todavía (falta la migración
+ * 20261129010000): la pestaña lo dice, no pinta ceros. Un 42501 y cualquier otro
+ * error se relanzan.
+ */
+export async function fetchSombraEntrenamiento(
+  supabase: SupabaseClient,
+  desde: string
+): Promise<DatosDeEntrenamiento | null> {
+  const { data, error } = await supabase.rpc("sombra_entrenamiento", { p_desde: desde });
+  if (error) {
+    if (error.code === "42883" || error.code === "PGRST202") {
+      console.error("sombra_entrenamiento no existe todavía (falta aplicar la migración 20261129010000):", error);
+      return null;
+    }
+    throw error;
+  }
+  return datosDeEntrenamientoFromRpc(data);
 }
