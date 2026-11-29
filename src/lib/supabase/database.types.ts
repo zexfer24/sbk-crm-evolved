@@ -48,6 +48,10 @@ export type Database = {
           // del asesor. Nace apagado; `demora_activa_desde` es el corte del backlog.
           demora_activa: boolean
           demora_activa_desde: string | null
+          // T4 de «Seba v2 entrena 48 h en la sombra» (29/11/2026, migración
+          // 20261129010000): cuándo empezó el entrenamiento y sus reinicios.
+          entrenamiento_inicio: string | null
+          entrenamiento_reinicios: string[]
           id: boolean
           seba_v2_modo: string
           shadow_daily_cap_usd: number
@@ -66,6 +70,8 @@ export type Database = {
           daily_spend_cap_usd?: number | null
           demora_activa?: boolean
           demora_activa_desde?: string | null
+          entrenamiento_inicio?: string | null
+          entrenamiento_reinicios?: string[]
           id?: boolean
           seba_v2_modo?: string
           shadow_daily_cap_usd?: number
@@ -84,6 +90,8 @@ export type Database = {
           daily_spend_cap_usd?: number | null
           demora_activa?: boolean
           demora_activa_desde?: string | null
+          entrenamiento_inicio?: string | null
+          entrenamiento_reinicios?: string[]
           id?: boolean
           seba_v2_modo?: string
           shadow_daily_cap_usd?: number
@@ -2306,6 +2314,34 @@ export type Database = {
           },
         ]
       }
+      // T4 de «Seba v2 entrena 48 h en la sombra» (29/11/2026, migración
+      // 20261129010000): resumen de cada corrida de los scripts de entrenamiento
+      // (sin texto de clientes). Solo service_role; la app lee por la RPC
+      // `sombra_entrenamiento`, nunca con un select directo.
+      seba_entrenamiento_corridas: {
+        Row: {
+          costo_usd: number | null
+          created_at: string
+          id: string
+          resumen: Json
+          tipo: string
+        }
+        Insert: {
+          costo_usd?: number | null
+          created_at?: string
+          id?: string
+          resumen: Json
+          tipo: string
+        }
+        Update: {
+          costo_usd?: number | null
+          created_at?: string
+          id?: string
+          resumen?: Json
+          tipo?: string
+        }
+        Relationships: []
+      }
       // S1 (17/11/2026, migración 20261117010000): revisión de un supervisor
       // sobre un borrador de sombra/copiloto. Una por borrador.
       shadow_reviews: {
@@ -2840,6 +2876,13 @@ export type Database = {
       // sesión de asesor/supervisor; la primera solo service_role.
       shadow_can_run: { Args: never; Returns: boolean }
       shadow_spend_today: { Args: never; Returns: number }
+      // T4 de «Seba v2 entrena 48 h en la sombra» (29/11/2026, migración
+      // 20261129010000): lo que pinta el tablero «Entrenamiento» de Control IA;
+      // solo supervisor/admin (42501). `p_desde` se acota a 7 días atrás.
+      sombra_entrenamiento: {
+        Args: { p_desde: string }
+        Returns: Json
+      }
       // P1 (17/11/2026, migración 20261117020000): consumo y preparación de la
       // pestaña «Sombra»; solo supervisor/admin (42501). Lo mapea
       // `sombraResumenFromRow`.

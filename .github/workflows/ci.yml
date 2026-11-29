@@ -649,6 +649,14 @@ jobs:
       - name: sombra_consumo_y_preparacion -- consumo por dia y preparacion para desplegar
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/sombra_consumo_y_preparacion.sql
+
+      # T4 de «Seba v2 entrena 48 h en la sombra» (20261129010000, 29/11/2026): el
+      # tablero «Entrenamiento» de Control IA. `sombra_entrenamiento`
+      # (security definer, solo supervisor/admin) agrega los borradores por su
+      # revision automatica; `seba_entrenamiento_corridas` solo la lee service_role.
+      - name: seba_v2_entrenamiento -- agregados del tablero Entrenamiento y permisos
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/seba_v2_entrenamiento.sql
       # 20261122010000 (22/11/2026): panel_ventas_activas con ventana de 48 h y
       # desglose por origen, equipo (rol de quien lo armó, distinto de `canal`) y
       # ventana de WhatsApp. Vacía presupuestos y carritos dentro de su transacción
