@@ -121,13 +121,7 @@
   margin-top: 8px;
 }
 
-/* Ventas activas: el tercer origen (presupuestos del chat) usa el azul de «online», que se lee en claro y en oscuro */
-.pd-apilada__c,
-.pd-sw-presupuesto-chat {
-  background: var(--pn-online);
-}
-
-/* Ventas activas: los tres bloques del desglose (De dónde / Quién lo armó / Se puede escribir) */
+/* Ventas activas: el bloque «De dónde» de la tarjeta (29/11/2026: el tercer origen, presupuestos del chat, ya no se pinta aparte: suma a «Carritos del chat») */
 .pd-bloque__titulo {
   margin: 8px 0 3px;
   font-size: 11px;

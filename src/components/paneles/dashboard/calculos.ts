@@ -259,6 +259,104 @@ export function textoVentana(item: PanelVentasActivas["items"][number], ahora: D
   return "—";
 }
 
+// ---------------------------------------------------------------------------
+// Tarjeta «Ventas activas» resumida y cuenta regresiva (29/11/2026)
+// ---------------------------------------------------------------------------
+
+export type OrigenTarjeta = "carrito_chat" | "presupuesto_inventario";
+export interface FilaDeDonde {
+  origen: OrigenTarjeta;
+  etiqueta: string;
+  celda: MontoCantidad;
+}
+
+/**
+ * Las filas de «De dónde» de la tarjeta: solo dos, «Carritos del chat» y
+ * «Presupuestos de Inventario». Decisión del operador (29/11/2026): los
+ * presupuestos del chat (hoy 0 en producción) se SUMAN a la fila del chat, para
+ * que las filas siempre sumen el total de la tarjeta. Sin desglose (base vieja)
+ * no hay filas: nunca se inventa un 0.
+ */
+export function filasDeDondeTarjeta(d: DesgloseActivas, vista: Vista): FilaDeDonde[] {
+  const porOrigen = d.porOrigen;
+  if (!porOrigen) return [];
+  const chat: FilaDeDonde = {
+    origen: "carrito_chat",
+    etiqueta: ETIQUETA_ORIGEN.carrito_chat,
+    celda: sumarCeldas([porOrigen.carrito_chat, porOrigen.presupuesto_chat]),
+  };
+  const inventario: FilaDeDonde = {
+    origen: "presupuesto_inventario",
+    etiqueta: ETIQUETA_ORIGEN.presupuesto_inventario,
+    celda: soloMontoYCantidad(porOrigen.presupuesto_inventario),
+  };
+  if (vista === "online") return [chat];
+  if (vista === "tienda") return [inventario];
+  return [chat, inventario];
+}
+
+/**
+ * "H:MM:SS" de lo que falta hasta `hasta`. Nunca baja de 0:00:00 (una ventana
+ * vencida por segundos no debe mostrar un negativo) y da «—» si la fecha no es
+ * válida, porque un reloj en cero que parezca verdad sería peor que ninguno.
+ */
+export function cuentaRegresiva(hasta: string, ahora: Date): string {
+  const fin = new Date(hasta).getTime();
+  if (Number.isNaN(fin)) return "—";
+  const segundos = Math.floor(Math.max(0, fin - ahora.getTime()) / 1000);
+  const h = Math.floor(segundos / 3600);
+  const m = Math.floor((segundos % 3600) / 60);
+  const s = segundos % 60;
+  return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+export interface EstadoVentanaEnVivo {
+  texto: string;
+  /** Chip `pn-chip--alerta`. */
+  alerta: boolean;
+  /** Se ofrece «Abrir chat». */
+  escribible: boolean;
+  /** El texto es una cuenta regresiva que baja cada segundo. */
+  regresiva: boolean;
+  /** Nombre para lectores de pantalla (el contador no se anuncia cada segundo). */
+  etiquetaAccesible: string | null;
+}
+
+/**
+ * La ventana de una venta activa, en vivo: solo `por_cerrar` con fecha cuenta
+ * regresiva; al llegar a cero pasa a «Cerrada» y deja de ofrecer «Abrir chat»
+ * sin esperar a que la base la reclasifique. El resto de los casos es
+ * exactamente lo que ya pintaba `VentanaDeItem` (`textoVentana`).
+ */
+export function estadoVentanaEnVivo(item: PanelVentasActivas["items"][number], ahora: Date): EstadoVentanaEnVivo {
+  if (item.ventana === "por_cerrar" && item.ventana_hasta) {
+    const restante = new Date(item.ventana_hasta).getTime() - ahora.getTime();
+    if (!Number.isNaN(restante)) {
+      if (restante <= 0) {
+        return { texto: ETIQUETA_VENTANA.cerrada, alerta: false, escribible: false, regresiva: false, etiquetaAccesible: null };
+      }
+      const minutos = Math.floor(restante / 60000);
+      const h = Math.floor(minutos / 60);
+      const m = minutos % 60;
+      const etiquetaAccesible = minutos < 1 ? "Cierra en menos de 1 min" : h === 0 ? `Cierra en ${m} min` : `Cierra en ${h} h ${m} min`;
+      return {
+        texto: cuentaRegresiva(item.ventana_hasta, ahora),
+        alerta: true,
+        escribible: item.conversation_id !== null,
+        regresiva: true,
+        etiquetaAccesible,
+      };
+    }
+  }
+  return {
+    texto: textoVentana(item, ahora),
+    alerta: item.ventana === "por_cerrar",
+    escribible: (item.ventana === "abierta" || item.ventana === "por_cerrar") && item.conversation_id !== null,
+    regresiva: false,
+    etiquetaAccesible: null,
+  };
+}
+
 /** "20 min", "5 h", "3 d": la unidad más grande que cabe. */
 export function antiguedadTexto(desde: string, ahora: Date): string {
   const minutos = Math.floor((ahora.getTime() - new Date(desde).getTime()) / 60000);

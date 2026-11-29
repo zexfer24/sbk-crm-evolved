@@ -164,7 +164,8 @@ describe("canal «tienda» oculto: Dashboard", () => {
       <DashboardView {...propsBase({ ahora: AHORA_ACTIVAS, ventasActivas: ok(activasComoHoy()) })} />
     );
     const tarjeta = seccion("Ventas activas");
-    expect(within(tarjeta).getByText("Asesores online")).toBeInTheDocument();
+    // 29/11/2026: la tarjeta ya no trae «Quién lo armó» (ni «Asesores online»): solo el monto y «De dónde».
+    expect(within(tarjeta).queryByText("Asesores online")).toBeNull();
     expect(tarjeta.textContent).not.toMatch(/Tienda \(caja\)/);
     expect(tarjeta.textContent).not.toMatch(/la tienda está oculta/);
     sinRastroDeTienda(container);
@@ -177,13 +178,13 @@ describe("canal «tienda» oculto: Dashboard", () => {
     sinRastroDeTienda(hoja);
   });
 
-  it("si una caja armó un presupuesto, aparece «Tienda (caja)» y un chip avisa que la tienda está oculta", async () => {
+  it("si una caja armó un presupuesto, la tarjeta ya no lo dice (29/11/2026) y la hoja sí trae la columna «Tienda (caja)»", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase({ ahora: AHORA_ACTIVAS, ventasActivas: ok(activasConDesglose()) })} />);
     const tarjeta = seccion("Ventas activas");
-    const filaCaja = within(tarjeta).getByText("Tienda (caja)").closest("li")!;
-    expect(within(filaCaja).getByText("$150,00")).toBeInTheDocument();
-    expect(within(tarjeta).getByText("1 armado por la caja (la tienda está oculta)")).toBeInTheDocument();
+    // El operador retiró «Quién lo armó» y su chip de la caja de la tarjeta: ahora solo viven en la hoja.
+    expect(within(tarjeta).queryByText("Tienda (caja)")).toBeNull();
+    expect(tarjeta.textContent).not.toMatch(/armado por la caja|armados por la caja|la tienda está oculta/);
 
     await user.click(within(tarjeta).getByRole("button", { name: /abrir detalle/i }));
     const hoja = await screen.findByRole("dialog", { name: "Ventas activas" });
@@ -191,7 +192,7 @@ describe("canal «tienda» oculto: Dashboard", () => {
     expect(within(matriz).getByRole("columnheader", { name: "Tienda (caja)" })).toBeInTheDocument();
   });
 
-  it("con varias armadas por la caja el chip va en plural", () => {
+  it("con varias armadas por la caja la tarjeta tampoco pinta el chip (antes iba en plural)", () => {
     const base = activasConDesglose();
     const dg = base.desglose!;
     render(
@@ -202,7 +203,7 @@ describe("canal «tienda» oculto: Dashboard", () => {
         })}
       />
     );
-    expect(within(seccion("Ventas activas")).getByText("3 armados por la caja (la tienda está oculta)")).toBeInTheDocument();
+    expect(seccion("Ventas activas").textContent).not.toMatch(/por la caja/);
   });
 
   it("el tablero mensual del resumen es una sola serie «Total», sin segmento de tienda", () => {

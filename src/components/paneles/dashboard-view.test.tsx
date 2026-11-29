@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardView } from "@/components/paneles/dashboard-view";
@@ -72,7 +72,8 @@ describe("DashboardView: las cifras principales", () => {
 
     const activasSec = seccion("Ventas activas");
     expect(within(activasSec).getByText("$600,00")).toBeInTheDocument();
-    expect(within(activasSec).getByText("5 sin enviar")).toBeInTheDocument();
+    // 29/11/2026: la línea «N sin enviar» salió de la tarjeta (queda en la hoja).
+    expect(within(activasSec).queryByText(/sin enviar/)).toBeNull();
 
     const enviado = seccion("Enviado a SAINT");
     expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
@@ -190,7 +191,7 @@ describe("DashboardView: ventas activas", () => {
     render(<DashboardView {...propsBase({ vista: "tienda" })} />);
     const sec = seccion("Ventas activas");
     expect(within(sec).getByText("$250,00")).toBeInTheDocument();
-    expect(within(sec).getByText("2 sin enviar")).toBeInTheDocument();
+    expect(within(sec).queryByText(/sin enviar/)).toBeNull();
   });
 
   it("marca con un chip lo que está por vencer (más de 24 h sin moverse)", () => {
@@ -209,7 +210,8 @@ describe("DashboardView: ventas activas", () => {
     expect(within(sec).queryByText("De dónde")).toBeNull();
     expect(within(sec).queryByText("Quién lo armó")).toBeNull();
     expect(within(sec).queryByText("Se puede escribir")).toBeNull();
-    expect(within(sec).getByText("Ahora mismo · no depende del período")).toBeInTheDocument();
+    // 29/11/2026: el pie «Ahora mismo · …» ya no vive en la tarjeta.
+    expect(sec.textContent).not.toMatch(/Ahora mismo/);
   });
 
   it("la hoja lista los ítems del más viejo al más nuevo", async () => {
@@ -542,43 +544,56 @@ const abrirHojaDeActivas = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe("DashboardView: ventas activas con desglose", () => {
-  it("«De dónde» da la cantidad y el monto de cada origen, y la barra los reparte", () => {
+  // 29/11/2026: la hoja trae una cuenta regresiva viva; los fixtures son del 22/11 y,
+  // con la hora real, la fila por cerrar estaría vencida al primer tick. Se congela
+  // SOLO `Date` (los intervalos siguen reales para que `findBy`/`waitFor` funcionen).
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(AHORA_ACTIVAS);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("la tarjeta muestra solo el monto, la barra y «De dónde» con dos filas (29/11/2026)", () => {
     render(<DashboardView {...propsConDesglose()} />);
     const sec = seccion("Ventas activas");
     expect(within(sec).getByText("$700,00")).toBeInTheDocument();
-    expect(within(sec).getByText("7 sin enviar")).toBeInTheDocument();
+    expect(within(sec).getByText("De dónde")).toBeInTheDocument();
 
-    expect(within(fila(sec, "Carritos del chat")).getByText("4")).toBeInTheDocument();
-    expect(within(fila(sec, "Carritos del chat")).getByText("$260,00")).toBeInTheDocument();
-    expect(within(fila(sec, "Presupuestos del chat")).getByText("$200,00")).toBeInTheDocument();
+    // Los presupuestos del chat se SUMAN a «Carritos del chat»: 4 carritos $260 + 1 presupuesto $200.
+    expect(within(fila(sec, "Carritos del chat")).getByText("5")).toBeInTheDocument();
+    expect(within(fila(sec, "Carritos del chat")).getByText("$460,00")).toBeInTheDocument();
     expect(within(fila(sec, "Presupuestos de Inventario")).getByText("2")).toBeInTheDocument();
     expect(within(fila(sec, "Presupuestos de Inventario")).getByText("$240,00")).toBeInTheDocument();
 
     expect(
-      within(sec).getByRole("img", {
-        name: "Reparto por origen: Carritos del chat (4), Presupuestos del chat (1), Presupuestos de Inventario (2)",
-      })
+      within(sec).getByRole("img", { name: "Reparto por origen: Carritos del chat (5), Presupuestos de Inventario (2)" })
     ).toBeInTheDocument();
+
+    // Lo retirado de la tarjeta (sigue en la hoja).
+    expect(within(sec).queryByText("Presupuestos del chat")).toBeNull();
+    expect(within(sec).queryByText("Quién lo armó")).toBeNull();
+    expect(within(sec).queryByText("Se puede escribir")).toBeNull();
+    expect(sec.textContent).not.toMatch(/sin enviar/);
+    expect(sec.textContent).not.toMatch(/Ahora mismo/);
   });
 
-  it("«Quién lo armó» separa por el rol de quien armó la venta, no por el canal", () => {
+  it("cada tramo de la barra pesa por monto y usa la clase de su origen", () => {
     render(<DashboardView {...propsConDesglose()} />);
-    const sec = seccion("Ventas activas");
-    expect(within(fila(sec, "Asesores online")).getByText("5")).toBeInTheDocument();
-    expect(within(fila(sec, "Asesores online")).getByText("$490,00")).toBeInTheDocument();
-    expect(within(fila(sec, "Tienda (caja)")).getByText("$150,00")).toBeInTheDocument();
-    expect(within(fila(sec, "Sin dato")).getByText("$60,00")).toBeInTheDocument();
+    const barra = within(seccion("Ventas activas")).getByRole("img", { name: /^Reparto por origen/ });
+    const tramos = Array.from(barra.querySelectorAll("i"));
+    expect(tramos.map((t) => t.className)).toEqual(["pd-apilada__b", "pd-apilada__a"]);
+    // 460 de 700 y 240 de 700.
+    expect(parseFloat(tramos[0].style.width)).toBeCloseTo((460 * 100) / 700, 5);
+    expect(parseFloat(tramos[1].style.width)).toBeCloseTo((240 * 100) / 700, 5);
   });
 
-  it("«Se puede escribir» suma abierta y por cerrar, avisa lo que cierra pronto y cuenta aparte lo cerrado y lo sin chat", () => {
+  it("las dos alertas salen juntas: lo que cierra pronto y lo por vencer", () => {
     render(<DashboardView {...propsConDesglose()} />);
     const sec = seccion("Ventas activas");
-    const abierta = fila(sec, "Ventana abierta");
-    expect(within(abierta).getByText("4")).toBeInTheDocument();
-    expect(within(abierta).getByText("$400,00")).toBeInTheDocument();
     expect(within(sec).getByText("1 cierra en menos de 4 h")).toBeInTheDocument();
-    expect(within(fila(sec, "Ventana cerrada (solo plantilla)")).getByText("$60,00")).toBeInTheDocument();
-    expect(within(fila(sec, "Sin chat")).getByText("$240,00")).toBeInTheDocument();
+    expect(within(sec).getByText("2 por vencer")).toBeInTheDocument();
   });
 
   it("en plural el aviso dice «N cierran en menos de 4 h»", () => {
@@ -597,46 +612,37 @@ describe("DashboardView: ventas activas con desglose", () => {
     expect(within(seccion("Ventas activas")).getByText("2 cierran en menos de 4 h")).toBeInTheDocument();
   });
 
-  it("el pie dice que cuenta lo movido en 48 h y cuántos más viejos quedaron fuera (sin borrarlos)", () => {
-    render(<DashboardView {...propsConDesglose()} />);
-    expect(seccion("Ventas activas").textContent).toMatch(
-      /Ahora mismo · movidos en las últimas 48 h · 6 más viejos fuera del conteo \(no se borraron\)/
-    );
-  });
-
-  it("sin nada fuera del conteo el pie no menciona más viejos", () => {
+  it("sin nada que cerrar ni por vencer no hay chips de alerta", () => {
     const base = activasConDesglose();
     const dg = base.desglose!;
-    const sinFuera = { carritos: 0, presupuestos: 0, por_origen: { carrito_chat: 0, presupuesto_chat: 0, presupuesto_inventario: 0 } };
-    render(<DashboardView {...propsConDesglose({ ventasActivas: ok({ ...base, desglose: { ...dg, fuera_de_ventana: sinFuera } }) })} />);
-    const texto = seccion("Ventas activas").textContent ?? "";
-    expect(texto).toMatch(/Ahora mismo · movidos en las últimas 48 h/);
-    expect(texto).not.toMatch(/fuera del conteo/);
+    const sinAlertas = {
+      ...base,
+      desglose: {
+        ...dg,
+        por_ventana: { ...dg.por_ventana, por_cerrar: { monto: 0, cantidad: 0 } },
+        tramos_48h: dg.tramos_48h.map((t) => (t.tramo === "48h" ? { ...t, monto: 0, cantidad: 0 } : t)),
+      },
+    };
+    render(<DashboardView {...propsConDesglose({ ventasActivas: ok(sinAlertas) })} />);
+    const sec = seccion("Ventas activas");
+    expect(sec.querySelector(".pn-chip--alerta")).toBeNull();
+    expect(sec.textContent).not.toMatch(/cierra|por vencer/);
   });
 
-  it("«por vencer» sale del tramo de 48 h de la base", () => {
-    render(<DashboardView {...propsConDesglose()} />);
-    expect(within(seccion("Ventas activas")).getByText("2 por vencer")).toBeInTheDocument();
-  });
-
-  it("en la vista Online no aparece el presupuesto de Inventario y «Quién lo armó» solo cuenta orígenes online", () => {
+  it("en la vista Online solo queda «Carritos del chat»", () => {
     render(<DashboardView {...propsConDesglose({ vista: "online" })} />);
     const sec = seccion("Ventas activas");
     expect(within(sec).queryByText("Presupuestos de Inventario")).toBeNull();
-    expect(within(sec).getByText("5 sin enviar")).toBeInTheDocument();
-    // El presupuesto de Inventario armado por un asesor NO suma al equipo online de esta vista (4, no 5).
-    expect(within(fila(sec, "Asesores online")).getByText("4")).toBeInTheDocument();
-    expect(within(fila(sec, "Asesores online")).getByText("$400,00")).toBeInTheDocument();
-    expect(within(sec).getByRole("img", { name: "Reparto por origen: Carritos del chat (4), Presupuestos del chat (1)" })).toBeInTheDocument();
+    expect(within(fila(sec, "Carritos del chat")).getByText("5")).toBeInTheDocument();
+    expect(within(fila(sec, "Carritos del chat")).getByText("$460,00")).toBeInTheDocument();
+    expect(within(sec).getByRole("img", { name: "Reparto por origen: Carritos del chat (5)" })).toBeInTheDocument();
   });
 
-  it("como está hoy en producción: todo son carritos del chat, sin fila de presupuestos del chat ni de sin dato", () => {
+  it("como está hoy en producción: todo son carritos del chat y Inventario está presente en 0", () => {
     render(<DashboardView {...propsBase({ ahora: AHORA_ACTIVAS, ventasActivas: ok(activasComoHoy()) })} />);
     const sec = seccion("Ventas activas");
-    expect(within(sec).getByText("4 sin enviar")).toBeInTheDocument();
     expect(within(fila(sec, "Carritos del chat")).getByText("$260,00")).toBeInTheDocument();
     expect(within(sec).queryByText("Presupuestos del chat")).toBeNull();
-    expect(within(sec).queryByText("Sin dato")).toBeNull();
     // Inventario sí es origen del Resumen, aunque esté en 0.
     expect(within(fila(sec, "Presupuestos de Inventario")).getByText("0")).toBeInTheDocument();
     expect(within(sec).getByText("1 cierra en menos de 4 h")).toBeInTheDocument();
@@ -695,7 +701,7 @@ describe("DashboardView: ventas activas con desglose", () => {
     expect(celdas("Sin chat")).toEqual(["2", "$240,00"]);
   });
 
-  it("la lista suma Equipo y Ventana («quedan N h») y «Abrir chat» solo en abierta y por cerrar", async () => {
+  it("la lista suma Equipo y Ventana (cuenta regresiva en por cerrar, «quedan N h» en abierta) y «Abrir chat» solo en abierta y por cerrar", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsConDesglose()} />);
     const hoja = await abrirHojaDeActivas(user);
@@ -719,7 +725,10 @@ describe("DashboardView: ventas activas con desglose", () => {
     expect(within(abierta).getByRole("link", { name: "Abrir chat" })).toHaveAttribute("href", "/inbox?conversation=conv-p-chat");
     // Por cerrar: chip de alerta y enlace.
     const porCerrar = filaDe("Ana Gómez");
-    expect(within(porCerrar).getByText("quedan 2 h").className).toMatch(/pn-chip--alerta/);
+    // 29/11/2026: la fila por cerrar muestra la cuenta regresiva (2 h 30 min), no «quedan 2 h».
+    const reloj = within(porCerrar).getByRole("timer", { name: "Cierra en 2 h 30 min" });
+    expect(reloj).toHaveTextContent("2:30:00");
+    expect(reloj.className).toMatch(/pn-chip--alerta/);
     expect(within(porCerrar).getByRole("link", { name: "Abrir chat" })).toHaveAttribute(
       "href",
       "/inbox?conversation=conv-c-por-cerrar"
@@ -784,12 +793,16 @@ describe("DashboardView: ventas activas con desglose", () => {
 });
 
 describe("DashboardView: «Tienda (caja)» con el canal visible", () => {
-  it("la fila aparece aunque la caja no haya armado nada: un 0 es información", () => {
+  it("la tarjeta ya no trae «Quién lo armó» (29/11/2026): la columna de la caja vive solo en la hoja", async () => {
+    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase({ ahora: AHORA_ACTIVAS, ventasActivas: ok(activasComoHoy()) })} />);
     const sec = seccion("Ventas activas");
-    const filaCaja = within(sec).getByText("Tienda (caja)").closest("li")!;
-    expect(within(filaCaja).getByText("0")).toBeInTheDocument();
-    // Con la tienda visible no hace falta ningún aviso de «tienda oculta».
+    expect(within(sec).queryByText("Tienda (caja)")).toBeNull();
     expect(sec.textContent).not.toMatch(/la tienda está oculta/);
+
+    await user.click(within(sec).getByRole("button", { name: /abrir detalle/i }));
+    const hoja = await screen.findByRole("dialog", { name: "Ventas activas" });
+    const matriz = within(hoja).getByRole("table", { name: "De dónde y quién lo armó" });
+    expect(within(matriz).getByRole("columnheader", { name: "Tienda (caja)" })).toBeInTheDocument();
   });
 });

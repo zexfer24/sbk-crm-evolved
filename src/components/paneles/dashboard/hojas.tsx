@@ -13,6 +13,7 @@ import {
   type VentanaActiva,
 } from "@/lib/paneles/parse";
 import { PanelHoja } from "@/components/paneles/panel-hoja";
+import { useReloj } from "@/components/paneles/asesores/use-reloj";
 import { formatoUsd } from "@/components/paneles/panel-marco";
 import { SlidingPills } from "@/components/sliding-pills";
 import {
@@ -165,6 +166,18 @@ export function HojaVentasActivas({
   // D1 (21/11/2026): sin el canal «tienda» la columna «Canal» no distingue nada.
   const conCanal = tiendaVisible();
 
+  // Cuenta regresiva (29/11/2026): el reloj de 1 s solo corre con la hoja abierta
+  // y con alguna fila por cerrar; sin eso no hay intervalo (la hoja se monta
+  // siempre, aun cerrada). `useReloj` no se pone al día al reactivarse: queda en
+  // su último tick, así que se toma el mayor entre él y el `ahora` de la página
+  // (que la página refresca cada minuto): el desfase nunca pasa de un segundo y
+  // el reloj nunca retrocede.
+  const hayPorCerrar = conDesglose && items.some((i) => i.ventana === "por_cerrar");
+  const reloj = useReloj(ahora, abierta && hayPorCerrar);
+  const ahoraVivo = reloj.getTime() > ahora.getTime() ? reloj : ahora;
+
+  // El filtro «Por cerrar» sigue filtrando por `i.ventana` (lo decide la base):
+  // una fila que llegó a 0 se queda en él, diciendo «Cerrada», hasta el refresco.
   const filas = conDesglose && ventana !== "todas" ? items.filter((i) => i.ventana === ventana) : items;
   const visibles = verTodas ? filas : filas.slice(0, FILAS_INICIALES);
 
@@ -229,7 +242,8 @@ export function HojaVentasActivas({
                 <td className="pn-der lm-num">{antiguedadTexto(i.desde, ahora)}</td>
                 {conDesglose && (
                   <td>
-                    <VentanaDeItem item={i} ahora={ahora} />
+                    {/* Solo las por cerrar siguen el reloj: una abierta con el reloj vivo pasaría de «quedan 10 h» a «quedan 9 h» al primer segundo. */}
+                    <VentanaDeItem item={i} ahora={i.ventana === "por_cerrar" ? ahoraVivo : ahora} regresiva />
                   </td>
                 )}
               </tr>
