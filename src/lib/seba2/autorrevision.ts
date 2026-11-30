@@ -328,8 +328,11 @@ export function revisarBorrador(b: BorradorParaRevision): RevisionAutomatica {
     const cuenta = (r: string) => sinResultado.filter((c) => c.resultado === r).length;
     dudoso("consulta_sin_resultado", `Búsquedas sin resultado: sin_resultados ${cuenta("sin_resultados")}, error ${cuenta("error")}.`);
   }
-  if (b.guardas.length > 0) {
-    dudoso("guarda_disparada", `Guardas disparadas: ${[...new Set(b.guardas.map((g) => g.guarda))].join(", ")}`);
+  // `cashea_ofrecida` no cuenta (30/11/2026): con Cashea fuera, el modelo la nombra a menudo al cerrar y el código la
+  // reescribe siempre; no es un error de búsqueda y llenaría la muestra humana. Sigue guardada en `guardas`.
+  const guardasQueCuentan = b.guardas.filter((g) => g.guarda !== "cashea_ofrecida");
+  if (guardasQueCuentan.length > 0) {
+    dudoso("guarda_disparada", `Guardas disparadas: ${[...new Set(guardasQueCuentan.map((g) => g.guarda))].join(", ")}`);
   }
 
   // D5 (T11, 30/11/2026): alguna búsqueda relajó palabras. Un borrador viejo o `v: 1` no trae el campo: no dispara.

@@ -453,6 +453,14 @@ describe("instruccionDeReescritura", () => {
     { guarda: "cashea_ofrecida", fragmento: "Cashea" },
   ];
 
+  // Corrida real del 30/11/2026: la de cashea_ofrecida era la única que no empezaba así y el modelo le
+  // CONTESTÓ a la instrucción («Entendido. Ofreceré únicamente Pago móvil…») en vez de reescribir.
+  for (const veredicto of fragmentos) {
+    it(`${veredicto.guarda}: empieza pidiendo reescribir, para que el modelo no le conteste a la instrucción`, () => {
+      expect(instruccionDeReescritura(veredicto)).toMatch(/^Reescribe tu respuesta /);
+    });
+  }
+
   for (const veredicto of fragmentos) {
     it(`${veredicto.guarda}: nunca nombra a Seba`, () => {
       expect(instruccionDeReescritura(veredicto)).not.toMatch(/seba/i);

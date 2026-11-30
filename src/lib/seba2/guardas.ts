@@ -375,6 +375,6 @@ export function instruccionDeReescritura(veredicto: { guarda: Guarda; fragmento:
     case "cashea_calculada":
       return `Reescribe tu respuesta sin decir ${cita}: no calcules ni menciones inicial, cuotas ni porcentajes de Cashea; di que un asesor lo confirma.`;
     case "cashea_ofrecida":
-      return "Hoy la tienda no ofrece Cashea por este chat: no la menciones; ofrece solo las formas de contado de TURNO ACTUAL o pasa el caso a ventas.";
+      return `Reescribe tu respuesta sin decir ${cita}: hoy la tienda no ofrece Cashea por este chat; ofrece solo las formas de contado de TURNO ACTUAL o, si no hay ninguna, di que un asesor le responde por este mismo chat.`;
   }
 }

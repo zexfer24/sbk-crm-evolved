@@ -429,6 +429,19 @@ describe("D4 guarda_disparada", () => {
   it("sin guardas no", () => {
     expect(reglas(borrador())).not.toContain("guarda_disparada");
   });
+
+  // Corrida real del 30/11/2026: cashea_ofrecida saltó en 3 de cada 5 cotizaciones y la reescritura salió limpia
+  // en todas. No es un error de búsqueda y llenaría la muestra humana; sigue en `guardas` y en el filtro del panel.
+  it("cashea_ofrecida sola no cuenta: la resolvió el código", () => {
+    expect(reglas(borrador({ guardas: [{ guarda: "cashea_ofrecida", fragmento: "Cashea" }] }))).not.toContain("guarda_disparada");
+  });
+
+  it("cashea_ofrecida junto a otra guarda: dispara y nombra solo la otra", () => {
+    const b = borrador({ guardas: [{ guarda: "cashea_ofrecida", fragmento: "Cashea" }, { guarda: "existencia_sin_busqueda", fragmento: "y" }] });
+    const h = revisarBorrador(b).hallazgos.find((x) => x.regla === "guarda_disparada");
+    expect(h?.detalle).toContain("existencia_sin_busqueda");
+    expect(h?.detalle).not.toContain("cashea_ofrecida");
+  });
 });
 
 describe("revisarBorrador — veredicto y detalle", () => {
