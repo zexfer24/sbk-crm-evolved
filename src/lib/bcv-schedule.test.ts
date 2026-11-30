@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { daysBetween, lastScheduledRead, shouldRefetchBcv, venezuelaDate } from "@/lib/bcv-schedule";
+import {
+  BCV_READ_HOURS,
+  daysBetween,
+  lastScheduledRead,
+  shouldRefetchBcv,
+  venezuelaDate,
+} from "@/lib/bcv-schedule";
 
 // Semana de referencia, para no contar días a mano en cada caso:
 const VIERNES = "2026-08-21";
@@ -118,5 +124,45 @@ describe("shouldRefetchBcv", () => {
     // Domingo 27/9, 06:00 VE, leída el sábado 26/9 a las 18:05 VE.
     const leida = new Date("2026-09-26T22:05:00Z"); // 18:05 VE del 26
     expect(shouldRefetchBcv(new Date("2026-09-27T10:00:00Z"), leida)).toBe(true); // 06:00 VE del 27
+  });
+});
+
+// 29/11/2026: el BCV publica por la tarde, alrededor de las 16:00, la tasa del
+// día hábil siguiente; con 18 como primer horario de la tarde el CRM la veía
+// recién a las 18:00 (lo reportó el operador). Se suman las 16:00 y las 17:00
+// (por si publica un poco tarde); el 18 queda de respaldo.
+describe("horarios de la tarde (16, 17 y 18 VE)", () => {
+  it("BCV_READ_HOURS son exactamente 00, 06, 12, 16, 17 y 18", () => {
+    // Literal escrito a mano, no el símbolo: el tope se fija aquí.
+    expect([...BCV_READ_HOURS]).toEqual([0, 6, 12, 16, 17, 18]);
+  });
+
+  it("a las 16:30 VE el horario vigente es las 16:00 VE", () => {
+    expect(lastScheduledRead(new Date("2026-09-24T20:30:00Z"))).toEqual(
+      new Date("2026-09-24T20:00:00Z"),
+    );
+  });
+
+  it("a las 17:10 VE el horario vigente es las 17:00 VE", () => {
+    expect(lastScheduledRead(new Date("2026-09-24T21:10:00Z"))).toEqual(
+      new Date("2026-09-24T21:00:00Z"),
+    );
+  });
+
+  it("leída 12:30 VE: a las 16:00 VE ya toca releer (caso del operador)", () => {
+    const leida = new Date("2026-09-24T16:30:00Z"); // 12:30 VE
+    expect(shouldRefetchBcv(new Date("2026-09-24T20:00:00Z"), leida)).toBe(true); // 16:00 VE
+  });
+
+  it("leída 16:05 VE: a las 16:59 VE no toca, a las 17:00 VE sí", () => {
+    const leida = new Date("2026-09-24T20:05:00Z"); // 16:05 VE
+    expect(shouldRefetchBcv(new Date("2026-09-24T20:59:00Z"), leida)).toBe(false); // 16:59 VE
+    expect(shouldRefetchBcv(new Date("2026-09-24T21:00:00Z"), leida)).toBe(true); // 17:00 VE
+  });
+
+  it("leída 17:05 VE: a las 17:59 VE no toca, a las 18:00 VE sí", () => {
+    const leida = new Date("2026-09-24T21:05:00Z"); // 17:05 VE
+    expect(shouldRefetchBcv(new Date("2026-09-24T21:59:00Z"), leida)).toBe(false); // 17:59 VE
+    expect(shouldRefetchBcv(new Date("2026-09-24T22:00:00Z"), leida)).toBe(true); // 18:00 VE
   });
 });

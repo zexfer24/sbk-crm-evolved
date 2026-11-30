@@ -776,7 +776,7 @@ versión de Node insuficiente. Sale con error si algo de eso pasa.
   Desde el plan "La tasa BCV se lee cuatro veces al día" (25/9/2026) el mismo
   bucle también pregunta cada minuto si toca releer el BCV (`/api/cron/bcv-refresh`):
   el shell no calcula horarios, la ruta decide contra `BCV_READ_HOURS`
-  (00/06/12/18 hora de Venezuela, `shouldRefetchBcv` en `bcv-schedule.ts`) si
+  (00/06/12/16/17/18 hora de Venezuela, `shouldRefetchBcv` en `bcv-schedule.ts`) si
   de verdad hace falta salir a la red o si la llamada es solo una lectura de
   la base.
 
@@ -1013,7 +1013,7 @@ Desde el plan "La tasa BCV se lee cuatro veces al día" (25/9/2026), sumar
 otra línea de cron con el mismo `CRON_SECRET` contra `/api/cron/bcv-refresh`
 (en Dokploy ya lo hace el propio servicio `cron` del compose, ver más
 arriba): el minuto no fuerza nada, la ruta decide contra
-`BCV_READ_HOURS`/`shouldRefetchBcv` (00/06/12/18 hora de Venezuela) si de
+`BCV_READ_HOURS`/`shouldRefetchBcv` (00/06/12/16/17/18 hora de Venezuela) si de
 verdad toca salir a bcv.org.ve.
 
 ```cron

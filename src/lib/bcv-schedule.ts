@@ -25,11 +25,16 @@ export const VENEZUELA_TIME_ZONE = "America/Caracas";
 
 /**
  * Horarios (hora de Venezuela) en que se vuelve a preguntar al BCV. El
- * operador puede cambiarlos. Las 18:00 existen porque el BCV suele publicar
- * por la tarde la tasa del día hábil siguiente; si algún día publica
+ * operador puede cambiarlos.
+ *
+ * El BCV publica por la tarde, alrededor de las 16:00, la tasa del día hábil
+ * siguiente. Con 18 como primer horario de la tarde, el CRM la veía recién a
+ * las 18:00 (lo reportó el operador, 29/11/2026), así que se sumaron las
+ * 16:00 y las 17:00: el 17 cubre el caso de que el BCV publique un poco
+ * después de las 16:00. Las 18:00 quedan de respaldo y, si algún día publica
  * después de las 18:00, la lectura de las 00:00 la trae antes de que rija.
  */
-export const BCV_READ_HOURS = [0, 6, 12, 18] as const;
+export const BCV_READ_HOURS = [0, 6, 12, 16, 17, 18] as const;
 
 const DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
   timeZone: VENEZUELA_TIME_ZONE,
@@ -90,7 +95,7 @@ export function lastScheduledRead(now: Date): Date {
   }
 
   // Ninguno de los horarios de hoy llegó todavía: el vigente es el último
-  // horario del día anterior (ej. 03:00 VE con horarios [0,6,12,18] → 00:00
+  // horario del día anterior (ej. 03:00 VE con horarios [0,6,12,16,17,18] → 00:00
   // del mismo día ya pasó, así que este caso no aplica ahí; pero con
   // horarios que no empiecen en 0, o a las 03:00 VE de un día cuyo primer
   // horario fuera, por ejemplo, 06:00, hay que retroceder al día anterior).
@@ -105,9 +110,9 @@ export function lastScheduledRead(now: Date): Date {
  *
  * Se decide contra el último HORARIO programado ya alcanzado, comparado
  * contra el instante en que se leyó por última vez — no contra un día
- * calendario. Así, si el BCV publica a las 18:00 la tasa del día hábil
+ * calendario. Así, si el BCV publica a las 16:00 la tasa del día hábil
  * siguiente, una lectura de las 12:30 queda vieja apenas se cumplen las
- * 18:00 del mismo día, sin esperar a que cambie la fecha.
+ * 16:00 del mismo día, sin esperar a que cambie la fecha.
  *
  * @param now           instante actual
  * @param lastFetchedAt instante en que se leyó la tasa guardada, o null si
