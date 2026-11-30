@@ -15,6 +15,15 @@
  *   - la guarda `cashea_ofrecida` frena un texto del modelo que la nombre sin
  *     que el cliente la haya nombrado antes.
  *
+ * Aparte, y aunque el interruptor se encienda: el CÁLCULO de Cashea (inicial,
+ * cuotas, precios con Cashea, lo que falta para la compra mínima o las seis
+ * cuotas) lo hace un asesor, por decisión del operador del 30/11/2026 («el
+ * cálculo de Cashea lo hará un operador humano»). La guarda `cashea_calculada`
+ * frena cualquier monto en una oración que nombre Cashea. Si algún día se
+ * enciende `SEBA2_OFRECE_CASHEA`, hay que retirar antes `sugerenciaDeComplemento`
+ * de `tool-preparar-pago.ts`, que le dice al modelo cuánto falta para esos
+ * mínimos.
+ *
  * NO se apaga reconocer una orden o un comprobante de Cashea de un cliente que
  * ya compró en la app (`apertura.ts`, `recibirComprobante`, guion 3.6): eso es
  * leer, no ofrecer.

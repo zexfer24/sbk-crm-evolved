@@ -111,6 +111,9 @@ describe("SEBA2_SYSTEM_PROMPT", () => {
       "Hoy la tienda no ofrece Cashea por este chat. No la menciones. Si el cliente pregunta por Cashea o quiere pagar con Cashea, pasa el caso a ventas (listo_para_comprar) y dile en una línea que un asesor le responde por este mismo chat."
     );
     expect(SEBA2_SYSTEM_PROMPT).toContain(
+      "Tampoco calcules ni digas la inicial, las cuotas ni el precio con Cashea: los calcula un asesor."
+    );
+    expect(SEBA2_SYSTEM_PROMPT).toContain(
       "Si TURNO ACTUAL no trae ninguna forma de contado y el cliente quiere comprar, también pasa el caso a ventas."
     );
   });

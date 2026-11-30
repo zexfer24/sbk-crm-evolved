@@ -17,7 +17,10 @@
 //   - pago_confirmado: «¡Gracias por tu compra! Ya estamos procesando tu
 //     pedido» (confirmar un pago que solo un asesor verifica).
 //   - cashea_calculada: «inicial $36,60 y 6 cuotas de $14,23» (13/9/2026: una
-//     cuenta de memoria que ya se había prohibido en el guion).
+//     cuenta de memoria que ya se había prohibido en el guion). Desde el 30/11/2026
+//     («Con Cashea te sale en $25», decisión del operador: el cálculo de Cashea es
+//     humano) también frena un monto en la MISMA oración que nombra Cashea, aunque
+//     la cifra tenga fuente en el inventario y aunque el cliente la haya nombrado.
 //   - nombre_propio: «Soy Seba».
 //   - dato_de_pago: un número de cuenta inventado por el modelo.
 //   - precio_fuera_de_inventario (antes `cifra_sin_fuente`, 29/11/2026): un monto
@@ -259,6 +262,27 @@ function casheaOfrecida(vista: Vista, ctx: ContextoDeSalida): string | null {
   return trozoOriginal(vista, calce.index, calce[0].length);
 }
 
+/** Una oración = hasta `.`/`!`/`?` seguido de espacio o fin, o un salto de línea. El «36.60» no corta. */
+const FIN_DE_ORACION = /[.!?](?=\s|$)|\n/g;
+// Un monto dentro de una oración: con símbolo o palabra de moneda, o con decimales.
+const MONTO_EN_ORACION = new RegExp(MONTO);
+
+// 30/11/2026: «Con Cashea te sale en $25,00». Un precio con Cashea no lo da Seba, ni siquiera con la
+// cifra respaldada por el inventario ni con el cliente hablando de Cashea: lo calcula un asesor.
+function montoConCashea(vista: Vista): string | null {
+  let desde = 0;
+  const cortes = [...vista.plano.matchAll(FIN_DE_ORACION)].map((m) => m.index + m[0].length);
+  cortes.push(vista.plano.length);
+  for (const hasta of cortes) {
+    const oracion = vista.plano.slice(desde, hasta);
+    if (NOMBRA_CASHEA.test(oracion) && MONTO_EN_ORACION.test(oracion)) {
+      return trozoOriginal(vista, desde, hasta - desde);
+    }
+    desde = hasta;
+  }
+  return null;
+}
+
 interface Regla {
   guarda: Guarda;
   /** El fragmento que la disparó, o `null` si el texto pasa esta regla. */
@@ -308,7 +332,7 @@ const REGLAS: readonly Regla[] = [
   },
   {
     guarda: "cashea_calculada",
-    revisar: (v) => primerCalce(v, PATRONES_CASHEA_MONTO) ?? porcentajeDeCashea(v),
+    revisar: (v) => primerCalce(v, PATRONES_CASHEA_MONTO) ?? porcentajeDeCashea(v) ?? montoConCashea(v),
   },
   {
     guarda: "cashea_ofrecida",
@@ -373,7 +397,7 @@ export function instruccionDeReescritura(veredicto: { guarda: Guarda; fragmento:
     case "dato_de_pago":
       return `Reescribe tu respuesta sin incluir ${cita}: no puedes dar números, correos ni enlaces que no vengan de esta conversación; si hace falta, di que un asesor los envía.`;
     case "cashea_calculada":
-      return `Reescribe tu respuesta sin decir ${cita}: no calcules ni menciones inicial, cuotas ni porcentajes de Cashea; di que un asesor lo confirma.`;
+      return `Reescribe tu respuesta sin decir ${cita}: no calcules ni menciones inicial, cuotas, porcentajes ni el precio con Cashea; eso lo calcula un asesor.`;
     case "cashea_ofrecida":
       return `Reescribe tu respuesta sin decir ${cita}: hoy la tienda no ofrece Cashea por este chat; ofrece solo las formas de contado de TURNO ACTUAL o, si no hay ninguna, di que un asesor le responde por este mismo chat.`;
   }

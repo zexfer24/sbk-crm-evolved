@@ -10,6 +10,7 @@ import {
   type PersistenciaDeCatalogo,
 } from "@/lib/ai/tools";
 import { errorText, log } from "@/lib/log";
+import { SEBA2_OFRECE_CASHEA } from "./cashea";
 import type { SesionDeTurno } from "./sesion";
 
 // ---------------------------------------------------------------------------
@@ -152,8 +153,12 @@ export function casoDeLaLlamada(
   return resultado("no_encontrado");
 }
 
+// 30/11/2026: con `SEBA2_OFRECE_CASHEA` apagado la línea de cierre no sugiere formas de pago. Antes
+// terminaba en «cómo prefiere pagar, con Cashea o de contado» y el modelo nombraba Cashea en ~3 de 5
+// cotizaciones, contra la decisión del operador (el cálculo de Cashea lo hace un asesor).
 const BASE_CON_EXISTENCIA =
-  "El sistema ya le envía al cliente la cotización con el nombre exacto y el precio: no repitas nombres ni precios ni digas cuántas unidades hay. Escribe UNA línea corta: pregúntale si lo quiere llevar y cómo prefiere pagar, con Cashea o de contado.";
+  "El sistema ya le envía al cliente la cotización con el nombre exacto y el precio: no repitas nombres ni precios ni digas cuántas unidades hay. Escribe UNA línea corta: pregúntale si lo quiere llevar" +
+  (SEBA2_OFRECE_CASHEA ? " y cómo prefiere pagar, con Cashea o de contado." : ".");
 
 /**
  * La instrucción de v2 para ese caso: texto para el MODELO, nunca para el
