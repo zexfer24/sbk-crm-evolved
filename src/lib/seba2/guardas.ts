@@ -27,6 +27,10 @@
 //     (decisión del operador, «entrena 48 h en la sombra») ni lo que el
 //     cliente escribió, ni las lecciones, ni los montos de configuración
 //     cuentan como origen: solo el inventario, sin excepciones.
+//   - cashea_ofrecida (30/11/2026): «¿Lo quieres llevar? Puedes pagar con Cashea o de
+//     contado.» en 9 de 12 respuestas de la corrida real, cuando la tienda hoy no
+//     trabaja con Cashea. Solo bloquea mientras `SEBA2_OFRECE_CASHEA` sea false y
+//     el cliente no haya nombrado Cashea en su ráfaga.
 //   - existencia_sin_busqueda (29/11/2026): «sí lo tenemos» / «hay disponible»
 //     cuando la búsqueda del turno no encontró nada con stock.
 //
@@ -39,6 +43,7 @@
 import { revealsIdentity } from "@/lib/ai/identity-guard";
 import { findUnsourcedFigure } from "@/lib/ai/price-guard";
 import { afirmaPromesaDeAsesor } from "@/lib/ai/promise-guard";
+import { SEBA2_OFRECE_CASHEA } from "./cashea";
 import { oracionQueAfirmaExistencia } from "./existencia";
 
 /** En el orden en que se evalúan: se devuelve la primera que falla. */
@@ -53,6 +58,7 @@ export const GUARDAS = [
   "pago_confirmado",
   "dato_de_pago",
   "cashea_calculada",
+  "cashea_ofrecida",
 ] as const;
 
 export type Guarda = (typeof GUARDAS)[number];
@@ -241,6 +247,18 @@ function porcentajeDeCashea(vista: Vista): string | null {
   return null;
 }
 
+// cashea_ofrecida (30/11/2026). Sobre texto plano: sin tildes ni mayúsculas.
+const NOMBRA_CASHEA = /\bcashea\b/;
+
+/** «Cashea» dicha por el modelo cuando el cliente no la nombró en su ráfaga; con el interruptor encendido no aplica. */
+function casheaOfrecida(vista: Vista, ctx: ContextoDeSalida): string | null {
+  if (SEBA2_OFRECE_CASHEA) return null;
+  const calce = NOMBRA_CASHEA.exec(vista.plano);
+  if (!calce) return null;
+  if (ctx.rafaga.some((linea) => NOMBRA_CASHEA.test(normalizar(linea)))) return null;
+  return trozoOriginal(vista, calce.index, calce[0].length);
+}
+
 interface Regla {
   guarda: Guarda;
   /** El fragmento que la disparó, o `null` si el texto pasa esta regla. */
@@ -291,6 +309,10 @@ const REGLAS: readonly Regla[] = [
   {
     guarda: "cashea_calculada",
     revisar: (v) => primerCalce(v, PATRONES_CASHEA_MONTO) ?? porcentajeDeCashea(v),
+  },
+  {
+    guarda: "cashea_ofrecida",
+    revisar: casheaOfrecida,
   },
 ];
 
@@ -352,5 +374,7 @@ export function instruccionDeReescritura(veredicto: { guarda: Guarda; fragmento:
       return `Reescribe tu respuesta sin incluir ${cita}: no puedes dar números, correos ni enlaces que no vengan de esta conversación; si hace falta, di que un asesor los envía.`;
     case "cashea_calculada":
       return `Reescribe tu respuesta sin decir ${cita}: no calcules ni menciones inicial, cuotas ni porcentajes de Cashea; di que un asesor lo confirma.`;
+    case "cashea_ofrecida":
+      return `Reescribe tu respuesta sin decir ${cita}: hoy la tienda no ofrece Cashea por este chat; ofrece solo las formas de contado de TURNO ACTUAL o, si no hay ninguna, di que un asesor le responde por este mismo chat.`;
   }
 }

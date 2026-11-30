@@ -31,7 +31,7 @@ function guardaDe(texto: string, parcial: Partial<ContextoDeSalida> = {}): Guard
 }
 
 describe("GUARDAS — el orden de la lista es el orden de evaluación", () => {
-  it("lista las diez guardas en el orden del brief", () => {
+  it("lista las once guardas en el orden del brief", () => {
     expect([...GUARDAS]).toEqual([
       "identidad",
       "nombre_propio",
@@ -43,6 +43,7 @@ describe("GUARDAS — el orden de la lista es el orden de evaluación", () => {
       "pago_confirmado",
       "dato_de_pago",
       "cashea_calculada",
+      "cashea_ofrecida",
     ]);
   });
 
@@ -366,11 +367,57 @@ describe("cashea_calculada (D4: la inicial y las cuotas las da un asesor)", () =
     expect(guardaDe("Con Cashea tienes seis cuotas desde 100 $", { fuentes: ["100 $"] })).toBe(
       "precio_fuera_de_inventario"
     );
-    expect(guardaDe("Con Cashea tienes seis cuotas desde 100 $", { fuentesDeCifras: ["100 $"] })).toBeNull();
+    expect(
+      guardaDe("Con Cashea tienes seis cuotas desde 100 $", {
+        fuentesDeCifras: ["100 $"],
+        rafaga: ["¿aceptan cashea?"],
+      })
+    ).toBeNull();
   });
 
   it("nombrar Cashea o las cuotas sin calcular nada pasa", () => {
-    expect(guardaDe("Aceptamos Cashea, un asesor te dice los detalles", { pasoEnEsteTurno: true })).toBeNull();
+    expect(
+      guardaDe("Aceptamos Cashea, un asesor te dice los detalles", {
+        pasoEnEsteTurno: true,
+        rafaga: ["¿aceptan cashea?"],
+      })
+    ).toBeNull();
+  });
+});
+
+describe("cashea_ofrecida (30/11/2026: hoy no se trabaja con Cashea)", () => {
+  it("frena el caso real: «Puedes pagar con Cashea» cuando la ráfaga del cliente no la nombra", () => {
+    expect(guardaDe("¿Lo quieres llevar? Puedes pagar con Cashea o de contado.", { rafaga: ["precio del casco LS2"] })).toBe(
+      "cashea_ofrecida"
+    );
+    expect(guardaDe("Puedes pagar con Cashea", { rafaga: [] })).toBe("cashea_ofrecida");
+  });
+
+  it("el fragmento es la palabra tal como venía escrita", () => {
+    const veredicto = revisarSalida("Aceptamos *CASHEA* en la tienda", ctx({ rafaga: ["hola"] }));
+    expect(veredicto.ok).toBe(false);
+    if (!veredicto.ok) expect(veredicto.fragmento).toBe("CASHEA");
+  });
+
+  it("no distingue tildes ni mayúsculas, y exige la palabra completa", () => {
+    expect(guardaDe("Con cashea sale más fácil", { rafaga: ["hola"] })).toBe("cashea_ofrecida");
+    expect(guardaDe("Con CASHEA sale más fácil", { rafaga: ["hola"] })).toBe("cashea_ofrecida");
+    expect(guardaDe("Sale más fácil con Casheado", { rafaga: ["hola"] })).toBeNull();
+  });
+
+  it("deja pasar si alguna línea de la ráfaga del cliente nombra Cashea (¿aceptan cashea?)", () => {
+    expect(
+      guardaDe("Hoy no lo manejamos por este chat; un asesor te responde por aquí.", {
+        rafaga: ["precio del casco", "¿aceptan cashea?"],
+        pasoEnEsteTurno: true,
+      })
+    ).toBeNull();
+    expect(guardaDe("Con Cashea te atiende un asesor", { rafaga: ["Quiero pagar con CASHEA"], pasoEnEsteTurno: true })).toBeNull();
+  });
+
+  it("un texto que no nombra Cashea pasa, con o sin ráfaga", () => {
+    expect(guardaDe("¿Lo quieres llevar?", { rafaga: ["precio del casco"] })).toBeNull();
+    expect(guardaDe("Puedes pagar con pago móvil o transferencia", { rafaga: [] })).toBeNull();
   });
 });
 
@@ -403,7 +450,16 @@ describe("instruccionDeReescritura", () => {
     { guarda: "pago_confirmado", fragmento: "gracias por tu compra" },
     { guarda: "dato_de_pago", fragmento: "04140000000" },
     { guarda: "cashea_calculada", fragmento: "cuotas de $14,23" },
+    { guarda: "cashea_ofrecida", fragmento: "Cashea" },
   ];
+
+  // Corrida real del 30/11/2026: la de cashea_ofrecida era la única que no empezaba así y el modelo le
+  // CONTESTÓ a la instrucción («Entendido. Ofreceré únicamente Pago móvil…») en vez de reescribir.
+  for (const veredicto of fragmentos) {
+    it(`${veredicto.guarda}: empieza pidiendo reescribir, para que el modelo no le conteste a la instrucción`, () => {
+      expect(instruccionDeReescritura(veredicto)).toMatch(/^Reescribe tu respuesta /);
+    });
+  }
 
   for (const veredicto of fragmentos) {
     it(`${veredicto.guarda}: nunca nombra a Seba`, () => {

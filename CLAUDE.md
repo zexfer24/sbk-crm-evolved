@@ -3278,6 +3278,7 @@ dejar rastro es lo que hacía desaparecer leads.
   La ventana de WhatsApp del panel usa `last_customer_message_at + 24 h`, la misma regla que la caja de texto del chat: no inventes otra. `items` trae los 300 más viejos.
 - **Seba v2 solo escribe un monto que salió del inventario DE ESE TURNO y no afirma existencia sin una búsqueda que la encontró con stock** (30/11/2026, «Seba v2 entrena 48 h en la sombra»; manual en `docs/PRODUCCION.md` §25). `precio_fuera_de_inventario` y `existencia_sin_busqueda` (`guardas.ts`): la ráfaga, las lecciones y la configuración dejaron de ser fuente de cifras.
   La reproducción toma como respuesta correcta los borradores SAINT `creado` (factura en espera, no cobrada; `orders` tiene 0 filas en producción) por `ventas_saint_para_reproduccion` (`20261130010000`), `security definer` con sus dos revokes y grant SOLO a `service_role`. La RPC del tablero, `sombra_entrenamiento` (`20261129010000`), es `security definer` con `is_supervisor_or_admin()` una vez y sus dos revokes. La sombra corre con la IA global apagada: `shadow_can_run()` no la mira.
+  Seba v2 no ofrece Cashea (`SEBA2_OFRECE_CASHEA`, `seba2/cashea.ts`; guarda `cashea_ofrecida`). Toda instrucción de reescritura de `guardas.ts` empieza con «Reescribe tu respuesta»: si no, el modelo le CONTESTA a la instrucción (corrida real del 30/11).
 
 ---
 

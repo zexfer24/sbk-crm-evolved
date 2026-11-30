@@ -61,8 +61,8 @@ describe("constantes", () => {
   it("el nombre de la herramienta calza con el de la herramienta real", () => {
     expect(HERRAMIENTA_BUSCAR_REPUESTO).toBe(NOMBRE_BUSCAR_REPUESTO);
   });
-  it("la versión de las reglas es 1", () => {
-    expect(AUTORREVISION_VERSION).toBe(1);
+  it("la versión de las reglas es 2 (T11: se sumó D5)", () => {
+    expect(AUTORREVISION_VERSION).toBe(2);
     expect(revisarBorrador(borrador()).v).toBe(AUTORREVISION_VERSION);
   });
 });
@@ -381,6 +381,42 @@ describe("D3 consulta_sin_resultado", () => {
   });
 });
 
+describe("D5 busqueda_relajada (T11, 30/11/2026)", () => {
+  const consulta = (parcial: Record<string, unknown>) => ({ resultado: "con_existencia", query: "filtro de aire", ...parcial }) as never;
+  const conConsultas = (consultas: unknown[], parcial: Partial<BorradorParaRevision> = {}) =>
+    borrador({ catalogo: catalogo({ consultas: consultas as never }), ...parcial });
+
+  it("una consulta con palabras relajadas es dudosa, no falla, y nombra palabra y query", () => {
+    const r = revisarBorrador(conConsultas([consulta({ relajados: ["aire"] })]));
+    const h = r.hallazgos.find((x) => x.regla === "busqueda_relajada");
+    expect(h?.tipo).toBe("dudoso");
+    expect(h?.detalle).toContain("aire");
+    expect(h?.detalle).toContain("filtro de aire");
+    expect(r.veredicto).toBe("dudoso");
+  });
+
+  it("con relajados vacío no dispara", () => {
+    expect(reglas(conConsultas([consulta({ relajados: [] })]))).not.toContain("busqueda_relajada");
+  });
+
+  it("sin el campo relajados (borrador viejo o v1) no dispara", () => {
+    expect(reglas(conConsultas([consulta({})]))).not.toContain("busqueda_relajada");
+  });
+
+  it("junto a una falla el veredicto sigue siendo falla", () => {
+    const b = conConsultas([consulta({ relajados: ["aire"] })], { productos: ["p1", "fantasma"] });
+    const r = revisarBorrador(b);
+    expect(r.hallazgos.map((h) => h.regla)).toEqual(expect.arrayContaining(["busqueda_relajada", "producto_sin_respaldo"]));
+    expect(r.veredicto).toBe("falla");
+  });
+
+  it("entra a la muestra humana aunque su id no caiga en el 25 %", () => {
+    const idFuera = Array.from({ length: 200 }, (_, i) => `id-${i}`).find((id) => !enMuestraHumana(id))!;
+    const r = revisarBorrador(conConsultas([consulta({ relajados: ["aire"] })], { id: idFuera }));
+    expect(paraRevisar(r, idFuera)).toBe(true);
+  });
+});
+
 describe("D4 guarda_disparada", () => {
   it("con guardas dispara y nombra las guardas", () => {
     const b = borrador({ guardas: [{ guarda: "precio_sin_fuente", fragmento: "x" }, { guarda: "existencia_sin_busqueda", fragmento: "y" }] });
@@ -392,6 +428,19 @@ describe("D4 guarda_disparada", () => {
 
   it("sin guardas no", () => {
     expect(reglas(borrador())).not.toContain("guarda_disparada");
+  });
+
+  // Corrida real del 30/11/2026: cashea_ofrecida saltó en 3 de cada 5 cotizaciones y la reescritura salió limpia
+  // en todas. No es un error de búsqueda y llenaría la muestra humana; sigue en `guardas` y en el filtro del panel.
+  it("cashea_ofrecida sola no cuenta: la resolvió el código", () => {
+    expect(reglas(borrador({ guardas: [{ guarda: "cashea_ofrecida", fragmento: "Cashea" }] }))).not.toContain("guarda_disparada");
+  });
+
+  it("cashea_ofrecida junto a otra guarda: dispara y nombra solo la otra", () => {
+    const b = borrador({ guardas: [{ guarda: "cashea_ofrecida", fragmento: "Cashea" }, { guarda: "existencia_sin_busqueda", fragmento: "y" }] });
+    const h = revisarBorrador(b).hallazgos.find((x) => x.regla === "guarda_disparada");
+    expect(h?.detalle).toContain("existencia_sin_busqueda");
+    expect(h?.detalle).not.toContain("cashea_ofrecida");
   });
 });
 

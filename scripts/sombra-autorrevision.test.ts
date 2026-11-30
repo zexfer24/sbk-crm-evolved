@@ -293,7 +293,7 @@ describe("correrAutorrevision — escritura y privacidad", () => {
     expect(texto).not.toContain("conv-1");
     expect(texto).not.toContain("tenemos ese casco");
     expect(fila.resumen).toMatchObject({
-      version: 1,
+      version: 2,
       desde: INICIO,
       hasta: AHORA.toISOString(),
       borradores: 2,

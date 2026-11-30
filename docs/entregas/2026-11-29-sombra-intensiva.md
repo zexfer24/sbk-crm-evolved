@@ -9,6 +9,8 @@ El manual para operar las 48 h es `docs/PRODUCCION.md` §25. Este reporte dice q
 - **Con el modo en `apagado` nada cambia para el cliente.** Lo único visible: la pestaña «Entrenamiento» de Control IA (solo supervisor y admin) y la insignia y el filtro nuevos de la pestaña «Sombra».
 - **Seba v2 no puede decir que hay un repuesto sin haberlo encontrado** (`existencia_sin_busqueda`) **y todo monto que escribe sale solo del precio del inventario devuelto en ese turno** (`precio_fuera_de_inventario`). La ráfaga del cliente, las lecciones y los montos de configuración dejaron de ser fuente. Valen en todos los modos que escriben al cliente.
 - **Si la ráfaga pide un producto, el primer paso del turno es `buscarRepuesto`** (salió de la corrida real del 29/11: en 6 de 12 mensajes preguntaba por la moto sin buscar).
+- **Seba v2 no ofrece Cashea** (decisión del operador del 30/11): cobra solo de contado y le pasa a ventas a quien pregunta por Cashea. La línea de Cashea de la bienvenida configurada se quita desde el panel.
+- **Una búsqueda que ofreció «lo más parecido» sale dudosa** (regla D5) y entra a la muestra humana.
 - **Cada borrador de sombra guarda lo que encontró la búsqueda** (`contexto.catalogo`) **y su revisión automática** (`contexto.autorrevision`: limpio, dudoso o falla).
 - **El tablero «Entrenamiento»** mide en vivo la «ventana limpia» (48 h, 24 h sin reinicio, ≥ 200 búsquedas con 0 fallas, ≥ 60 revisiones humanas con ≥ 95 %, reproducción con 0 fallas y ≥ 95 % de acierto contra ventas). Sus botones son «Iniciar entrenamiento» y «Registrar reinicio (deploy)».
 - **Dos comandos nuevos para el VPS** (`npm run sombra:autorrevision` cada 6 h y `npm run sombra:casos` cada 12 h) y el arnés de turnos con las fuentes `venta` y `sin_atender`. Las ventas reales son los borradores SAINT `creado` (`orders` tiene 0 filas en producción desde siempre).
@@ -104,6 +106,38 @@ Sobre `41f9665`, en este orden (las dos migraciones van cada una en su commit ap
 4. UI y servidor, pero ya vienen de `main` (`699e506`): `bcv-schedule.ts`, `bcv-alerta.ts`, el chip de la tasa, la ruta `api/cron/bcv-refresh` y un comentario de `docker-compose.dokploy.yml`. Por eso `main` avanza por fast-forward.
 5. Verificado (según su mensaje): sin migraciones del lado de `main`; el conflicto del glosario se resolvió con las líneas de Seba v2 y la de `bcv-schedule.ts`.
 
+### 11. `c29c3c0` — Una búsqueda que ofreció «lo más parecido» sale dudosa en la revisión automática y entra a la muestra humana
+
+1. Hash y título: arriba. Decisión del operador del 30/11/2026, tras la corrida real: «filtro de aire» relajó «aire» y cotizó un «Filtro de aceite», y el revisor lo dejó limpio.
+2. Migración: **no**.
+3. Variable de entorno: ninguna.
+4. Servidor y UI mínima: la regla D5 `busqueda_relajada` (dudosa, no reinicia la ventana) y su etiqueta en «Sombra». `AUTORREVISION_VERSION` pasa a 2.
+5. Verificado: tests de la regla en positivo y negativo, y una mutación (`> 0` → `>= 0`) que la pone en rojo. En la corrida real, «filtro de aire» salió dudoso por D5.
+
+### 12. `e43866b` — El borrador de sombra y el resumen del triaje esperan la versión 2 del revisor automático
+
+1. Hash y título: arriba. Dos tests seguían esperando la versión 1.
+2. Migración: **no**. 3. Variable de entorno: ninguna. 4. Solo tests.
+5. Verificado: los dos archivos en verde.
+
+### 13. `6a2e6f4` — Seba v2 ya no ofrece Cashea: cobra solo de contado y le pasa a ventas a quien pregunta por Cashea
+
+1. Hash y título: arriba. Decisión del operador (29-30/11/2026): hoy no se trabaja con Cashea. En la primera corrida real, 9 de 12 respuestas cerraban con «Puedes pagar con Cashea o de contado».
+2. Migración: **no**.
+3. Variable de entorno: ninguna. El interruptor es de código: `SEBA2_OFRECE_CASHEA = false` (`src/lib/seba2/cashea.ts`).
+4. Solo servidor: el guion, el cierre de cotización, TURNO ACTUAL, `prepararPago` (solo formas de contado activas; sin ninguna, no se ofrece) y la guarda nueva `cashea_ofrecida`. Reconocer una orden o un comprobante de Cashea sigue igual. **La bienvenida configurada (`welcome_text`) NO la cambia el código:** la línea de Cashea se quita desde el panel (§25.2).
+5. Verificado: tests de cada pieza, y la mutación `SEBA2_OFRECE_CASHEA = true` pone 12 tests en rojo.
+
+### 14. `03dee8e` — Al reescribir por Cashea, Seba v2 reescribe en vez de contestarle a la instrucción, y esa guarda ya no llena la muestra humana
+
+1. Hash y título: arriba. Lo destapó la segunda corrida real: con la instrucción vieja, el modelo contestó «Entendido. Ofreceré únicamente Pago móvil…», un texto que en vivo le habría llegado al cliente.
+2. Migración: **no**. 3. Variable de entorno: ninguna. 4. Solo servidor.
+5. Verificado: un test exige que TODAS las instrucciones de reescritura empiecen con «Reescribe tu respuesta» (dio rojo antes del arreglo). D4 deja de contar `cashea_ofrecida`, con dos tests. En la tercera corrida real, las cinco reescrituras salieron limpias.
+
+### 15. Este commit — documentación (manual §25, glosario, `CLAUDE.md` y este reporte)
+
+Sin migración, sin variables, sin código.
+
 **No está en esta rama:** `entrega/ventas-activas-tarjeta` (`36cf178`, la tarjeta resumida y la cuenta regresiva de «ventas activas») es una entrega APARTE ya pusheada. Esta rama no la trae. Si por eso `main` ya no es `699e506`, el fast-forward de abajo no es posible: ver el paso 4.
 
 ## Verificación global
@@ -120,7 +154,12 @@ Sobre la punta de la rama (`b88fe36` más este commit de documentación), el 30/
   - Los 9 que buscaban un repuesto llamaron a `buscarRepuesto` y guardaron `contexto.catalogo` y `contexto.autorrevision`. Resultado de la revisión: 7 limpios y 2 dudosos (`consulta_sin_resultado`: el catálogo de demostración no los tiene). Ninguna falla y ninguna guarda disparada. Todo monto escrito salió del inventario.
   - «¿tienen envío a Caracas?» y «me lo dejan en 20$» no buscaron y pasaron al área que corresponde. El saludo solo recibió la bienvenida y la pregunta fija.
   - Todos guardaron `model = openai/openai/gpt-5.6-luna`, y `shadow_spend_today()` sumó el gasto con esa clave. Con la tarifa de producción (0,20 / 1,20 USD por millón), un borrador costó en promedio 0,0023 USD (máximo 0,0026), con unos 10.800 tokens de entrada (5.000 en caché), 118 de salida y 1,9 llamadas. A 1.470 bloques por día son unos 3,4 USD: el tope de 10 tiene margen.
-- CI con la rama `ci/seba-v2-sombra-intensiva`: ver el resultado en el mensaje de entrega.
+- CI sobre `8522abb` (rama `ci/seba-v2-sombra-intensiva`, run 46430170575): verde en los dos jobs.
+- **Segunda y tercera corrida real** (después de los commits 11 a 14), 11 mensajes más por el mismo camino:
+  - Ningún texto que habría salido nombra Cashea, y todos cierran con las formas de contado activas. «¿aceptan cashea? quiero la batería» buscó la batería y pasó a ventas.
+  - El modelo intenta nombrar Cashea en 3 de cada 5 cotizaciones, incluso con la bienvenida sin Cashea: el guion todavía la nombra para reconocer órdenes y comprobantes. La guarda lo atrapa y la reescritura sale limpia. Cada vez suma una llamada al modelo; el costo sigue lejos del tope.
+  - «filtro de aire» salió dudoso por D5.
+- Tras los commits 11 a 15: `tsc`, `eslint`, la suite completa y el build en frío, otra vez; el CI, en el mensaje de entrega.
 
 ## Pasos del VPS, para copiar y pegar
 
@@ -184,7 +223,7 @@ Si da «NO es ff», `main` avanzó (por ejemplo con `entrega/ventas-activas-tarj
 ### Mensaje para el Claude del VPS
 
 ```text
-Entrega «Seba v2 entrena 48 h en la sombra»: rama origin/entrega/seba-v2-sombra-intensiva (ya contiene main = 699e506). Lee docs/entregas/2026-11-29-sombra-intensiva.md en esa rama y sigue «Pasos del VPS». En este orden: (1) confirma en qué commit está producción (debería ser 15fe043) y que las cinco migraciones de Seba v2 (20261116010000 a 20261117020000) siguen aplicadas desde el 26/11; (2) aplica 20261129010000 y luego 20261130010000 con PGOPTIONS="-c lock_timeout=5s" psql -1 -v ON_ERROR_STOP=1 y regístralas en schema_migrations; (3) corre supabase/tests/seba_v2_entrenamiento.sql y supabase/tests/ventas_saint_para_reproduccion.sql contra la COPIA del simulacro, no contra producción (borran datos reales dentro de su transacción y terminan en rollback), y repórtame la salida; (4) avísame antes del fast-forward de main a esa rama: lo pido yo, y si main ya no es 699e506 (la entrega entrega/ventas-activas-tarjeta, 36cf178, es aparte y no está en esta rama) NO fuerces nada; (5) deploy manual en Dokploy con rebuild completo (hay interfaz nueva), sin variables de entorno nuevas; (6) verifica con el modo todavía en «apagado» y sigue docs/PRODUCCION.md §25. NO cambies seba_v2_modo ni la IA global por tu cuenta: el entrenamiento arranca cuando un supervisor pulse «Iniciar entrenamiento», un día hábil por la mañana, con shadow_daily_cap_usd en 10 y shadow_sample_pct en 100; pasar a copiloto lo decide el operador. Antes de arrancar comprueba que la etiqueta del modelo (agent_shadow_drafts.model) tenga su fila en model_pricing, o el tope de gasto no corta. Topes: 10 USD por día para la sombra y 15 USD en total para las reproducciones (usa ARNES_MAX_CASOS). Todo lo que exija código me vuelve como entrega nueva. Repórtame qué viste en cada verificación.
+Entrega «Seba v2 entrena 48 h en la sombra»: rama origin/entrega/seba-v2-sombra-intensiva (ya contiene main = 699e506). Lee docs/entregas/2026-11-29-sombra-intensiva.md en esa rama y sigue «Pasos del VPS». En este orden: (1) confirma en qué commit está producción (debería ser 15fe043) y que las cinco migraciones de Seba v2 (20261116010000 a 20261117020000) siguen aplicadas desde el 26/11; (2) aplica 20261129010000 y luego 20261130010000 con PGOPTIONS="-c lock_timeout=5s" psql -1 -v ON_ERROR_STOP=1 y regístralas en schema_migrations; (3) corre supabase/tests/seba_v2_entrenamiento.sql y supabase/tests/ventas_saint_para_reproduccion.sql contra la COPIA del simulacro, no contra producción (borran datos reales dentro de su transacción y terminan en rollback), y repórtame la salida; (4) avísame antes del fast-forward de main a esa rama: lo pido yo, y si main ya no es 699e506 (la entrega entrega/ventas-activas-tarjeta, 36cf178, es aparte y no está en esta rama) NO fuerces nada; (5) deploy manual en Dokploy con rebuild completo (hay interfaz nueva), sin variables de entorno nuevas; (6) verifica con el modo todavía en «apagado» y sigue docs/PRODUCCION.md §25. NO cambies seba_v2_modo ni la IA global por tu cuenta: el entrenamiento arranca cuando un supervisor pulse «Iniciar entrenamiento», un día hábil por la mañana, con shadow_daily_cap_usd en 10 y shadow_sample_pct en 100; pasar a copiloto lo decide el operador. Antes de arrancar comprueba que la etiqueta del modelo (agent_shadow_drafts.model) tenga su fila en model_pricing, o el tope de gasto no corta, y que la bienvenida (agent_settings.welcome_text) ya no anuncie Cashea: Seba v2 no la ofrece desde esta entrega, pero esa línea la quita un supervisor desde el panel (§25.2). Topes: 10 USD por día para la sombra y 15 USD en total para las reproducciones (usa ARNES_MAX_CASOS). Todo lo que exija código me vuelve como entrega nueva. Repórtame qué viste en cada verificación.
 ```
 
 ## Lo que no se pudo verificar antes de producción

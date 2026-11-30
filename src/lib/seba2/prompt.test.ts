@@ -94,6 +94,34 @@ describe("SEBA2_SYSTEM_PROMPT", () => {
     expect(SEBA2_SYSTEM_PROMPT).not.toContain("\r");
   });
 
+  it("30/11/2026: el guion no ofrece Cashea y manda pasar a ventas si el cliente la pide", () => {
+    const ofertas = [
+      "con Cashea o de contado",
+      "Cashea o de contado",
+      "con Cashea reúnes",
+      "De Cashea puedes decir",
+      "seis cuotas",
+      "compra mínima",
+      "enlace de compra",
+      "Cashea, formas de pago",
+      "el enlace de Cashea",
+    ];
+    for (const oferta of ofertas) expect(SEBA2_SYSTEM_PROMPT, oferta).not.toContain(oferta);
+    expect(SEBA2_SYSTEM_PROMPT).toContain(
+      "Hoy la tienda no ofrece Cashea por este chat. No la menciones. Si el cliente pregunta por Cashea o quiere pagar con Cashea, pasa el caso a ventas (listo_para_comprar) y dile en una línea que un asesor le responde por este mismo chat."
+    );
+    expect(SEBA2_SYSTEM_PROMPT).toContain(
+      "Si TURNO ACTUAL no trae ninguna forma de contado y el cliente quiere comprar, también pasa el caso a ventas."
+    );
+  });
+
+  it("30/11/2026: reconocer una orden o un comprobante de Cashea ya hecho SIGUE en el guion (3.6 y sección 5)", () => {
+    expect(SEBA2_SYSTEM_PROMPT).toContain('"ya hice la compra por Cashea"');
+    expect(SEBA2_SYSTEM_PROMPT).toContain("Con Cashea, si el cliente todavía no dio la cédula del titular");
+    expect(SEBA2_SYSTEM_PROMPT).toContain("Vale también para quien compró directo en la app de Cashea");
+    expect(SEBA2_SYSTEM_PROMPT).toContain("Captura de un pago o de una orden de Cashea: es un comprobante (3.6).");
+  });
+
   it("3.2 (T9, 29/11/2026): si el cliente nombró un producto, se busca primero aunque falte la moto; la pregunta la dicta la búsqueda", () => {
     const inicio = SEBA2_SYSTEM_PROMPT.indexOf("3.2 Entender qué busca");
     const fin = SEBA2_SYSTEM_PROMPT.indexOf("3.3 Consultar el inventario");
@@ -209,7 +237,6 @@ describe("sufijo del turno", () => {
       "Pedido:",
       "Pago:",
       "Formas de contado activas:",
-      "Cashea:",
       "Espera de asesor:",
       "Lecciones del equipo para este chat:",
       "Mensajes nuevos del cliente que tienes que responder ahora:",
@@ -305,13 +332,15 @@ describe("sufijo del turno", () => {
     );
   });
 
-  it("Cashea: montos enteros sin decimales y con coma decimal si no", () => {
-    expect(linea(sufijo(contexto({ casheaMinimoUsd: 25, casheaSeisCuotasDesdeUsd: 100 })), "Cashea:")).toBe(
-      "Cashea: envío gratis · compra mínima 25 $ · seis cuotas desde 100 $ · la inicial la confirma el asesor"
-    );
-    expect(linea(sufijo(contexto({ casheaMinimoUsd: 25.5, casheaSeisCuotasDesdeUsd: 99.9 })), "Cashea:")).toBe(
-      "Cashea: envío gratis · compra mínima 25,50 $ · seis cuotas desde 99,90 $ · la inicial la confirma el asesor"
-    );
+  it("30/11/2026: con Cashea fuera, TURNO ACTUAL no imprime sus datos (mínimo, seis cuotas), tengan el valor que tengan", () => {
+    for (const ctx of [
+      contexto({ casheaMinimoUsd: 25, casheaSeisCuotasDesdeUsd: 100 }),
+      contexto({ casheaMinimoUsd: 25.5, casheaSeisCuotasDesdeUsd: 99.9 }),
+    ]) {
+      const s = sufijo(ctx);
+      expect(linea(s, "Cashea:")).toBeUndefined();
+      expect(s).not.toMatch(/compra mínima|seis cuotas|envío gratis/);
+    }
   });
 
   it("Espera de asesor: prohíbe volver a pasar el caso; sin espera dice «no»", () => {

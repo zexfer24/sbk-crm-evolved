@@ -606,7 +606,7 @@ describe("efectos de sombra: catálogo y autorrevisión del borrador (T3)", () =
     expect(catalogo.cotizacion[0]).toMatchObject({ nombre: "CASCO FRANKIE NEGRO MATE", stock: 4, precioUsd: 30 });
     expect(catalogo.busquedas).toEqual([{ caso: "con_existencia", productIds: ["p1"] }]);
     expect(catalogo.pagoProductIds).toEqual([]);
-    expect(contexto.autorrevision).toEqual({ v: 1, veredicto: "limpio", hallazgos: [] });
+    expect(contexto.autorrevision).toEqual({ v: 2, veredicto: "limpio", hallazgos: [] });
   });
 
   it("la autorrevision guarda exactamente { v, veredicto, hallazgos: [{ regla, tipo, detalle }] } (la lee la RPC sombra_entrenamiento)", async () => {
