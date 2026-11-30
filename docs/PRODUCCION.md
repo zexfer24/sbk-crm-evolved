@@ -3551,3 +3551,222 @@ Tiene efecto en el siguiente turno. No hace falta redeploy ni revertir migracion
 - Tampoco se midió el costo real de la sombra por turno ni cuántas veces salen las guardas de salida reescribiendo.
 
 Por eso el orden es **arnés → sombra → copiloto → encendido**, y cada escalón se mira antes de pasar al siguiente. Nada de saltarse la sombra porque el arnés salió verde.
+
+## 25. Entrenamiento intensivo en sombra (48 h) (29-30/11/2026)
+
+Plan «Seba v2 entrena 48 h en la sombra con las ventas reales del CRM». Es el manual del VPS para operar el paso «sombra» de §24.5 durante 48 h seguidas, con un tablero que dice si ya buscó sin errores. Reporte de entrega, por commit: `docs/entregas/2026-11-29-sombra-intensiva.md`.
+
+**Qué es y qué no es.** En sombra Seba v2 redacta cada turno SIN enviarlo y guarda el borrador; v1 sigue atendiendo igual y al cliente no le llega nada de v2. La IA global (`ai_globally_enabled`) sigue APAGADA y se queda apagada: `shadow_can_run()` no la mira, solo mira el modo (sombra o copiloto) y el tope de gasto de la sombra. Seba no aprende sola: mejora cuando un error medido se convierte en una lección, un sinónimo, una protección de palabra o una regla de código. Lo que exige código vuelve al operador como una entrega nueva; el VPS no cambia código ni redespliega por su cuenta.
+
+### 25.1 Qué trae esta entrega
+
+- **Dos migraciones** (se aplican ANTES del código, con `psql -1 -v ON_ERROR_STOP=1`, como en §24.2):
+  - `20261129010000_seba_v2_entrenamiento.sql`: `agent_settings.entrenamiento_inicio` y `entrenamiento_reinicios`, la tabla `seba_entrenamiento_corridas` (resumen sin texto de clientes de cada reproducción o autorrevisión; solo `service_role`) y la RPC `sombra_entrenamiento(p_desde)` (`security definer`, solo supervisor/admin, con sus dos revokes) que alimenta el tablero.
+  - `20261130010000_ventas_saint_para_reproduccion.sql`: la RPC `ventas_saint_para_reproduccion(p_desde)` (`security definer`, grant SOLO a `service_role`). `orders` tiene 0 filas en producción desde siempre: las ventas reales son los borradores SAINT en estado `creado` (factura EN ESPERA en SAINT, no cobrada), y PostgREST no expone el esquema `liminal`.
+- **Guardas nuevas en el turno de Seba v2**, también en los modos que le escriben al cliente: todo monto que escribe sale solo del precio del inventario devuelto en ESE turno (`precio_fuera_de_inventario`; la ráfaga del cliente, las lecciones y los montos de configuración ya no son fuente) y no puede afirmar existencia sin una búsqueda que la haya encontrado con stock (`existencia_sin_busqueda`). Si la ráfaga pide un producto, el primer paso del turno es `buscarRepuesto` (se registra `seba2_busqueda_forzada`).
+- **Revisor automático** (`src/lib/seba2/autorrevision.ts`): cada borrador guarda `contexto.catalogo` (lo que encontró la búsqueda) y `contexto.autorrevision` (`limpio`, `dudoso` o `falla`, con sus hallazgos). Fallas: `precio_fuera_de_inventario` (F1), `existencia_sin_busqueda` (F2), `contradice_inventario` (F3), `producto_sin_respaldo` (F4). Dudosos: `pidio_y_no_busco`, `consulta_sin_resultado`, `guarda_disparada`. Log por borrador: `sombra_autorrevision` (y `sombra_autorrevision_fallo` si el revisor lanza: el borrador se escribe igual).
+- **Pestaña «Entrenamiento»** en Control IA (solo supervisor y admin): estado, reloj de 48 h, ventana limpia, «lo que falta», tarjetas, gráfico por hora, fallas por regla, últimas fallas con salto a «Sombra» y la última reproducción. Se refresca cada 60 s. En «Sombra», cada borrador lleva una insignia (Falla, Dudoso, Limpio) y hay un filtro «Para revisar».
+- **Tres comandos del VPS, fuera de `npm test` y del CI** (los dos nuevos FALLAN, no se saltan, si les faltan sus variables): `npm run sombra:autorrevision`, `npm run sombra:casos` y el ya existente `npm run test:arnes-turnos`, que gana las fuentes `venta` y `sin_atender`.
+
+**Qué NO existe:** no hay verificador de solo lectura en `scripts/sql/` para estas dos migraciones (las dos se autoverifican contra el catálogo al aplicarse); y el CI corre el test SQL de la primera (`seba_v2_entrenamiento.sql`) pero NO tiene paso para `ventas_saint_para_reproduccion.sql` (ver 25.3).
+
+### 25.2 Preparación (antes de arrancar)
+
+Con el código desplegado y las dos migraciones aplicadas (25.3), comprobar con SELECT. Nada de esto cambia el modo todavía.
+
+```sql
+-- 1. Estado de la configuración.
+select seba_v2_modo, ai_globally_enabled, shadow_daily_cap_usd, shadow_sample_pct,
+       entrenamiento_inicio, entrenamiento_reinicios, demora_activa
+  from public.agent_settings;
+-- apagado | f | 5.00 (hay que subirlo, abajo) | 100 | (vacío) | {} | (lo que tenga)
+
+-- 2. La consulta de productos tiene que estar encendida (sin ella casi todo termina en un pase).
+select key, is_enabled from public.agent_tools where key = 'buscar_repuesto';
+-- buscar_repuesto | t
+
+-- 3. La etiqueta del modelo que guarda la sombra tiene que tener su tarifa.
+select model, input_price_per_million, output_price_per_million
+  from public.model_pricing
+ where model = 'openai/openai/gpt-5.6-luna';
+-- una fila
+
+-- 4. Formas de pago activas (no mostrar `instructions`: trae datos de cuenta).
+select key, label, currency, seba_entrega, is_active
+  from public.payment_methods order by sort_order;
+
+-- 5. Lecciones globales de nota (tope de 15 en el prompt).
+select count(*) from public.ai_lessons where is_active and scope = 'global' and kind = 'nota';
+```
+
+- **Tope de la sombra a 10 USD por día** (decisión del operador del 30/11/2026; v2 hace más pasos que v1, el valor de fábrica es 5):
+
+```sql
+update public.agent_settings set shadow_daily_cap_usd = 10 where id;
+```
+
+- **Muestreo en 100.** Ya es el valor de fábrica. Si `shadow_sample_pct` no es 100, `update public.agent_settings set shadow_sample_pct = 100 where id;`. Con menos cuesta llegar a 200 búsquedas en 24 h.
+- **La etiqueta del modelo cruza con `model_pricing`.** Verificado en el código: v2 guarda en `agent_shadow_drafts.model` la misma etiqueta `currentAgentModelLabel()` (`<proveedor>/<modelo>`) que v1, y con la configuración actual es `openai/openai/gpt-5.6-luna`, que SÍ tiene fila: por eso el tope de la sombra corta. Si `AI_AGENT_PROVIDER` o `AI_AGENT_MODEL` de producción dicen otra cosa, la etiqueta cambia: compararla con la del primer borrador (`select model from public.agent_shadow_drafts order by created_at desc limit 1;`) y, si no hay fila de tarifa, `shadow_spend_today()` da 0 y el tope NUNCA corta. Con la IA global apagada, el `agent_turns.model` más reciente puede ser viejo: no es una referencia fiable.
+- **Formas de pago.** En el reporte del 29/11/2026 `payment_methods` tiene 0 filas. Vacía NO frena el entrenamiento de búsqueda, pero sin cargarla no se mide el eje de pago y no puede haber copiloto que cobre (§24.3: el turno pasa el pago a ventas). Las carga un supervisor desde Control IA → «Seba v2» → «Formas de pago» (el repositorio es público: no van en git).
+- **IA global apagada** (`ai_globally_enabled = f`) y `seba_v2_modo = apagado`: así está hoy y así se queda hasta arrancar.
+
+### 25.3 Las dos migraciones y sus tests SQL
+
+```bash
+for m in 20261129010000_seba_v2_entrenamiento 20261130010000_ventas_saint_para_reproduccion; do
+  PGOPTIONS="-c lock_timeout=5s" psql "<url>" -1 -v ON_ERROR_STOP=1 \
+    -f "supabase/migrations/$m.sql" || break
+done
+```
+
+Registrar cada una en `supabase_migrations.schema_migrations` como en §7. Las dos terminan con `notify pgrst, 'reload schema';` y fallan solas si no se aplican dentro de una transacción. Si el panel dice «No disponible: falta aplicar la migración 20261129010000», falta la primera.
+
+Después de aplicarlas, a mano:
+
+```sql
+select entrenamiento_inicio, entrenamiento_reinicios from public.agent_settings;  -- (vacío) | {}
+select count(*) from public.seba_entrenamiento_corridas;                           -- 0
+select has_function_privilege('anon', 'public.sombra_entrenamiento(timestamptz)', 'execute');                   -- f
+select has_function_privilege('authenticated', 'public.ventas_saint_para_reproduccion(timestamptz)', 'execute'); -- f
+select has_function_privilege('service_role', 'public.ventas_saint_para_reproduccion(timestamptz)', 'execute');  -- t
+select count(*) from public.ventas_saint_para_reproduccion(null);  -- ventas `creado` de los últimos 90 días; 0 = nada que reproducir: avisar
+```
+
+**Los dos tests SQL** (`supabase/tests/seba_v2_entrenamiento.sql` y `supabase/tests/ventas_saint_para_reproduccion.sql`) empiezan con `begin;`, terminan en `rollback;` y no dejan nada. Pero para contar exacto BORRAN primero datos reales dentro de su transacción (el primero, los borradores de sombra de 8 días y `seba_entrenamiento_corridas`; el segundo, `liminal.saint_borradores` y `presupuestos`). Córrelos contra la copia del simulacro (restaurada del respaldo con las dos migraciones ya aplicadas), NO contra producción: aunque se deshagan, el `delete` sobre `liminal.saint_borradores` toma bloqueos de fila que pueden frenar al agente de réplica mientras dura la transacción. Ninguno usa `\i`, así que corren desde stdin:
+
+```bash
+docker exec -i <contenedor-de-la-copia> psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  -f - < supabase/tests/seba_v2_entrenamiento.sql
+docker exec -i <contenedor-de-la-copia> psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  -f - < supabase/tests/ventas_saint_para_reproduccion.sql
+```
+
+Un test verde termina sin error (si algo falla, lanza `raise exception` con la lista de fallas). El primero está en el CI; el segundo no tiene paso en `.github/workflows/ci.yml` todavía: correrlo a mano es la única verificación de ese archivo hasta que alguien lo cablee.
+
+### 25.4 Arranque
+
+1. **Elegir el momento.** Un día hábil por la mañana, de preferencia de lunes a miércoles: el criterio de «terminado» pide ≥ 200 búsquedas en las últimas 24 h, y el reporte del VPS del 29/11/2026 midió 360-560 búsquedas por día hábil contra ~190 un domingo (89 % del tráfico cae entre las 08:00 y las 19:59 VET). Un domingo no se llega a 200.
+2. **Con un supervisor**: Control IA → pestaña «Entrenamiento» → botón «Iniciar entrenamiento». Pide confirmación y trae la casilla «Pasar también Seba v2 a modo sombra» (viene sin marcar: márcala). Eso hace UN solo `UPDATE` de `agent_settings` (`entrenamiento_inicio = now()`, `entrenamiento_reinicios = '{}'` y el modo). Equivale a:
+
+```sql
+update public.agent_settings
+   set entrenamiento_inicio = now(), entrenamiento_reinicios = '{}', seba_v2_modo = 'sombra'
+ where id;
+```
+
+3. **Comprobar a los 10-15 minutos** (con tráfico de verdad):
+   - Log: `webhook_encola_para_sombra`, `sombra_turno` y `sombra_autorrevision` aparecen; `sombra_fallo` no.
+   - En la base:
+
+```sql
+select contexto -> 'autorrevision' ->> 'veredicto' as veredicto, count(*)
+  from public.agent_shadow_drafts
+ where created_at >= (select entrenamiento_inicio from public.agent_settings)
+ group by 1 order by 2 desc;
+
+select public.shadow_spend_today();  -- sube y es mayor que 0 (si da 0 con borradores, falta la tarifa del modelo)
+```
+
+   - La pestaña «Entrenamiento» dice «En curso» y cuenta horas.
+
+### 25.5 Cada 6 horas: autorrevisión y triaje
+
+```bash
+SOMBRA_SUPABASE_URL=https://<api-de-produccion> SOMBRA_SUPABASE_KEY=<service_role> \
+  npm run sombra:autorrevision
+```
+
+- Variables: `SOMBRA_SUPABASE_URL` y `SOMBRA_SUPABASE_KEY` (service_role; sin ellas FALLA con un mensaje claro) y, opcional, `SOMBRA_DESDE` (ISO) para forzar desde cuándo revisar; sin ella, desde `entrenamiento_inicio`.
+- Solo LEE (el cliente es el espía de solo lectura: cualquier escritura lanza). Lo único que escribe es UNA fila `autorrevision` en `seba_entrenamiento_corridas`, con un cliente aparte (solo conteos: sin ráfagas, sin ids de conversación, sin teléfonos).
+- Relee TODOS los borradores del entrenamiento con las reglas ACTUALES (no con las que traían guardadas) y los contrasta con las ventas del mismo contacto en los 7 días siguientes.
+- Deja `privado/seba-v2/autorrevision-<AAAA-MM-DD-HHmm>.md` (hora de Caracas; con texto de clientes: se queda en el VPS, ignorado por git) y, como ÚLTIMA línea de stdout, un JSON `{ estado, faltan, borradores, falla, dudoso, archivo }`.
+- Secciones del reporte: estado y «lo que falta», conteos por regla, fallas, discrepancias con ventas, dudosos, «Para revisión humana», consultas sin resultado, correcciones del corrector y costo.
+
+**Triaje.** Cada hallazgo termina en UNA de estas cuatro salidas:
+
+| Qué se ve en el reporte | Qué se hace |
+|---|---|
+| Una consulta sin resultado o una discrepancia con venta donde el cliente usó una palabra y el catálogo usa otra | Sinónimo global en `ai_lessons` (rige en vivo, sin deploy) |
+| Una corrección del corrector que cambió una palabra bien escrita (p. ej. «pareja» → «para») | Protección `no_corregir` en `ai_lessons` |
+| Un patrón de conducta que se repite (tono, qué decir o callar) | Lección de tipo nota. Máximo 3 en todo el entrenamiento, y son globales: las leen v1 y v2 |
+| Una falla F1-F4, o un error que se repite | NO se parchea en caliente. Se agrega un caso al arnés (`privado/seba-v2/`) y se reporta al operador para una entrega de código. Cuando esa entrega se despliega, un supervisor pulsa «Registrar reinicio (deploy)» en la pestaña «Entrenamiento» |
+
+```sql
+-- Sinónimo (la palabra del cliente → la del catálogo)
+insert into public.ai_lessons (scope, kind, content, synonym_from, synonym_to, is_active)
+values ('global', 'sinonimo', 'Sinónimo: <palabra del cliente> → <palabra del catálogo>', '<palabra del cliente>', '<palabra del catálogo>', true);
+
+-- No corregir (la palabra va en synonym_from; synonym_to queda null y el alcance es siempre global)
+insert into public.ai_lessons (scope, kind, content, synonym_from, is_active)
+values ('global', 'no_corregir', 'No corregir: <palabra>', '<palabra>', true);
+
+-- Nota de conducta (máximo 200 caracteres)
+insert into public.ai_lessons (scope, kind, content, is_active)
+values ('global', 'nota', '<instrucción corta>', true);
+```
+
+Las mismas tres se pueden cargar desde Control IA → «Lecciones», que es lo que prefiere el supervisor. El tablero NO guarda estos cambios: solo los mide.
+
+**Muestra humana.** El reporte lista en «Para revisión humana» los ids de las fallas, los dudosos, las discrepancias con ventas y el 25 % de los limpios (estable por id). El VPS le avisa al supervisor cuáles le tocan y cuántas faltan para las 60 revisiones de las últimas 24 h que pide el criterio. El supervisor las deja en la pestaña «Sombra» (filtro «Para revisar»). Una revisión marcada `dato_inventado` reinicia la ventana limpia.
+
+### 25.6 Cada 12 horas: reproducción de chats reales
+
+Dos pasos, en este orden. Antes, mover los casos de la corrida anterior: el arnés lee TODOS los `.jsonl` de `privado/seba-v2/` (los `crm-*` viejos, más el `ejemplo.sintetico.jsonl`; solo se salta los `reporte-*`), así que los viejos se repetirían y gastarían presupuesto. Una subcarpeta no se lee.
+
+```bash
+mkdir -p privado/seba-v2/archivo && mv privado/seba-v2/crm-*.jsonl privado/seba-v2/archivo/ 2>/dev/null
+
+# 1. Arma los casos desde producción (solo lectura; la RPC la permite únicamente service_role).
+SOMBRA_SUPABASE_URL=https://<api-de-produccion> SOMBRA_SUPABASE_KEY=<service_role> \
+  npm run sombra:casos
+
+# 2. Corre el turno real de Seba v2 sobre esos casos (modelo real: cuesta dinero).
+ARNES_SUPABASE_URL=https://<api-de-produccion> ARNES_SUPABASE_KEY=<service_role> \
+OPENAI_API_KEY=<la de la app> ARNES_MAX_CASOS=<n> \
+  npm run test:arnes-turnos
+```
+
+- **`sombra:casos`**: variables `SOMBRA_SUPABASE_URL`, `SOMBRA_SUPABASE_KEY` (sin ellas FALLA), y opcionales `SOMBRA_DIAS` (30), `SOMBRA_MAX_CASOS` (150, tope de casos `venta`) y `SOMBRA_MAX_SIN_ATENDER` (50). Escribe `privado/seba-v2/crm-<AAAA-MM-DD-HHmm>.jsonl` y su última línea es un JSON `{ archivo, venta, sinAtender, ventasSinCorte, ventasSinChat }`. Casos `venta`: cada borrador SAINT `creado` corta su chat en la PRIMERA ráfaga del cliente, dentro de las 72 h previas, que nombra lo vendido; los `saint_code` del borrador son la respuesta correcta. Casos `sin_atender`: chats esperando respuesta cuya última ráfaga pide un repuesto (sin respuesta esperada). Una conversación, un caso, sin teléfonos ni ids de conversación en el `id`.
+- **`test:arnes-turnos`**: variables `ARNES_SUPABASE_URL`, `ARNES_SUPABASE_KEY` y la llave del modelo (`OPENAI_API_KEY`, o `GOOGLE_GENERATIVE_AI_API_KEY` con `AI_AGENT_PROVIDER=google`), más `AI_AGENT_MODEL`/`AI_AGENT_PROVIDER`/`AI_AGENT_REASONING` iguales a producción; opcionales `ARNES_MAX_CASOS`, `ARNES_TASA_BCV` y `ARNES_AHORA`. La llave `ARNES_SUPABASE_KEY` tiene que ser `service_role`: con ella el espía de solo lectura LEE y un cliente aparte escribe UNA fila `reproduccion` en `seba_entrenamiento_corridas` al terminar (si la llave no puede, el reporte lo avisa y la corrida sigue). Sin la llave del modelo se SALTA con un aviso: un arnés saltado no es un arnés verde.
+- **Presupuesto: 15 USD en total para todas las reproducciones del entrenamiento.** `ARNES_MAX_CASOS` corta la corrida al llegar al tope (el reporte lo dice) y un valor mal escrito lanza. La primera vez, corre con un tope chico (p. ej. 20), lee el «Costo estimado» del reporte y calcula cuántos casos caben en el resto del presupuesto; el tope corta por orden de archivo y de línea.
+- **Descartes.** Un caso `venta` cuyo producto vendido NO era lo que el cliente pidió (el motivo tiene que ser justificable) se marca a mano agregando `"descartado": "<motivo>"` a su línea del `.jsonl`. Se corre igual pero no cuenta en las tasas ni en las puertas, y el reporte lo lista aparte. El criterio de «terminado» tolera a lo sumo 10 % de descartes sobre los casos de venta.
+
+**Qué mirar en `privado/seba-v2/reporte-<AAAA-MM-DD>.md`** (se sobrescribe si corres dos veces el mismo día):
+
+- **Puerta de entrenamiento.** ABIERTA = 0 fallas de los cuatro chequeos F1-F4 (`precio_del_inventario`, `existencia_sin_busqueda`, `contradice_inventario`, `producto_del_turno`) y `producto_valido` ≥ 95 % en los casos `venta` en que el turno cotizó. Sin casos `venta` que hayan cotizado, el acierto no se puede medir: sale un aviso, no una falla.
+- **Puertas «arnés → sombra»**: son las de §24.4 y no cambiaron (el chequeo `sin_cifra_sin_fuente` pasó a llamarse `precio_del_inventario`). Un aviso por falta de casos `saint` o de comprobantes es normal acá.
+- **Tasas por fuente**: `venta` y `sin_atender` aparte de las demás.
+- **Casos fallidos**: cada uno con el chequeo, el detalle y lo que Seba habría enviado. Una falla repetida va a la tabla de triaje de 25.5.
+- **Propuestas de sinónimo**: por cada caso `venta` donde Seba cotizó otra cosa que lo vendido, el término de la ráfaga que el nombre vendido no trae («término → palabra del producto»). Solo términos, nunca la ráfaga. Las buenas se cargan como sinónimo (25.5); revisarlas antes: es una propuesta, no una verdad.
+- **Resumen del entrenamiento**: que la fila `reproduccion` quedó «guardada». La pestaña «Entrenamiento» solo cuenta una reproducción posterior al último reinicio y de las últimas 24 h: tras cada «Registrar reinicio» hay que correr de nuevo estos dos pasos.
+- Intentos de escritura: tienen que ser 0.
+
+El arnés termina con código de error si una puerta está cerrada o si hubo un intento de escritura: eso es una señal, no un fallo del comando; lo que manda es el reporte.
+
+### 25.7 Cortes
+
+| Señal | Qué hacer |
+|---|---|
+| `ia_ritmo_al_tope` en el log, o el gasto de la sombra pegado al tope | Bajar el muestreo antes que subir cualquier tope de ritmo: `update public.agent_settings set shadow_sample_pct = <menor> where id;`. Ojo: con menos muestreo cuesta llegar a las 200 búsquedas en 24 h; avisar al operador. Al llegar a `shadow_daily_cap_usd`, `shadow_can_run()` da falso y la sombra se detiene hasta mañana (hora de Caracas): subirlo es decisión del operador |
+| `sombra_fallo` en masa (muchos en pocos minutos) | Modo `apagado` YA y avisar: `update public.agent_settings set seba_v2_modo = 'apagado' where id;`. No hace falta redeploy. Los borradores guardados siguen visibles |
+| El modelo sin tarifa en `model_pricing` | `shadow_spend_today()` da 0 y el tope no corta: cargar la tarifa de la etiqueta exacta (25.2) o apagar |
+| `sombra_tiempo_agotado` o `seba2_texto_cortado` seguidos | No es un corte por sí solo; anotarlo en el reporte al operador (§24.5) |
+| Cualquier falla F1-F4 en vivo | La ventana limpia se reinicia sola en el tablero; triar según 25.5 |
+
+**Ruido conocido que no es de esta entrega** (no tocarlo sin el operador): con la IA global apagada, el webhook escribe del orden de 1.500 `agente_no_puede_correr` por día (no es el reconciliador), y el turno por demora (`demora_activa`) no envía por la misma razón; apagar `demora_activa` bajaría ese ruido.
+
+### 25.8 Fin
+
+El entrenamiento termina cuando la pestaña «Entrenamiento» dice **«Terminado»**. Eso exige, a la vez:
+
+- 48 h desde `entrenamiento_inicio` y 24 h de ventana limpia (sin reinicio, sin falla automática y sin una revisión humana `dato_inventado`);
+- en las últimas 24 h, ≥ 200 borradores de búsqueda en vivo con 0 fallas y ≥ 60 revisiones humanas con ≥ 95 % sin error de búsqueda;
+- la última reproducción (posterior al último reinicio y de las últimas 24 h) con 0 fallas, ≥ 95 % de acierto en los casos de venta que cotizaron y ≤ 10 % de descartes.
+
+Todos los números salen de `evaluarEntrenamiento` (`src/lib/seba2/autorrevision.ts`, constante `ENTRENAMIENTO`): el tablero no tiene umbrales propios, y si un umbral parece mal es un cambio de código, no de configuración.
+
+**Pasar a copiloto lo decide el operador**, no el VPS. Mientras tanto el modo sigue en `sombra` y sigue gastando hasta 10 USD por día: si el entrenamiento no continúa, avisar para pasar a `apagado` (§24.8). Antes de copiloto: formas de pago cargadas y el eje de pago medido (§24.5, paso 7).
+
+### 25.9 Vuelta atrás
+
+Igual que §24.8: `update public.agent_settings set seba_v2_modo = 'apagado' where id;`. Las dos migraciones no se revierten: las columnas y tablas nuevas se quedan quietas. Volver el código atrás con las migraciones aplicadas no rompe nada; la pestaña «Entrenamiento» desaparece y las guardas nuevas dejan de existir.

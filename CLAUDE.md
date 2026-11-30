@@ -3276,6 +3276,8 @@ dejar rastro es lo que hacía desaparecer leads.
 - **Ventas activas cuenta lo movido en 48 h, y «equipo» no es «canal»** (22/11/2026, migración `20261122010000`). Lo de más de 48 h solo sale del panel: no se borra ni se vacía nada, y se cuenta aparte en `fuera_de_ventana`. La fecha de un presupuesto es `updated_at` (la mueve `guardar_presupuesto` al reemplazar renglones), no `created_at`.
   `canal` es el flujo (`presupuesto_inventario` → tienda) y `equipo` el ROL de quien lo armó (`caja` → tienda): un presupuesto de Inventario hecho por un asesor es canal tienda y equipo online. Con la tienda oculta, «Tienda (caja)» aparece solo si es > 0 (`mostrarEquipoTienda`).
   La ventana de WhatsApp del panel usa `last_customer_message_at + 24 h`, la misma regla que la caja de texto del chat: no inventes otra. `items` trae los 300 más viejos.
+- **Seba v2 solo escribe un monto que salió del inventario DE ESE TURNO y no afirma existencia sin una búsqueda que la encontró con stock** (30/11/2026, «Seba v2 entrena 48 h en la sombra»; manual en `docs/PRODUCCION.md` §25). `precio_fuera_de_inventario` y `existencia_sin_busqueda` (`guardas.ts`): la ráfaga, las lecciones y la configuración dejaron de ser fuente de cifras.
+  La reproducción toma como respuesta correcta los borradores SAINT `creado` (factura en espera, no cobrada; `orders` tiene 0 filas en producción) por `ventas_saint_para_reproduccion` (`20261130010000`), `security definer` con sus dos revokes y grant SOLO a `service_role`. La RPC del tablero, `sombra_entrenamiento` (`20261129010000`), es `security definer` con `is_supervisor_or_admin()` una vez y sus dos revokes. La sombra corre con la IA global apagada: `shadow_can_run()` no la mira.
 
 ---
 

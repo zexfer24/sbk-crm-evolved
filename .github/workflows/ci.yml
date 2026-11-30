@@ -657,6 +657,13 @@ jobs:
       - name: seba_v2_entrenamiento -- agregados del tablero Entrenamiento y permisos
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/seba_v2_entrenamiento.sql
+      # T6b (20261130010000, 30/11/2026): la reproduccion del entrenamiento lee las
+      # ventas reales de los borradores SAINT creados (orders esta vacia en
+      # produccion). Solo service_role; vacia saint_borradores y presupuestos
+      # dentro de su transaccion y termina en rollback.
+      - name: ventas_saint_para_reproduccion -- ventas SAINT para la reproduccion y permisos
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/ventas_saint_para_reproduccion.sql
       # 20261122010000 (22/11/2026): panel_ventas_activas con ventana de 48 h y
       # desglose por origen, equipo (rol de quien lo armó, distinto de `canal`) y
       # ventana de WhatsApp. Vacía presupuestos y carritos dentro de su transacción
