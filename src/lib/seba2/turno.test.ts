@@ -431,13 +431,13 @@ describe("El turno de Seba v2: cotizar", () => {
     const m = montar({
       historial: [...CONVERSACION_VIVA, cliente("m1", "precio del impermeable", 1)],
       catalogo: cotiza([linea(ID_CASCO, "IMPERMEABLE GIVI TALLA L", 5)]),
-      modelo: [{ herramientas: [{ nombre: "buscarRepuesto", entrada: { query: "impermeable" } }], texto: "¿Lo quieres llevar? ¿Cashea o de contado?" }],
+      modelo: [{ herramientas: [{ nombre: "buscarRepuesto", entrada: { query: "impermeable" } }], texto: "¿Lo quieres llevar? ¿Pago móvil o transferencia?" }],
     });
 
     await m.correr();
 
     expect(m.efectos.registro.mensajes.map((x) => x.origen)).toEqual(["herramienta", "modelo"]);
-    expect(textos(m)[1]).toBe("¿Lo quieres llevar? ¿Cashea o de contado?");
+    expect(textos(m)[1]).toBe("¿Lo quieres llevar? ¿Pago móvil o transferencia?");
   });
 
   it("con foto y un bloque de 1.000 caracteres o menos: UNA imagen con el bloque de pie, y después la línea", async () => {
@@ -547,7 +547,7 @@ describe("El turno de Seba v2: el flujo de pago móvil, en cuatro ráfagas encad
         cliente("m2", "sí, lo quiero", 15),
       ],
       efectos: { estado: estado1, yaCotizados: resumen1.productos },
-      modelo: [{ texto: "¿Cómo prefieres pagar, con Cashea o de contado?" }],
+      modelo: [{ texto: "¿Cómo prefieres pagar, pago móvil o transferencia?" }],
     });
     const resumen2 = await r2.correr();
     expect(resumen2.estadoDespues?.etapa).toBe("eligiendo_pago");
@@ -1864,6 +1864,33 @@ describe("R1 (17/11/2026): cinco correcciones al turno halladas en la revisión 
   });
 });
 
+// ============================================ T10 (30/11/2026): Seba v2 ya no ofrece Cashea
+
+describe("T10: la guarda cashea_ofrecida en el turno", () => {
+  it("«Puedes pagar con Cashea» con una ráfaga que no la nombra se frena, se reescribe y, si sigue, sale el respaldo", async () => {
+    const m = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "¿tienen el casco negro?", 1)],
+      modelo: [{ texto: "Puedes pagar con Cashea o de contado." }, { texto: "También con Cashea, claro." }],
+    });
+
+    const resumen = await m.correr();
+
+    expect(resumen.guardas.map((g) => g.guarda)).toEqual(["cashea_ofrecida", "cashea_ofrecida"]);
+    expect(textos(m).join(" ")).not.toMatch(/cashea/i);
+  });
+
+  it("si el cliente preguntó por Cashea, nombrarla en la respuesta no dispara la guarda", async () => {
+    const m = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "¿aceptan cashea?", 1)],
+      modelo: [{ texto: "Sobre Cashea, un asesor te responde por este mismo chat." }],
+    });
+
+    const resumen = await m.correr();
+
+    expect(resumen.guardas.map((g) => g.guarda)).not.toContain("cashea_ofrecida");
+  });
+});
+
 // ============================================ R2 (17/11/2026): correcciones de la prueba real
 
 describe("R2/C1: los interruptores por herramienta del panel (agent_tools)", () => {
@@ -1896,6 +1923,30 @@ describe("R2/C1: los interruptores por herramienta del panel (agent_tools)", () 
     await m.correr();
 
     expect(herramientasDe(m.llamadas[0])).toEqual([...esperadas].sort());
+  });
+
+  it("30/11/2026: sin ninguna forma de contado activa no se ofrece prepararPago (con Cashea fuera, z.enum([]) no es válido): el modelo pasa el caso", async () => {
+    const m = montar({
+      historial: PREGUNTA,
+      datos: { metodos: [], herramientas: { catalogo: true, biblioteca: true } },
+      modelo: [{ texto: "Dime." }],
+    });
+
+    await m.correr();
+
+    expect(herramientasDe(m.llamadas[0])).toEqual(["buscarRepuesto", "consultarBiblioteca", "pasarAAsesor", "recibirComprobante"]);
+  });
+
+  it("30/11/2026: TURNO ACTUAL no imprime los datos de Cashea (mínimo, seis cuotas)", async () => {
+    const m = montar({ historial: PREGUNTA, modelo: [{ texto: "Dime." }] });
+
+    await m.correr();
+
+    const system = String(m.llamadas[0].system);
+    expect(system).toContain("Formas de contado activas: Pago móvil, Transferencia");
+    expect(system).not.toContain("Cashea: envío gratis");
+    expect(system).not.toContain("compra mínima 25 $");
+    expect(system).not.toContain("seis cuotas desde 100 $");
   });
 
   it("con la escalada abierta (solo biblioteca): con la biblioteca encendida la tiene; apagada, el modelo queda sin herramientas", async () => {

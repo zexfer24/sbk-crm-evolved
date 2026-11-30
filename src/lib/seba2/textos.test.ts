@@ -111,7 +111,9 @@ describe("textos de respaldo", () => {
 
 describe("textos de la búsqueda de repuestos (S8b)", () => {
   it("el cierre de la cotización y la pregunta de qué busca", () => {
-    expect(LINEA_CIERRE_COTIZACION).toBe("¿Lo quieres llevar? Puedes pagar con Cashea o de contado.");
+    // 30/11/2026: hoy no se trabaja con Cashea; el cierre pregunta si lo lleva y nada más.
+    expect(LINEA_CIERRE_COTIZACION).toBe("¿Lo quieres llevar?");
+    expect(LINEA_CIERRE_COTIZACION).not.toMatch(/cashea/i);
     expect(PREGUNTA_QUE_BUSCA).toBe("¿Qué repuesto o accesorio estás buscando?");
   });
 });

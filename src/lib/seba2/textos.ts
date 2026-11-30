@@ -1,4 +1,5 @@
 import type { Area } from "@/lib/seba-v2-config";
+import { SEBA2_OFRECE_CASHEA } from "./cashea";
 
 /**
  * Textos fijos de Seba v2 (17/11/2026). Los manda el CÓDIGO, no el modelo:
@@ -67,8 +68,12 @@ export const TEXTO_SEGUIMOS_POR_AQUI = "Dame un momento, ya te confirmo por este
  * debajo del bloque con el nombre exacto y el precio: v2 vende hasta el
  * comprobante, así que la cotización cierra preguntando si lo lleva, no
  * prometiendo un asesor (v1 usa `TEXTO_CONFIRMAR_INVENTARIO`, que sí lo hace).
+ * Desde el 30/11/2026 no ofrece Cashea (`SEBA2_OFRECE_CASHEA`): en la corrida real de ese día cerró 9 de 12
+ * respuestas con «Puedes pagar con Cashea o de contado» y la tienda hoy no trabaja con Cashea.
  */
-export const LINEA_CIERRE_COTIZACION = "¿Lo quieres llevar? Puedes pagar con Cashea o de contado.";
+export const LINEA_CIERRE_COTIZACION = SEBA2_OFRECE_CASHEA
+  ? "¿Lo quieres llevar? Puedes pagar con Cashea o de contado."
+  : "¿Lo quieres llevar?";
 
 /** La pregunta cuando el cliente todavía no nombró ningún repuesto (S8b). */
 export const PREGUNTA_QUE_BUSCA = "¿Qué repuesto o accesorio estás buscando?";

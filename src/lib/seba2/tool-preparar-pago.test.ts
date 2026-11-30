@@ -400,7 +400,8 @@ describe("prepararPago — rechazos: no envía nada y le explica al modelo", () 
     const { deps, fx } = montar();
     const salida = await ejecutarPrepararPago(deps, pedir(ID, "zelle"));
     expect(fx.registro.secuencia).toEqual([]);
-    expect(salida).toContain("Cashea");
+    // 30/11/2026: hoy no se trabaja con Cashea; la lista de formas disponibles no la nombra.
+    expect(salida).not.toContain("Cashea");
     expect(salida).toContain("Pago móvil");
     expect(salida).not.toContain("Zelle");
   });
@@ -419,7 +420,22 @@ describe("prepararPago — la herramienta del SDK", () => {
     const { deps } = montar();
     return (buildPrepararPagoTool(deps) as unknown as { inputSchema: Schema }).inputSchema;
   }
-  const valida = { lineas: [{ productId: ID, cantidad: 2 }], formaDePago: "cashea", entrega: "retiro" };
+  const valida = { lineas: [{ productId: ID, cantidad: 2 }], formaDePago: "pago_movil", entrega: "retiro" };
+
+  it("30/11/2026: con Cashea fuera, el enum de la forma de pago es solo el de las formas de contado activas", () => {
+    expect(esquema().safeParse({ ...valida, formaDePago: "cashea" }).success).toBe(false);
+    expect(esquema().safeParse({ ...valida, formaDePago: "binance" }).success).toBe(true);
+  });
+
+  it("30/11/2026: la descripción de la herramienta no nombra Cashea", () => {
+    const { deps } = montar();
+    const tool = buildPrepararPagoTool(deps) as unknown as {
+      description: string;
+      inputSchema: { shape: { formaDePago: { description?: string } } };
+    };
+    expect(tool.description).not.toMatch(/cashea/i);
+    expect(tool.inputSchema.shape.formaDePago.description ?? "").not.toMatch(/cashea/i);
+  });
 
   it("acepta un pedido bien formado, con o sin ciudad", () => {
     expect(esquema().safeParse(valida).success).toBe(true);

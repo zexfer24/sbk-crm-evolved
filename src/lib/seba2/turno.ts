@@ -44,7 +44,8 @@ import { crearSesion, type SesionDeTurno } from "./sesion";
 import { LINEA_CIERRE_COTIZACION, TEXTO_PASE } from "./textos";
 import { buildBuscarRepuestoV2, NOMBRE_BUSCAR_REPUESTO } from "./tool-buscar-repuesto";
 import { buildPasarAAsesorTool, ejecutarPase, NOMBRE_PASAR_A_ASESOR } from "./tool-pasar-a-asesor";
-import { buildPrepararPagoTool, NOMBRE_PREPARAR_PAGO } from "./tool-preparar-pago";
+import { buildPrepararPagoTool, formasDeContadoActivas, NOMBRE_PREPARAR_PAGO } from "./tool-preparar-pago";
+import { SEBA2_OFRECE_CASHEA } from "./cashea";
 import {
   buildRecibirComprobanteTool,
   hayComprobanteEnLaRafaga,
@@ -673,20 +674,25 @@ function construirHerramientas(c: Corrida, renglones: RenglonDeNota[], soloBibli
       catalogOutcome: c.catalogOutcome,
       construir: deps.construirCatalogo,
     });
-    const prepararPago = buildPrepararPagoTool({
-      effects: c.fx,
-      sesion,
-      metodos: datos.metodos,
-      cashea: {
-        datosText: datos.config.casheaDatosText,
-        minimoUsd: datos.config.casheaMinimoUsd,
-        seisCuotasDesdeUsd: datos.config.casheaSeisCuotasDesdeUsd,
-      },
-      cargarProductos: deps.cargarProductos,
-      leerTasa: deps.leerTasa,
-    });
     herramientas[NOMBRE_BUSCAR_REPUESTO] = vigilar(c, NOMBRE_BUSCAR_REPUESTO, buscarRepuesto);
-    herramientas[NOMBRE_PREPARAR_PAGO] = vigilar(c, NOMBRE_PREPARAR_PAGO, prepararPago);
+    // 30/11/2026: con Cashea fuera, `prepararPago` solo acepta las formas de contado activas. Sin ninguna (en producción
+    // `payment_methods` tenía 0 filas) su enum quedaría vacío y no es válido: no se ofrece, y el guion manda pasar el
+    // caso a ventas cuando el cliente quiere comprar y TURNO ACTUAL no trae ninguna forma de contado.
+    if (SEBA2_OFRECE_CASHEA || formasDeContadoActivas(datos.metodos).length > 0) {
+      const prepararPago = buildPrepararPagoTool({
+        effects: c.fx,
+        sesion,
+        metodos: datos.metodos,
+        cashea: {
+          datosText: datos.config.casheaDatosText,
+          minimoUsd: datos.config.casheaMinimoUsd,
+          seisCuotasDesdeUsd: datos.config.casheaSeisCuotasDesdeUsd,
+        },
+        cargarProductos: deps.cargarProductos,
+        leerTasa: deps.leerTasa,
+      });
+      herramientas[NOMBRE_PREPARAR_PAGO] = vigilar(c, NOMBRE_PREPARAR_PAGO, prepararPago);
+    }
   }
 
   const recibirComprobanteTool = buildRecibirComprobanteTool({

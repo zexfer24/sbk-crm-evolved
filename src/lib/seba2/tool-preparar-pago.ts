@@ -16,6 +16,7 @@ import {
 import type { SesionDeTurno } from "./sesion";
 import { ENTREGAS, type Entrega, type EstadoSeba, type LineaDeCarrito } from "./tipos";
 import { lineaTiendaCerrada } from "./textos";
+import { SEBA2_OFRECE_CASHEA } from "./cashea";
 
 /**
  * La herramienta `prepararPago` de Seba v2 (S5, 17/11/2026).
@@ -82,7 +83,11 @@ function instruccionDeRechazo(razon: RazonDeRechazo, detalle: string, metodos: P
     case "cantidad_invalida":
       return `${detalle} Confirma la cantidad con el cliente.`;
     case "forma_inactiva": {
-      const disponibles = ["Cashea", ...metodos.filter((m) => m.isActive).map((m) => m.label)];
+      // Con Cashea fuera (30/11/2026) la lista no la nombra: sería ofrecerla por la puerta de atrás.
+      const disponibles = [
+        ...(SEBA2_OFRECE_CASHEA ? ["Cashea"] : []),
+        ...metodos.filter((m) => m.isActive).map((m) => m.label),
+      ];
       return `Esa forma de pago no está disponible. Las formas disponibles son: ${disponibles.join(", ")}. Pregúntale al cliente cuál prefiere.`;
     }
   }
@@ -381,8 +386,16 @@ async function pasarACaso(
   return finalizar(sesion, p.mensaje, p.carrito, ENVIADO_Y_PASADO);
 }
 
+/**
+ * Las claves de las formas de contado activas. Con Cashea fuera (30/11/2026) son TODAS las formas que la herramienta
+ * acepta, y si no hay ninguna `z.enum([])` no es válido: el turno no ofrece `prepararPago` (ver `construirHerramientas`).
+ */
+export function formasDeContadoActivas(metodos: PaymentMethodConfig[]): string[] {
+  return metodos.filter((m) => m.isActive).map((m) => m.key);
+}
+
 export function buildPrepararPagoTool(deps: DepsDePrepararPago) {
-  const formasActivas = deps.metodos.filter((m) => m.isActive).map((m) => m.key);
+  const formasActivas = formasDeContadoActivas(deps.metodos);
   return tool({
     description:
       "Arma el pedido del cliente y le envía el resumen con el total (y los datos de pago, si aplica). Llámala UNA vez, cuando el cliente ya aceptó el producto y dijo cómo va a pagar y cómo lo quiere recibir (envío, retiro en tienda o delivery). El total y los datos de pago los escribe el sistema: NO escribas montos, cuentas ni datos de pago por tu cuenta, ni antes ni después de llamarla. Con envío necesitas la ciudad; si falta, pregúntala antes. Solo puedes pedir productos que ya cotizaste en esta conversación. Los productId salen de la línea «Pedido» en TURNO ACTUAL (cada renglón trae el suyo) o de lo que devolvió buscarRepuesto; NO hace falta buscar de nuevo un producto que ya está en el pedido: llámala directamente con ese id.",
@@ -397,8 +410,12 @@ export function buildPrepararPagoTool(deps: DepsDePrepararPago) {
         .min(1)
         .max(15),
       formaDePago: z
-        .enum(["cashea", ...formasActivas] as [string, ...string[]])
-        .describe("La forma de pago que eligió el cliente: cashea o la clave de una forma de contado."),
+        .enum((SEBA2_OFRECE_CASHEA ? ["cashea", ...formasActivas] : formasActivas) as [string, ...string[]])
+        .describe(
+          SEBA2_OFRECE_CASHEA
+            ? "La forma de pago que eligió el cliente: cashea o la clave de una forma de contado."
+            : "La forma de pago que eligió el cliente: la clave de una forma de contado."
+        ),
       entrega: z.enum(ENTREGAS).describe("Cómo recibe el pedido: envio, retiro (en tienda) o delivery."),
       ciudad: z.string().max(60).optional().describe("Ciudad de destino. Obligatoria si la entrega es envio."),
     }),
