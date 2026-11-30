@@ -155,8 +155,17 @@ describe("buildBuscarRepuestoV2 — un caso por cada resultado de la búsqueda",
       { productId: "p1", nombre: "PASTILLA FRENO BERA SBR", disponible: true, ultimaUnidad: false, esAlternativa: false },
     ]);
     expect(salida.instruccionParaTuRespuesta).toBe(
-      "El sistema ya le envía al cliente la cotización con el nombre exacto y el precio: no repitas nombres ni precios ni digas cuántas unidades hay. Escribe UNA línea corta: pregúntale si lo quiere llevar y cómo prefiere pagar, con Cashea o de contado.",
+      "El sistema ya le envía al cliente la cotización con el nombre exacto y el precio: no repitas nombres ni precios ni digas cuántas unidades hay. Escribe UNA línea corta: pregúntale si lo quiere llevar.",
     );
+  });
+
+  // 30/11/2026, decisión del operador: el cálculo de Cashea es humano. La línea de cierre vieja le
+  // sugería al modelo preguntar «con Cashea o de contado» y la nombraba en ~3 de 5 cotizaciones.
+  it("la instrucción de con_existencia no nombra Cashea", async () => {
+    const { correr } = montar([
+      { lineas: [linea("p1", "PASTILLA FRENO BERA SBR", 8)], consultas: [consulta("con_existencia")], salida: SALIDA_V1_CON_PRECIO },
+    ]);
+    expect((await correr()).instruccionParaTuRespuesta).not.toMatch(/cashea/i);
   });
 
   it("la salida al modelo NO trae precio ni cantidad, ni como clave ni como cifra", async () => {

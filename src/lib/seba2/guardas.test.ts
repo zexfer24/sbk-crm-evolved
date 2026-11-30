@@ -372,7 +372,25 @@ describe("cashea_calculada (D4: la inicial y las cuotas las da un asesor)", () =
         fuentesDeCifras: ["100 $"],
         rafaga: ["¿aceptan cashea?"],
       })
-    ).toBeNull();
+      // Con fuente la cifra ya no es «precio_fuera_de_inventario», pero desde el 30/11/2026 un monto en
+      // una oración que nombra Cashea lo calcula un asesor, así que la frena `cashea_calculada`.
+    ).toBe("cashea_calculada");
+  });
+
+  // 30/11/2026, decisión del operador: el cálculo de Cashea (inicial, cuotas o precio) lo hace un asesor.
+  // Una cifra con fuente en el inventario tampoco salva «el precio con Cashea», y ni siquiera
+  // el cliente nombrando Cashea en su ráfaga.
+  it("frena un precio con Cashea aunque la cifra tenga fuente y el cliente haya nombrado Cashea", () => {
+    const opciones = { fuentesDeCifras: ["25,00"], rafaga: ["cuánto sale con cashea"] };
+    expect(guardaDe("Con Cashea te sale en $25,00", opciones)).toBe("cashea_calculada");
+    expect(guardaDe("Por Cashea serían 25,00 $ en total", opciones)).toBe("cashea_calculada");
+  });
+
+  it("el monto y Cashea en oraciones distintas, o Cashea sin monto, no es un precio con Cashea", () => {
+    const opciones = { fuentesDeCifras: ["25,00"], rafaga: ["cuánto sale con cashea"] };
+    expect(guardaDe("¿Lo quieres llevar? Sale en $25,00.", opciones)).toBeNull();
+    expect(guardaDe("Con Cashea te atiende un asesor. El casco sale en $25,00.", opciones)).toBeNull();
+    expect(guardaDe("Recibimos tu orden de Cashea.", opciones)).toBeNull();
   });
 
   it("nombrar Cashea o las cuotas sin calcular nada pasa", () => {
