@@ -28,6 +28,7 @@ import {
 } from "./contexto";
 import type { TurnEffects } from "./effects";
 import { instruccionDeReescritura, revisarSalida, type VeredictoDeSalida } from "./guardas";
+import { pideProducto } from "./autorrevision";
 import { areaDeMotivo, type MotivoV2 } from "./motivos";
 import type { RenglonDeNota } from "./nota-asesor";
 import { buildSeba2Instructions, type Seba2Context } from "./prompt";
@@ -726,6 +727,26 @@ function sumarUso(c: Corrida, usage: unknown): void {
 }
 
 /**
+ * El `prepareStep` que fuerza `buscarRepuesto` en el PRIMER paso del turno cuando el cliente nombró un producto
+ * (T9, 29/11/2026). Corrida real del 29/11: en 6 de 12 mensajes Seba preguntó «¿qué modelo y año es tu moto?» sin
+ * llamar a la búsqueda, incluso con «necesito un carburador pz27 para mi moto». La pregunta correcta la decide el
+ * inventario (la herramienta devuelve `pregunta_moto`/`pregunta_producto` cuando de verdad hace falta), así que el
+ * modelo no puede preguntar antes de mirar. Mismo criterio que el hallazgo K de v1 (`tool-choice.ts`): rige SOLO el
+ * paso 0 —del 1 en adelante el modelo tiene que poder redactar, pagar o pasar el caso— y solo si la herramienta
+ * existe (interruptor «Consulta de productos» encendido y no «solo biblioteca»). Sin pedido de producto
+ * («¿tienen envío a Caracas?», «buenas») no se fuerza nada.
+ */
+function pasoQueFuerzaLaBusqueda(
+  c: Corrida,
+  tools: ToolSet
+): (({ stepNumber }: { stepNumber: number }) => { toolChoice: { type: "tool"; toolName: string } } | undefined) | undefined {
+  if (!(NOMBRE_BUSCAR_REPUESTO in tools)) return undefined;
+  if (!pideProducto(c.rafaga.lineas)) return undefined;
+  log.info("seba2_busqueda_forzada", { conversationId: c.entrada.conversationId });
+  return ({ stepNumber }) => (stepNumber === 0 ? { toolChoice: { type: "tool", toolName: NOMBRE_BUSCAR_REPUESTO } } : undefined);
+}
+
+/**
  * Llama al modelo con el guion de v2 y devuelve lo que escribió (`""` si el turno ya se resolvió por
  * código). Si `generar` LANZA: sin nada enviado todavía, relanza (quien llama reintenta; no hay texto a
  * medias); con algo ya enviado (la bienvenida, o el resumen de una herramienta) no relanza: pasa el caso por
@@ -737,6 +758,7 @@ async function redactar(c: Corrida, opciones: { soloBiblioteca: boolean }): Prom
   const tools = construirHerramientas(c, renglones, opciones.soloBiblioteca);
   const modelo = c.deps.modelo("redactar");
   const generar = c.deps.generar as unknown as ModeloGenerar;
+  const prepareStep = pasoQueFuerzaLaBusqueda(c, tools);
 
   c.fx.escribiendo();
   c.llamadasAlModelo += 1;
@@ -748,6 +770,7 @@ async function redactar(c: Corrida, opciones: { soloBiblioteca: boolean }): Prom
       system: c.system,
       messages: c.historial.messages,
       tools,
+      ...(prepareStep !== undefined ? { prepareStep } : {}),
       // Una herramienta que deja todo dicho (pago entregado, caso pasado) corta el bucle.
       stopWhen: [isStepCount(SEBA2_MAX_PASOS), () => c.sesion.terminado],
       maxOutputTokens: SEBA2_MAX_OUTPUT_TOKENS,

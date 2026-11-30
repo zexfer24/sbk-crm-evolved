@@ -2063,3 +2063,71 @@ describe("R2/C3: el modelo tiene el id del producto ya cotizado al pagar", () =>
     expect(textos(m)[0]).toContain("Banco X");
   });
 });
+
+// ============================================ T9 (29/11/2026): la búsqueda se fuerza en el primer paso
+
+describe("T9: si el cliente nombra un repuesto, el paso 0 fuerza buscarRepuesto", () => {
+  type PrepararPaso = (o: { stepNumber: number }) => unknown;
+  const prepararPaso = (llamada: Record<string, unknown>) => llamada.prepareStep as PrepararPaso | undefined;
+  const FORZADO = { toolChoice: { type: "tool", toolName: "buscarRepuesto" } };
+
+  it.each(["necesito un carburador pz27 para mi moto", "quiero la batería 12v 5ah, ¿hay?"])(
+    "«%s»: el paso 0 fuerza la búsqueda y del paso 1 en adelante el modelo queda libre",
+    async (texto) => {
+      const m = montar({ historial: [...CONVERSACION_VIVA, cliente("m1", texto, 1)], modelo: [{ texto: "Dime." }] });
+
+      await m.correr();
+
+      const paso = prepararPaso(m.llamadas[0]);
+      expect(paso).toBeTypeOf("function");
+      expect(paso!({ stepNumber: 0 })).toEqual(FORZADO);
+      expect(paso!({ stepNumber: 1 })).toBeUndefined();
+      expect(paso!({ stepNumber: 2 })).toBeUndefined();
+      expect(logInfo).toHaveBeenCalledWith("seba2_busqueda_forzada", { conversationId: "conv-1" });
+    }
+  );
+
+  it("sin pedido de producto («¿tienen envío a Caracas?») no se fuerza nada", async () => {
+    const m = montar({ historial: [...CONVERSACION_VIVA, cliente("m1", "¿tienen envío a Caracas?", 1)], modelo: [{ texto: "Sí." }] });
+
+    await m.correr();
+
+    expect(m.generar).toHaveBeenCalledTimes(1);
+    expect(prepararPaso(m.llamadas[0])).toBeUndefined();
+    expect(logInfo).not.toHaveBeenCalledWith("seba2_busqueda_forzada", expect.anything());
+  });
+
+  it("con «Consulta de productos» apagada no se fuerza: la herramienta ni existe", async () => {
+    const m = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "necesito un carburador pz27 para mi moto", 1)],
+      datos: { herramientas: { catalogo: false, biblioteca: true } },
+      modelo: [{ texto: "Dime." }],
+    });
+
+    await m.correr();
+
+    expect(herramientasDe(m.llamadas[0])).not.toContain("buscarRepuesto");
+    expect(prepararPaso(m.llamadas[0])).toBeUndefined();
+  });
+
+  it("con la escalada abierta (solo biblioteca) no se fuerza: el modelo no tiene buscarRepuesto", async () => {
+    const m = montar({
+      historial: [...CONVERSACION_VIVA, cliente("m1", "necesito un carburador pz27 para mi moto", 1)],
+      datos: { escaladaAbierta: true, esperaDeAsesor: { area: "ventas", minutos: 12 }, herramientas: { catalogo: true, biblioteca: true } },
+      modelo: [{ texto: "" }],
+    });
+
+    await m.correr();
+
+    expect(prepararPaso(m.llamadas[0])).toBeUndefined();
+  });
+
+  it("el forzado no escribe el texto del cliente en el log", async () => {
+    const m = montar({ historial: [...CONVERSACION_VIVA, cliente("m1", "necesito un carburador pz27 para mi moto", 1)], modelo: [{ texto: "Dime." }] });
+
+    await m.correr();
+
+    const llamadasDelLog = logInfo.mock.calls.filter((c) => c[0] === "seba2_busqueda_forzada");
+    expect(JSON.stringify(llamadasDelLog)).not.toContain("carburador");
+  });
+});

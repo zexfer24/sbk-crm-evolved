@@ -93,6 +93,22 @@ describe("SEBA2_SYSTEM_PROMPT", () => {
   it("no lleva saltos de línea CRLF", () => {
     expect(SEBA2_SYSTEM_PROMPT).not.toContain("\r");
   });
+
+  it("3.2 (T9, 29/11/2026): si el cliente nombró un producto, se busca primero aunque falte la moto; la pregunta la dicta la búsqueda", () => {
+    const inicio = SEBA2_SYSTEM_PROMPT.indexOf("3.2 Entender qué busca");
+    const fin = SEBA2_SYSTEM_PROMPT.indexOf("3.3 Consultar el inventario");
+    expect(inicio).toBeGreaterThan(0);
+    const seccion = SEBA2_SYSTEM_PROMPT.slice(inicio, fin);
+    expect(seccion).toContain("búscalo primero con buscarRepuesto, aunque todavía falte la moto o la medida");
+    expect(seccion).toContain("solo entonces haces esa única pregunta");
+    expect(seccion).toContain("Si no nombró ningún producto, pregúntale qué busca.");
+    // Se conserva lo que ya estaba: modelo y año, foto de la moto, tallas y medidas.
+    expect(seccion).toContain("modelo y año. Si no sabe el modelo, que mande una foto de la moto.");
+    expect(seccion).toContain("Cauchos: medida.");
+    // La regla vieja, que el modelo aplicaba antes de buscar, ya no está.
+    expect(seccion).not.toContain("busca de una vez, sin preguntar");
+    expect(seccion).not.toContain("Si falta el dato que cambia el producto, pídelo");
+  });
 });
 
 describe("seba2Prefix", () => {

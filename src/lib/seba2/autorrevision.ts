@@ -163,7 +163,7 @@ const CANTIDAD_AFIRMADA: readonly RegExp[] = [
 
 // D2: palabras con las que un cliente pide un producto.
 const PALABRA_DE_PEDIDO =
-  /\b(?:tienen|tiene|hay|precios?|cuanto|cuestan?|cuesta|valen?|vale|busco|necesito|venden|vende|consigo|disponible)\b/;
+  /\b(?:tienen|tiene|hay|precios?|cuanto|cuestan?|cuesta|valen?|vale|busco|necesito|quiero|ocupo|venden|vende|vendes|consigo|disponible)\b/;
 
 function esGrupoDeProducto(grupo: string[]): boolean {
   return /^[a-z]{3,}$/.test(grupo[0] ?? "");
@@ -185,15 +185,49 @@ const NO_ES_PRODUCTO = new Set(
   ).split(" ")
 );
 
+// Palabras de servicio y lugares (T9, 29/11/2026): «¿tienen envío a Caracas?» es una pregunta por un servicio y una
+// ciudad, no por un repuesto, pero `catalogQuery` las ve como grupos de producto. Se quitan antes de preguntarle.
+const NO_ES_PRODUCTO_SERVICIO = new Set(
+  (
+    "envio envios delivery mrw zoom tealca retiro retirar pago pagar pagos cashea binance transferencia horario " +
+    "abren cierran ubicacion direccion tienda garantia factura"
+  ).split(" ")
+);
+
+// Ciudades y estados de Venezuela, sin acentos y en minúscula; las de dos palabras se quitan por frase.
+const LUGARES_DE_DOS_PALABRAS = [
+  "san cristobal", "puerto ordaz", "ciudad bolivar", "puerto la cruz", "punto fijo", "los teques", "el tigre", "san felipe",
+  "san fernando",
+];
+const LUGARES = new Set(
+  (
+    "caracas valencia maracaibo barquisimeto maracay barinas merida maturin barcelona cumana acarigua guanare valera " +
+    "trujillo coro guarenas guatire carora calabozo tucupita porlamar zulia lara carabobo aragua portuguesa apure " +
+    "tachira anzoategui monagas sucre falcon yaracuy cojedes guarico bolivar miranda"
+  ).split(" ")
+);
+
+/** ¿Esta línea pide un producto? Palabra de pedido más algo que `catalogQuery` reconozca como producto. */
 function pideUnProducto(linea: string): boolean {
-  const texto = plano(linea);
+  let texto = plano(linea);
+  // «me vende(s)» ya calza `vende`/`vendes` de PALABRA_DE_PEDIDO.
   if (!PALABRA_DE_PEDIDO.test(texto)) return false;
+  for (const lugar of LUGARES_DE_DOS_PALABRAS) texto = texto.replace(new RegExp(String.raw`\b${lugar}\b`, "g"), " ");
   const restante = texto
     .split(/[^a-z0-9.]+/)
-    .filter((palabra) => palabra !== "" && !NO_ES_PRODUCTO.has(palabra))
+    .filter((palabra) => palabra !== "" && !NO_ES_PRODUCTO.has(palabra) && !NO_ES_PRODUCTO_SERVICIO.has(palabra) && !LUGARES.has(palabra))
     .join(" ");
   if (restante === "") return false;
   return catalogQuery(restante).grupos.some((g) => esGrupoDeProducto(g) && !esNumeroSuelto(g));
+}
+
+/**
+ * ¿Alguna línea de la ráfaga del cliente pide un producto (T9, 29/11/2026)? La usan el revisor (D2, «pidió y no
+ * buscó») y el turno (forzar `buscarRepuesto` en el primer paso): una sola definición. Una línea sin palabra de
+ * pedido («me dijeron que el kit está en 20$, ¿me lo dejan así?») no cuenta a propósito: la atiende el modelo.
+ */
+export function pideProducto(lineas: readonly string[]): boolean {
+  return lineas.some(pideUnProducto);
 }
 
 // ---------------------------------------------------------------------------
@@ -204,7 +238,7 @@ export function revisarBorrador(b: BorradorParaRevision): RevisionAutomatica {
   const modelo = b.mensajes.filter((m) => m.origen === "modelo");
   const cotizacion = b.catalogo?.cotizacion ?? [];
   const usoBusqueda = b.herramientas.includes(HERRAMIENTA_BUSCAR_REPUESTO);
-  const pidioUnProducto = b.rafaga.some(pideUnProducto);
+  const pidioUnProducto = pideProducto(b.rafaga);
   const d2 = !usoBusqueda && pidioUnProducto;
 
   const aplica =

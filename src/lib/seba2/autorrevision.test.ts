@@ -8,6 +8,7 @@ import {
   enMuestraHumana,
   evaluarEntrenamiento,
   paraRevisar,
+  pideProducto,
   revisarBorrador,
   type BorradorParaRevision,
   type CatalogoDelBorrador,
@@ -315,6 +316,47 @@ describe("D2 pidio_y_no_busco", () => {
   it("con la búsqueda usada no dispara", () => {
     const b = borrador({ rafaga: ["¿Tienen pastillas de freno?"] });
     expect(reglas(b)).not.toContain("pidio_y_no_busco");
+  });
+
+  it("un servicio con ciudad («¿tienen envío a Caracas?») ya no dispara (falso positivo del 29/11/2026)", () => {
+    expect(revisarBorrador(sinBusqueda(["¿Tienen envío a Caracas?"])).hallazgos.map((h) => h.regla)).not.toContain("pidio_y_no_busco");
+  });
+});
+
+describe("pideProducto (T9, 29/11/2026)", () => {
+  it.each([
+    ["tienen pastillas de freno delanteras?", true],
+    ["necesito un carburador pz27 para mi moto", true],
+    ["quiero la batería 12v 5ah, ¿hay?", true],
+    ["ocupo unas pastillas de freno", true],
+    ["me vendes un filtro de aceite", true],
+    ["¿tienen envío a Caracas?", false],
+    ["¿tienen delivery a Valencia?", false],
+    ["necesito el horario de la tienda", false],
+    ["¿tienen garantía?", false],
+    ["quiero pagar con cashea", false],
+    ["¿hacen envíos a Zulia?", false],
+    ["¿tienen envío a San Cristóbal?", false],
+    ["¿hacen delivery a Puerto Ordaz?", false],
+    ["buenas", false],
+    ["hola, ¿tienen?", false],
+    // Sin palabra de pedido: lo atiende el modelo, no el forzado (decisión documentada).
+    ["me dijeron que el kit de arrastre está en 20$, me lo dejan así?", false],
+  ])("«%s» → %s", (texto, esperado) => {
+    expect(pideProducto([texto])).toBe(esperado);
+  });
+
+  it("basta con una línea de la ráfaga", () => {
+    expect(pideProducto(["hola", "buenas tardes", "necesito un casco"])).toBe(true);
+  });
+
+  it("una ráfaga vacía es falso", () => {
+    expect(pideProducto([])).toBe(false);
+  });
+
+  it("un marcador de foto sin texto legible no cuenta, y uno con pie que pide un producto sí", () => {
+    expect(pideProducto(["[El cliente envió una foto sin texto; no puedes verla]"])).toBe(false);
+    expect(pideProducto(["[El cliente envió una foto. Pie: necesito pastillas de freno]"])).toBe(true);
   });
 });
 
