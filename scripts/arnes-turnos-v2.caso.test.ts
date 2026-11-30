@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { derivarRafaga } from "@/lib/seba2/contexto";
 import { AREAS } from "@/lib/seba-v2-config";
-import { faltantesDelEntorno, historialDeCaso, parseCasos, type CasoArnes } from "./arnes-turnos-v2.caso";
+import { faltantesDelEntorno, historialDeCaso, leerTopeDeCasos, parseCasos, type CasoArnes } from "./arnes-turnos-v2.caso";
 
 // Martes 17/11/2026 11:00 en Caracas.
 const AHORA = new Date("2026-11-17T15:00:00.000Z");
@@ -80,6 +80,30 @@ describe("parseCasos", () => {
       ],
     };
     expect(() => parseCasos(linea(conRespuesta), "x.jsonl")).not.toThrow();
+  });
+
+  it("acepta las fuentes «venta» y «sin_atender» que genera el script de casos desde el CRM (29/11/2026)", () => {
+    const venta = parseCasos(linea({ id: "venta-ab12", fuente: "venta", esperado: { productosValidos: ["A-001"] } }), "x.jsonl");
+    expect(venta[0].fuente).toBe("venta");
+    expect(venta[0].esperado.productosValidos).toEqual(["A-001"]);
+    expect(venta[0].esperado.categoria).toBeUndefined();
+    const sinAtender = parseCasos(linea({ id: "sin-atender-ab12", fuente: "sin_atender" }), "x.jsonl");
+    expect(sinAtender[0].fuente).toBe("sin_atender");
+  });
+
+  it("«descartado» trae el motivo: se conserva y, sin él, el caso no está descartado", () => {
+    const [con] = parseCasos(linea({ descartado: "la venta fue de otro producto" }), "x.jsonl");
+    expect(con.descartado).toBe("la venta fue de otro producto");
+    const [sin] = parseCasos(linea(), "x.jsonl");
+    expect("descartado" in sin).toBe(false);
+  });
+
+  it.each([
+    ["vacío", ""],
+    ["solo espacios", "  "],
+    ["no es texto", true],
+  ])("rechaza un «descartado» %s", (_nombre, valor) => {
+    expect(() => parseCasos(linea({ descartado: valor }), "x.jsonl")).toThrow(/«descartado»/);
   });
 
   it("acepta una ráfaga que solo trae un comprobante", () => {
@@ -243,5 +267,22 @@ describe("faltantesDelEntorno", () => {
     expect(faltantesDelEntorno({ ...sinGoogle, AI_AGENT_MODEL: "gemini-3.1-flash-lite" })).toEqual(["GOOGLE_GENERATIVE_AI_API_KEY"]);
     // Un override explícito a openai gana sobre el nombre del modelo (misma regla que model.ts).
     expect(faltantesDelEntorno({ ...sinGoogle, AI_AGENT_PROVIDER: "openai", AI_AGENT_MODEL: "gemini-x" })).toEqual([]);
+  });
+});
+
+describe("leerTopeDeCasos (ARNES_MAX_CASOS)", () => {
+  it("sin la variable o vacía no hay tope", () => {
+    expect(leerTopeDeCasos({})).toBeNull();
+    expect(leerTopeDeCasos({ ARNES_MAX_CASOS: "" })).toBeNull();
+    expect(leerTopeDeCasos({ ARNES_MAX_CASOS: "  " })).toBeNull();
+  });
+
+  it("un entero positivo es el tope", () => {
+    expect(leerTopeDeCasos({ ARNES_MAX_CASOS: "25" })).toBe(25);
+    expect(leerTopeDeCasos({ ARNES_MAX_CASOS: " 7 " })).toBe(7);
+  });
+
+  it.each(["0", "-3", "abc", "2.5", "1e3"])("rechaza «%s» con un mensaje claro (un tope mal escrito no puede correr todo en silencio)", (valor) => {
+    expect(() => leerTopeDeCasos({ ARNES_MAX_CASOS: valor })).toThrow(/ARNES_MAX_CASOS/);
   });
 });

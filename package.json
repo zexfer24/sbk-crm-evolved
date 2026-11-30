@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "test:arnes": "vitest run --config vitest.arnes.config.ts",
     "test:arnes-turnos": "vitest run --config vitest.arnes-turnos.config.ts",
-    "sombra:autorrevision": "vitest run --config vitest.sombra-autorrevision.config.ts"
+    "sombra:autorrevision": "vitest run --config vitest.sombra-autorrevision.config.ts",
+    "sombra:casos": "vitest run --config vitest.sombra-casos.config.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.45",

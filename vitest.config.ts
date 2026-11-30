@@ -21,7 +21,7 @@ export default defineConfig({
     // dinero y necesita una base real): también se corre aparte, con
     // `npm run test:arnes-turnos`. Sus chequeos, sus casos y su espía son puros y
     // SÍ corren en la suite normal (`scripts/arnes-turnos-v2.*.test.ts`).
-    exclude: [...configDefaults.exclude, "scripts/arnes-catalogo-a2.test.ts", "scripts/arnes-turnos-v2.test.ts", "scripts/sombra-autorrevision.run.test.ts"],
+    exclude: [...configDefaults.exclude, "scripts/arnes-catalogo-a2.test.ts", "scripts/arnes-turnos-v2.test.ts", "scripts/sombra-autorrevision.run.test.ts", "scripts/sombra-casos-desde-crm.run.test.ts"],
     // 28/8/2026: de los ~79 archivos de test solo ~19 tocan el DOM; los demás
     // construían un jsdom que nunca usaban, pagando su costo de CPU en cada
     // proceso del pool de forks. El default pasa a "node" y las pruebas que

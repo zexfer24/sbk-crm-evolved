@@ -61,7 +61,10 @@ import { describe, expect, it } from "vitest";
 
 const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 
-// Las 42 funciones `security definer` conocidas (41 + sombra_entrenamiento,
+// Las 43 funciones `security definer` conocidas (42 + ventas_saint_para_reproduccion,
+// 20261130010000, 30/11/2026: lee `liminal.saint_borradores` `creado` para el
+// generador de casos de reproducción; solo service_role, los dos revokes). Las
+// 42 anteriores: 41 + sombra_entrenamiento,
 // 20261129010000, 29/11/2026: el tablero «Entrenamiento» de Control IA agrega
 // los borradores de sombra por su revisión automática, con
 // is_supervisor_or_admin() UNA vez y los dos revokes). Las 41 anteriores: 40 + sombra_resumen,
@@ -274,6 +277,13 @@ const FUNCIONES_SECURITY_DEFINER_CONOCIDAS = [
   // 42501. Los dos revokes y grant a authenticated/service_role; nunca a
   // LISTA_BLANCA.
   "sombra_entrenamiento",
+  // 30/11/2026 (20261130010000_ventas_saint_para_reproduccion.sql, T6b de «Seba
+  // v2 entrena 48 h en la sombra»): las ventas reales (borradores SAINT en
+  // estado creado) para el generador de casos de reproducción. Definer porque
+  // PostgREST no expone el esquema `liminal` y service_role no tiene permiso
+  // sobre él. Los dos revokes y grant SOLO a service_role (jamás a
+  // authenticated: expondría ventas y chats de clientes); nunca a LISTA_BLANCA.
+  "ventas_saint_para_reproduccion",
 ].sort();
 
 const DIR_MIGRACIONES = path.resolve(__dirname, "../../supabase/migrations");
@@ -407,8 +417,8 @@ describe("permisos de funciones security definer (guardián estático)", () => {
     .map(([nombre]) => nombre)
     .sort();
 
-  it("detecta exactamente las 42 funciones security definer conocidas", () => {
-    // Si esto falla con MENOS de las 42, el parser se está comiendo alguna
+  it("detecta exactamente las 43 funciones security definer conocidas", () => {
+    // Si esto falla con MENOS de las 43, el parser se está comiendo alguna
     // (regex de cabecera roto, `$$` no encontrado, etc.) y el resto de este
     // archivo no protege nada aunque pase en verde. Si falla con MÁS,
     // apareció una función security definer nueva: hay que sumarla a esta

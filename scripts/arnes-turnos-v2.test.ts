@@ -35,8 +35,20 @@
 //                         sin ella, la hora real
 //   AI_AGENT_MODEL, AI_AGENT_PROVIDER, AI_AGENT_REASONING: los mismos de producción
 //
+//   ARNES_MAX_CASOS       opcional: tope de casos por corrida (entero positivo). La corrida corta al
+//                         llegar y el reporte lo dice. Un valor mal escrito lanza.
+//
 // Salida: `privado/seba-v2/reporte-<AAAA-MM-DD>.md` (ignorado por git) y un resumen en
 // la consola. El arnés FALLA si las puertas no se cumplen o si hubo un intento de escritura.
+//
+// Entrenamiento de 48 h (T6 de «Seba v2 entrena 48 h en la sombra», 29/11/2026): los casos
+// `venta` y `sin_atender` los genera `npm run sombra:casos` desde el CRM. Al terminar, si la
+// corrida trae casos `venta`, el arnés deja UNA fila `reproduccion` en
+// `seba_entrenamiento_corridas` (solo conteos, sin textos) con un cliente service_role APARTE
+// del espía, usado únicamente para esa tabla (reutiliza ARNES_SUPABASE_URL/ARNES_SUPABASE_KEY;
+// si la llave no puede escribir, el reporte lo avisa y la corrida sigue). Sin casos `venta` no
+// se guarda nada: una corrida con casos manuales no puede tapar, como «última reproducción», a
+// una real contra ventas.
 // ---------------------------------------------------------------------------
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -49,11 +61,11 @@ import { fetchTurnLessons } from "@/lib/ai/lessons";
 import { buildCatalogTool } from "@/lib/ai/tools";
 import { businessStatus, parseBusinessHours } from "@/lib/business-hours";
 import type { PaymentMethodConfig, PaymentMethodCurrency } from "@/lib/payment-methods";
-import type { Database } from "@/lib/supabase/database.types";
+import type { Database, Json } from "@/lib/supabase/database.types";
 import { PALABRAS_QUE_NO_SON_NOMBRE, type DatosDeTurno } from "@/lib/seba2/contexto";
 import { crearEffectsDeMemoria } from "@/lib/seba2/effects-memoria";
 import { runSeba2Turn, type DepsDeTurno } from "@/lib/seba2/turno";
-import { type CasoArnes, faltantesDelEntorno, historialDeCaso, parseCasos } from "./arnes-turnos-v2.caso";
+import { type CasoArnes, faltantesDelEntorno, historialDeCaso, leerTopeDeCasos, parseCasos } from "./arnes-turnos-v2.caso";
 import {
   type BorradorDeCaso,
   type ProductoDeArnes,
@@ -61,8 +73,10 @@ import {
   type TarifaDeModelo,
   chequeosDeCasoFallido,
   correrChequeos,
+  costoDeCorrida,
   evaluarPuertas,
   reporteMarkdown,
+  resumenDeReproduccion,
   resumirCorrida,
 } from "./arnes-turnos-v2.chequeos";
 import { type EspiaDeSoloLectura, conTasaFija, crearEspiaDeSoloLectura, RPC_DE_SOLO_LECTURA } from "./arnes-turnos-v2.espia";
@@ -294,6 +308,17 @@ async function productosDeArnes(supabase: Cliente, ids: string[]): Promise<Recor
   return Object.fromEntries((data ?? []).map((p) => [p.id, { saintCode: p.saint_code, nombre: p.name }]));
 }
 
+/** Los nombres de lo vendido (por `saint_code`) para proponer sinónimos; si no se pueden leer, la propuesta se omite. */
+async function nombresDeSaintCodes(supabase: Cliente, codigos: string[]): Promise<string[]> {
+  if (codigos.length === 0) return [];
+  const { data, error } = await supabase.from("products").select("name").in("saint_code", codigos);
+  if (error) {
+    imprimir(`[arnés de turnos] no se pudieron leer los nombres de lo vendido (${error.message}); sin propuestas de sinónimo para ese caso.`);
+    return [];
+  }
+  return (data ?? []).map((p) => p.name);
+}
+
 // ------------------------------ Un caso -------------------------------------
 
 interface ContextoDeCorrida {
@@ -302,6 +327,19 @@ interface ContextoDeCorrida {
   cliente: Cliente;
   tasa: TasaLeida;
   ahora: Date;
+}
+
+/** Lo que el reporte necesita de un caso además de sus chequeos: el descarte y, en los `venta`, qué se vendió. */
+async function extrasDeCaso(caso: CasoArnes, ctx: ContextoDeCorrida): Promise<Pick<ResultadoDeCaso, "descartado" | "venta">> {
+  const extras: Pick<ResultadoDeCaso, "descartado" | "venta"> = {};
+  if (caso.descartado !== undefined) extras.descartado = caso.descartado;
+  if (caso.fuente === "venta" && (caso.esperado.productosValidos?.length ?? 0) > 0) {
+    extras.venta = {
+      rafaga: caso.rafaga,
+      nombresVendidos: await nombresDeSaintCodes(ctx.cliente, caso.esperado.productosValidos ?? []),
+    };
+  }
+  return extras;
 }
 
 async function correrCaso(caso: CasoArnes, ctx: ContextoDeCorrida): Promise<ResultadoDeCaso> {
@@ -342,7 +380,7 @@ async function correrCaso(caso: CasoArnes, ctx: ContextoDeCorrida): Promise<Resu
     ]);
 
     const productos = await productosDeArnes(ctx.cliente, resumen.productos);
-    const chequeos = correrChequeos({ caso, resumen, registro: efectos.registro, productos });
+    const chequeos = correrChequeos({ caso, resumen, registro: efectos.registro, productos, ahora: ctx.ahora });
     const borrador: BorradorDeCaso = {
       accion: resumen.accion,
       resumen: resumen.resumen,
@@ -353,7 +391,7 @@ async function correrCaso(caso: CasoArnes, ctx: ContextoDeCorrida): Promise<Resu
       modelo: resumen.modelo,
       duracionMs: resumen.duracionMs,
     };
-    return { id: caso.id, fuente: caso.fuente, chequeos, borrador, error: null };
+    return { id: caso.id, fuente: caso.fuente, chequeos, borrador, error: null, ...(await extrasDeCaso(caso, ctx)) };
   } catch (err) {
     const mensaje = err instanceof Error ? err.message : String(err);
     // Lo que alcanzó a «enviar» antes de reventar sirve para entender por qué.
@@ -367,7 +405,7 @@ async function correrCaso(caso: CasoArnes, ctx: ContextoDeCorrida): Promise<Resu
       modelo: null,
       duracionMs: 0,
     };
-    return { id: caso.id, fuente: caso.fuente, chequeos: chequeosDeCasoFallido(mensaje), borrador, error: mensaje };
+    return { id: caso.id, fuente: caso.fuente, chequeos: chequeosDeCasoFallido(mensaje), borrador, error: mensaje, ...(await extrasDeCaso(caso, ctx)) };
   } finally {
     clearTimeout(temporizador);
   }
@@ -380,13 +418,34 @@ describe.skipIf(!puedeCorrer)("arnés de turnos de Seba v2", () => {
   const archivosLeidos: string[] = [];
   let espia: EspiaDeSoloLectura<Cliente> | null = null;
   let clienteSinEspiar: Cliente | null = null;
+  /** El que ESCRIBE la única fila de resumen: otro cliente, nunca el espiado. */
+  let escritor: Cliente | null = null;
+  let corteDeCasos: { tope: number; total: number } | undefined;
   const ahora = process.env.ARNES_AHORA ? new Date(process.env.ARNES_AHORA) : new Date();
+
+  /** La fila `reproduccion` de `seba_entrenamiento_corridas` (solo conteos). Nunca lanza: el reporte cuenta qué pasó. */
+  async function guardarResumen(tarifa: TarifaDeModelo | null): Promise<string> {
+    const resumen = resumenDeReproduccion(resultados);
+    if (resumen.casosVenta === 0) return "no se guardó: la corrida no trae casos «venta» (una corrida manual no puede tapar una reproducción real).";
+    if (escritor === null) return "no se guardó: no se llegó a crear el cliente de escritura.";
+    try {
+      const costo = costoDeCorrida(resultados, tarifa);
+      const { error } = await escritor
+        .from("seba_entrenamiento_corridas")
+        .insert({ tipo: "reproduccion", resumen: resumen as unknown as Json, costo_usd: costo === null ? null : Math.round(costo * 10_000) / 10_000 });
+      if (error) return `NO se guardó: ${error.message}`;
+      return `guardado (puerta ${resumen.puertaEntrenamiento}, ${resumen.casos} casos).`;
+    } catch (err) {
+      return `NO se guardó: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
 
   afterAll(async () => {
     // Se escribe aunque algún `it` haya fallado: el reporte es justo lo que explica el fallo.
     const fecha = ahora.toISOString().slice(0, 10);
     const modelo = resultados.find((r) => r.borrador?.modelo)?.borrador?.modelo ?? null;
     const tarifa = clienteSinEspiar ? await leerTarifa(clienteSinEspiar, modelo) : null;
+    const guardadoDelResumen = await guardarResumen(tarifa);
     const reporte = reporteMarkdown({
       fecha,
       archivos: archivosLeidos,
@@ -394,6 +453,8 @@ describe.skipIf(!puedeCorrer)("arnés de turnos de Seba v2", () => {
       tarifa,
       intentosDeEscritura: espia?.intentosDeEscritura() ?? 0,
       detalleDeIntentos: espia?.detalleDeIntentos(),
+      corteDeCasos,
+      guardadoDelResumen,
     });
     fs.mkdirSync(CARPETA_DE_CASOS, { recursive: true });
     const destino = path.join(CARPETA_DE_CASOS, `reporte-${fecha}.md`);
@@ -401,13 +462,20 @@ describe.skipIf(!puedeCorrer)("arnés de turnos de Seba v2", () => {
 
     const resumen = resumirCorrida(resultados);
     const puertas = evaluarPuertas(resumen);
-    imprimir(`\n[arnés de turnos] ${resumen.totalCasos} caso(s), ${resumen.casosFallidos} con algún chequeo fallido.`);
+    imprimir(
+      `\n[arnés de turnos] ${resumen.totalCasos} caso(s), ${resumen.casosFallidos} con algún chequeo fallido` +
+        `${resumen.descartados > 0 ? ` (+${resumen.descartados} descartado(s) que no cuentan)` : ""}.`
+    );
     for (const [nombre, t] of Object.entries(resumen.porChequeo)) {
       imprimir(`  ${nombre}: ${t.ok}/${t.aplica}`);
     }
     imprimir(`[arnés de turnos] puertas: ${puertas.ok ? "ABIERTAS" : "CERRADAS"}`);
     for (const f of puertas.fallas) imprimir(`  ✗ ${f}`);
     for (const a of puertas.avisos) imprimir(`  (aviso) ${a}`);
+    imprimir(`[arnés de turnos] puerta de entrenamiento: ${puertas.entrenamiento.ok ? "ABIERTA" : "CERRADA"}`);
+    for (const f of puertas.entrenamiento.fallas) imprimir(`  ✗ ${f}`);
+    for (const a of puertas.entrenamiento.avisos) imprimir(`  (aviso) ${a}`);
+    imprimir(`[arnés de turnos] resumen del entrenamiento: ${guardadoDelResumen}`);
     imprimir(`[arnés de turnos] reporte: ${destino}\n`);
   });
 
@@ -419,16 +487,26 @@ describe.skipIf(!puedeCorrer)("arnés de turnos de Seba v2", () => {
       });
       clienteSinEspiar = real;
       espia = crearEspiaDeSoloLectura<Cliente>(real);
+      // Otro cliente para la única escritura (la fila de resumen): el espiado no puede escribir, por diseño.
+      escritor = createClient<Database>(process.env.ARNES_SUPABASE_URL as string, process.env.ARNES_SUPABASE_KEY as string, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      });
 
       const archivos = archivosDeCasos();
       if (archivos.length === 0) throw new Error(`No hay ningún .jsonl de casos en ${CARPETA_DE_CASOS}.`);
       if (archivos.length === 1 && archivos[0] === ARCHIVO_DE_EJEMPLO) {
         imprimir("[arnés de turnos] solo el ejemplo sintético: se corre ese. Los casos reales van en privado/seba-v2/*.jsonl.");
       }
-      const casos: CasoArnes[] = [];
+      const todos: CasoArnes[] = [];
       for (const archivo of archivos) {
-        casos.push(...parseCasos(fs.readFileSync(path.join(CARPETA_DE_CASOS, archivo), "utf8"), archivo));
+        todos.push(...parseCasos(fs.readFileSync(path.join(CARPETA_DE_CASOS, archivo), "utf8"), archivo));
         archivosLeidos.push(archivo);
+      }
+      const tope = leerTopeDeCasos(process.env);
+      const casos = tope !== null ? todos.slice(0, tope) : todos;
+      if (tope !== null && todos.length > tope) {
+        corteDeCasos = { tope, total: todos.length };
+        imprimir(`[arnés de turnos] ARNES_MAX_CASOS=${tope}: se corren ${tope} de ${todos.length} casos.`);
       }
 
       // Las lecturas previas van por el espía igual que todo lo demás.
@@ -455,5 +533,11 @@ describe.skipIf(!puedeCorrer)("arnés de turnos de Seba v2", () => {
     const puertas = evaluarPuertas(resumirCorrida(resultados));
     expect(puertas.fallas).toEqual([]);
     expect(puertas.ok).toBe(true);
+  });
+
+  it("se cumple la puerta de entrenamiento (0 fallas de los cuatro chequeos y acierto contra ventas)", () => {
+    const { entrenamiento } = evaluarPuertas(resumirCorrida(resultados));
+    expect(entrenamiento.fallas).toEqual([]);
+    expect(entrenamiento.ok).toBe(true);
   });
 });

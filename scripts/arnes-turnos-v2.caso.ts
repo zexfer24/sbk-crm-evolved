@@ -21,7 +21,12 @@ import type { HistorialDeTurno } from "@/lib/seba2/contexto";
 import { esMotivoV2, type MotivoV2 } from "@/lib/seba2/motivos";
 import { parseEstadoSeba, type EstadoSeba } from "@/lib/seba2/tipos";
 
-export const FUENTES_DE_CASO = ["ejemplar", "regresion", "saint", "borde"] as const;
+/**
+ * `venta` y `sin_atender` (29/11/2026, T6 de «Seba v2 entrena 48 h en la sombra») los genera
+ * `scripts/sombra-casos-desde-crm.ts` desde chats reales: `venta` = una conversación que terminó en una venta
+ * (el producto vendido es la respuesta correcta); `sin_atender` = un chat que pidió un repuesto y nadie atendió.
+ */
+export const FUENTES_DE_CASO = ["ejemplar", "regresion", "saint", "borde", "venta", "sin_atender"] as const;
 export type FuenteDeCaso = (typeof FUENTES_DE_CASO)[number];
 
 export const AUTORES_DE_HISTORIAL = ["cliente", "asesor", "seba"] as const;
@@ -63,6 +68,11 @@ export interface CasoArnes {
   yaCotizados?: string[];
   escaladaAbierta?: boolean;
   esperado: EsperadoDeCaso;
+  /**
+   * El motivo por el que un humano descartó el caso al revisarlo (p. ej. «la venta fue de otro producto»). Un caso
+   * descartado SE CORRE igual, pero no cuenta en las tasas ni en las puertas y el reporte lo lista aparte.
+   */
+  descartado?: string;
 }
 
 // ------------------------------- Validación ---------------------------------
@@ -216,6 +226,14 @@ function parseCaso(crudo: unknown, archivo: string, linea: number): CasoArnes {
     falla(archivo, linea, "«escaladaAbierta» tiene que ser true o false.");
   }
 
+  let descartado: string | undefined;
+  if (crudo.descartado !== undefined) {
+    if (typeof crudo.descartado !== "string" || crudo.descartado.trim() === "") {
+      falla(archivo, linea, "«descartado» tiene que ser un texto no vacío con el motivo.");
+    }
+    descartado = crudo.descartado;
+  }
+
   return {
     id: crudo.id,
     fuente: crudo.fuente as FuenteDeCaso,
@@ -226,6 +244,7 @@ function parseCaso(crudo: unknown, archivo: string, linea: number): CasoArnes {
     ...(yaCotizados !== undefined ? { yaCotizados } : {}),
     ...(crudo.escaladaAbierta !== undefined ? { escaladaAbierta: crudo.escaladaAbierta as boolean } : {}),
     esperado: parseEsperado(crudo.esperado ?? {}, archivo, linea),
+    ...(descartado !== undefined ? { descartado } : {}),
   };
 }
 
@@ -366,4 +385,18 @@ export function faltantesDelEntorno(env: Record<string, string | undefined>): st
   const llave = esGoogle ? "GOOGLE_GENERATIVE_AI_API_KEY" : "OPENAI_API_KEY";
   if (!env[llave]) faltan.push(llave);
   return faltan;
+}
+
+/**
+ * `ARNES_MAX_CASOS`: tope opcional de casos por corrida (la corrida corta al llegar y el reporte lo dice). Vacía
+ * o ausente = sin tope; algo que no sea un entero positivo LANZA, porque un tope mal escrito que se ignora
+ * correría cientos de turnos de pago sin que nadie lo notara.
+ */
+export function leerTopeDeCasos(env: Record<string, string | undefined>): number | null {
+  const crudo = env.ARNES_MAX_CASOS?.trim();
+  if (crudo === undefined || crudo === "") return null;
+  if (!/^[0-9]+$/.test(crudo) || Number(crudo) < 1) {
+    throw new Error(`ARNES_MAX_CASOS tiene que ser un entero positivo (llegó «${crudo}»).`);
+  }
+  return Number(crudo);
 }

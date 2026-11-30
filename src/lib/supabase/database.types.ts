@@ -2894,6 +2894,20 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      // T6b (30/11/2026, migración 20261130010000): ventas reales (borradores
+      // SAINT `creado`) para el generador de casos de reproducción. Solo
+      // service_role; el precio nunca viaja.
+      ventas_saint_para_reproduccion: {
+        Args: { p_desde: string }
+        Returns: {
+          id: string
+          creado_en: string
+          origen: string
+          conversation_id: string | null
+          contact_id: string | null
+          items: Json
+        }[]
+      }
       whatsapp_status_rank: { Args: { status: string }; Returns: number }
     }
     Enums: {
