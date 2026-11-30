@@ -376,6 +376,7 @@ const GUARDA_LABELS: Record<string, string> = {
   precio_fuera_de_inventario: "Precio fuera del inventario",
   existencia_sin_busqueda: "Existencia sin búsqueda",
   cifra_sin_fuente: "Cifra sin fuente (antes)",
+  cashea_ofrecida: "Ofreció Cashea",
 };
 
 /** El nombre legible de una guarda; una que no conocemos se pinta con su nombre crudo. */
@@ -391,6 +392,7 @@ const REGLA_LABELS: Record<string, string> = {
   pidio_y_no_busco: "El cliente pidió un producto y no se buscó",
   consulta_sin_resultado: "Búsqueda sin resultado",
   guarda_disparada: "Guarda disparada",
+  busqueda_relajada: "Búsqueda relajada (lo más parecido)",
 };
 
 /** El nombre legible de una regla de la revisión automática (T5, 29/11/2026). */

@@ -20,6 +20,10 @@
 //   - El catálogo NO tiene familias/categorías configuradas: ninguna regla de
 //     aquí marca o niega un producto por familia o categoría.
 //
+//   - Una búsqueda que RELAJÓ una palabra («No encontré "aire" en el nombre; esto es lo más parecido») es dudosa (D5,
+//     30/11/2026): «filtro de aire» cotizó un «Filtro de aceite» y el revisor lo dejó limpio. No es falla: el aviso
+//     al cliente es honesto, pero un humano tiene que ver si lo más parecido sirve.
+//
 // Las reglas F son fallas; las D, dudas que un humano mira. Una falla en vivo
 // reinicia la ventana de 24 h del gate.
 // ---------------------------------------------------------------------------
@@ -30,7 +34,7 @@ import type { ConsultaCatalogo, LineaCotizada } from "@/lib/ai/tools";
 import { afirmaExistencia, niegaExistencia, oracionQueAfirmaExistencia } from "./existencia";
 
 /** Sube si cambia una regla: el tablero compara entre versiones. */
-export const AUTORREVISION_VERSION = 1;
+export const AUTORREVISION_VERSION = 2;
 
 /**
  * El nombre de la herramienta de búsqueda. Copia a propósito de
@@ -69,7 +73,8 @@ export type ReglaDeRevision =
   | "producto_sin_respaldo"
   | "pidio_y_no_busco"
   | "consulta_sin_resultado"
-  | "guarda_disparada";
+  | "guarda_disparada"
+  | "busqueda_relajada";
 
 export interface Hallazgo {
   regla: ReglaDeRevision;
@@ -325,6 +330,14 @@ export function revisarBorrador(b: BorradorParaRevision): RevisionAutomatica {
   }
   if (b.guardas.length > 0) {
     dudoso("guarda_disparada", `Guardas disparadas: ${[...new Set(b.guardas.map((g) => g.guarda))].join(", ")}`);
+  }
+
+  // D5 (T11, 30/11/2026): alguna búsqueda relajó palabras. Un borrador viejo o `v: 1` no trae el campo: no dispara.
+  // El detalle nombra las palabras relajadas y el query del turno, nunca la ráfaga del cliente.
+  const relajadas = (b.catalogo?.consultas ?? []).filter((c) => Array.isArray(c.relajados) && c.relajados.length > 0);
+  if (relajadas.length > 0) {
+    const nombres = relajadas.map((c) => `«${c.relajados.join("», «")}» en «${c.query}»`).join("; ");
+    dudoso("busqueda_relajada", `Búsqueda relajada: ${nombres}.`);
   }
 
   const veredicto = hallazgos.some((h) => h.tipo === "falla") ? "falla" : hallazgos.length > 0 ? "dudoso" : "limpio";

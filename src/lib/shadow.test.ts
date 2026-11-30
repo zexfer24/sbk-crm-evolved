@@ -714,6 +714,7 @@ describe("etiquetas de guardas y reglas", () => {
     expect(guardLabel("precio_fuera_de_inventario")).toBe("Precio fuera del inventario");
     expect(guardLabel("existencia_sin_busqueda")).toBe("Existencia sin búsqueda");
     expect(guardLabel("cifra_sin_fuente")).toBe("Cifra sin fuente (antes)");
+    expect(guardLabel("cashea_ofrecida")).toBe("Ofreció Cashea");
     expect(guardLabel("identidad")).toBe("identidad");
   });
 
@@ -726,9 +727,11 @@ describe("etiquetas de guardas y reglas", () => {
       "pidio_y_no_busco",
       "consulta_sin_resultado",
       "guarda_disparada",
+      "busqueda_relajada",
     ] as const) {
       expect(reglaLabel(regla)).not.toBe(regla);
     }
+    expect(reglaLabel("busqueda_relajada")).toBe("Búsqueda relajada (lo más parecido)");
     expect(reglaLabel("regla_futura")).toBe("regla_futura");
   });
 });

@@ -61,8 +61,8 @@ describe("constantes", () => {
   it("el nombre de la herramienta calza con el de la herramienta real", () => {
     expect(HERRAMIENTA_BUSCAR_REPUESTO).toBe(NOMBRE_BUSCAR_REPUESTO);
   });
-  it("la versión de las reglas es 1", () => {
-    expect(AUTORREVISION_VERSION).toBe(1);
+  it("la versión de las reglas es 2 (T11: se sumó D5)", () => {
+    expect(AUTORREVISION_VERSION).toBe(2);
     expect(revisarBorrador(borrador()).v).toBe(AUTORREVISION_VERSION);
   });
 });
@@ -378,6 +378,42 @@ describe("D3 consulta_sin_resultado", () => {
   it("con_existencia, agotados o generico no", () => {
     const b = borrador({ catalogo: catalogo({ consultas: [consulta("con_existencia"), consulta("agotados"), consulta("generico")] }) });
     expect(reglas(b)).not.toContain("consulta_sin_resultado");
+  });
+});
+
+describe("D5 busqueda_relajada (T11, 30/11/2026)", () => {
+  const consulta = (parcial: Record<string, unknown>) => ({ resultado: "con_existencia", query: "filtro de aire", ...parcial }) as never;
+  const conConsultas = (consultas: unknown[], parcial: Partial<BorradorParaRevision> = {}) =>
+    borrador({ catalogo: catalogo({ consultas: consultas as never }), ...parcial });
+
+  it("una consulta con palabras relajadas es dudosa, no falla, y nombra palabra y query", () => {
+    const r = revisarBorrador(conConsultas([consulta({ relajados: ["aire"] })]));
+    const h = r.hallazgos.find((x) => x.regla === "busqueda_relajada");
+    expect(h?.tipo).toBe("dudoso");
+    expect(h?.detalle).toContain("aire");
+    expect(h?.detalle).toContain("filtro de aire");
+    expect(r.veredicto).toBe("dudoso");
+  });
+
+  it("con relajados vacío no dispara", () => {
+    expect(reglas(conConsultas([consulta({ relajados: [] })]))).not.toContain("busqueda_relajada");
+  });
+
+  it("sin el campo relajados (borrador viejo o v1) no dispara", () => {
+    expect(reglas(conConsultas([consulta({})]))).not.toContain("busqueda_relajada");
+  });
+
+  it("junto a una falla el veredicto sigue siendo falla", () => {
+    const b = conConsultas([consulta({ relajados: ["aire"] })], { productos: ["p1", "fantasma"] });
+    const r = revisarBorrador(b);
+    expect(r.hallazgos.map((h) => h.regla)).toEqual(expect.arrayContaining(["busqueda_relajada", "producto_sin_respaldo"]));
+    expect(r.veredicto).toBe("falla");
+  });
+
+  it("entra a la muestra humana aunque su id no caiga en el 25 %", () => {
+    const idFuera = Array.from({ length: 200 }, (_, i) => `id-${i}`).find((id) => !enMuestraHumana(id))!;
+    const r = revisarBorrador(conConsultas([consulta({ relajados: ["aire"] })], { id: idFuera }));
+    expect(paraRevisar(r, idFuera)).toBe(true);
   });
 });
 
