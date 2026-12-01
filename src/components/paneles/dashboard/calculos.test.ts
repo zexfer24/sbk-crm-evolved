@@ -4,10 +4,13 @@ import {
   acumuladoPorHora,
   antiguedadTexto,
   cantidadPorVencer,
+  cuentaRegresiva,
   desgloseActivas,
   ETIQUETA_EQUIPO,
   ETIQUETA_ORIGEN,
   ETIQUETA_VENTANA,
+  estadoVentanaEnVivo,
+  filasDeDondeTarjeta,
   ingresosPorMes,
   itemsDeVista,
   metaAcumuladaPorHora,
@@ -467,5 +470,135 @@ describe("coherencia de los fixtures con desglose", () => {
     expect(a.items.some((i) => i.tipo === "presupuesto" && i.ventana === "no_aplica")).toBe(true);
     expect(a.items.some((i) => AHORA_ACTIVAS.getTime() - new Date(i.desde).getTime() > 24 * 3600_000)).toBe(true);
     expect(a.desglose!.fuera_de_ventana.carritos + a.desglose!.fuera_de_ventana.presupuestos).toBeGreaterThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tarjeta «Ventas activas» resumida y cuenta regresiva (29/11/2026)
+// ---------------------------------------------------------------------------
+
+describe("filasDeDondeTarjeta", () => {
+  it("en el resumen trae dos filas y suma los presupuestos del chat a «Carritos del chat»", () => {
+    const filas = filasDeDondeTarjeta(desgloseActivas(activasConDesglose(), "resumen"), "resumen");
+    expect(filas).toEqual([
+      // carrito_chat 260 (4) + presupuesto_chat 200 (1)
+      { origen: "carrito_chat", etiqueta: "Carritos del chat", celda: { monto: 460, cantidad: 5 } },
+      { origen: "presupuesto_inventario", etiqueta: "Presupuestos de Inventario", celda: { monto: 240, cantidad: 2 } },
+    ]);
+  });
+
+  it("las filas del resumen suman el total", () => {
+    const d = desgloseActivas(activasConDesglose(), "resumen");
+    const filas = filasDeDondeTarjeta(d, "resumen");
+    expect(filas.reduce((t, f) => t + f.celda.cantidad, 0)).toBe(d.cantidad);
+    expect(filas.reduce((t, f) => t + (f.celda.monto ?? 0), 0)).toBe(d.monto);
+  });
+
+  it("en Online solo trae la fila del chat y en Tienda solo la de Inventario", () => {
+    const online = filasDeDondeTarjeta(desgloseActivas(activasConDesglose(), "online"), "online");
+    expect(online.map((f) => f.origen)).toEqual(["carrito_chat"]);
+    expect(online[0].celda).toEqual({ monto: 460, cantidad: 5 });
+    const tienda = filasDeDondeTarjeta(desgloseActivas(activasConDesglose(), "tienda"), "tienda");
+    expect(tienda.map((f) => f.origen)).toEqual(["presupuesto_inventario"]);
+    expect(tienda[0].celda).toEqual({ monto: 240, cantidad: 2 });
+  });
+
+  it("sin desglose (base vieja) no hay filas", () => {
+    const d = { ...desgloseActivas(activasConDesglose(), "resumen"), porOrigen: null };
+    expect(filasDeDondeTarjeta(d, "resumen")).toEqual([]);
+  });
+
+  it("con el monto null en uno de los dos orígenes del chat, la fila toma el del otro; con los dos null, null", () => {
+    const base = desgloseActivas(activasConDesglose(), "resumen");
+    const uno = filasDeDondeTarjeta(
+      { ...base, porOrigen: { ...base.porOrigen!, carrito_chat: { monto: null, cantidad: 2 }, presupuesto_chat: { monto: 90, cantidad: 1 } } },
+      "resumen",
+    );
+    expect(uno[0].celda).toEqual({ monto: 90, cantidad: 3 });
+    const ambos = filasDeDondeTarjeta(
+      { ...base, porOrigen: { ...base.porOrigen!, carrito_chat: { monto: null, cantidad: 2 }, presupuesto_chat: { monto: null, cantidad: 1 } } },
+      "resumen",
+    );
+    expect(ambos[0].celda).toEqual({ monto: null, cantidad: 3 });
+  });
+
+  it("el resumen trae la fila de Inventario aunque esté en 0", () => {
+    const base = desgloseActivas(activasConDesglose(), "resumen");
+    const filas = filasDeDondeTarjeta(
+      { ...base, porOrigen: { ...base.porOrigen!, presupuesto_inventario: { monto: null, cantidad: 0 } } },
+      "resumen",
+    );
+    expect(filas.map((f) => f.origen)).toEqual(["carrito_chat", "presupuesto_inventario"]);
+    expect(filas[1].celda).toEqual({ monto: null, cantidad: 0 });
+  });
+});
+
+describe("cuentaRegresiva", () => {
+  const ahora = new Date("2026-11-29T12:00:00Z");
+  const en = (ms: number) => new Date(ahora.getTime() + ms).toISOString();
+
+  it("da H:MM:SS con horas sin relleno", () => {
+    expect(cuentaRegresiva(en(13337_000), ahora)).toBe("3:42:17");
+    expect(cuentaRegresiva(en(59_000), ahora)).toBe("0:00:59");
+    expect(cuentaRegresiva(en(25 * 3600_000), ahora)).toBe("25:00:00");
+  });
+
+  it("redondea los segundos hacia abajo", () => {
+    expect(cuentaRegresiva(en(1999), ahora)).toBe("0:00:01");
+  });
+
+  it("nunca baja de 0:00:00", () => {
+    expect(cuentaRegresiva(en(0), ahora)).toBe("0:00:00");
+    expect(cuentaRegresiva(en(-5000), ahora)).toBe("0:00:00");
+  });
+
+  it("una fecha inválida da «—»", () => {
+    expect(cuentaRegresiva("no es fecha", ahora)).toBe("—");
+  });
+});
+
+describe("estadoVentanaEnVivo", () => {
+  const item = (cambios: Partial<PanelVentasActivas["items"][number]>) => ({ ...activasConDesglose().items[0], ...cambios });
+  const en = (horas: number) => new Date(AHORA_ACTIVAS.getTime() + horas * 3600_000).toISOString();
+
+  it("por cerrar a 2,5 h: cuenta regresiva, alerta, escribible y etiqueta accesible", () => {
+    const e = estadoVentanaEnVivo(item({ ventana: "por_cerrar", ventana_hasta: en(2.5), conversation_id: "conv-1" }), AHORA_ACTIVAS);
+    expect(e).toEqual({ texto: "2:30:00", alerta: true, escribible: true, regresiva: true, etiquetaAccesible: "Cierra en 2 h 30 min" });
+  });
+
+  it("por cerrar sin conversación no es escribible", () => {
+    const e = estadoVentanaEnVivo(item({ ventana: "por_cerrar", ventana_hasta: en(2.5), conversation_id: null }), AHORA_ACTIVAS);
+    expect(e.regresiva).toBe(true);
+    expect(e.escribible).toBe(false);
+  });
+
+  it("la etiqueta accesible omite «0 h» y cubre menos de un minuto y horas exactas", () => {
+    const etiqueta = (horas: number) =>
+      estadoVentanaEnVivo(item({ ventana: "por_cerrar", ventana_hasta: en(horas), conversation_id: "c" }), AHORA_ACTIVAS).etiquetaAccesible;
+    expect(etiqueta(0.75)).toBe("Cierra en 45 min");
+    expect(etiqueta(3)).toBe("Cierra en 3 h 0 min");
+    expect(etiqueta(30 / 3600)).toBe("Cierra en menos de 1 min");
+  });
+
+  it("por cerrar ya vencida dice «Cerrada», sin alerta y sin Abrir chat", () => {
+    const e = estadoVentanaEnVivo(item({ ventana: "por_cerrar", ventana_hasta: en(-0.01), conversation_id: "conv-1" }), AHORA_ACTIVAS);
+    expect(e).toEqual({ texto: ETIQUETA_VENTANA.cerrada, alerta: false, escribible: false, regresiva: false, etiquetaAccesible: null });
+  });
+
+  it("por cerrar sin ventana_hasta cae en el texto de siempre: «—» con alerta", () => {
+    const e = estadoVentanaEnVivo(item({ ventana: "por_cerrar", ventana_hasta: null, conversation_id: "conv-1" }), AHORA_ACTIVAS);
+    expect(e).toEqual({ texto: "—", alerta: true, escribible: true, regresiva: false, etiquetaAccesible: null });
+  });
+
+  it("abierta a 10 h: «quedan 10 h», escribible y sin cuenta regresiva", () => {
+    const e = estadoVentanaEnVivo(item({ ventana: "abierta", ventana_hasta: en(10), conversation_id: "conv-1" }), AHORA_ACTIVAS);
+    expect(e).toEqual({ texto: "quedan 10 h", alerta: false, escribible: true, regresiva: false, etiquetaAccesible: null });
+  });
+
+  it("cerrada y sin chat no se pueden escribir", () => {
+    const cerrada = estadoVentanaEnVivo(item({ ventana: "cerrada", ventana_hasta: en(-6), conversation_id: "conv-1" }), AHORA_ACTIVAS);
+    expect(cerrada).toEqual({ texto: "Cerrada", alerta: false, escribible: false, regresiva: false, etiquetaAccesible: null });
+    const sinChat = estadoVentanaEnVivo(item({ ventana: "no_aplica", ventana_hasta: null, conversation_id: null }), AHORA_ACTIVAS);
+    expect(sinChat).toEqual({ texto: "Sin chat", alerta: false, escribible: false, regresiva: false, etiquetaAccesible: null });
   });
 });

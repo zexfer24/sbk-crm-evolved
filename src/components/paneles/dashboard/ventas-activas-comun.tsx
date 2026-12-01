@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { EquipoActiva, MontoCantidad, PanelVentasActivas } from "@/lib/paneles/parse";
 import { formatoUsd } from "@/components/paneles/panel-marco";
-import { textoVentana } from "@/components/paneles/dashboard/calculos";
+import { estadoVentanaEnVivo, textoVentana } from "@/components/paneles/dashboard/calculos";
 
 /**
  * Lo que comparten la tarjeta «Ventas activas», su hoja y la tabla de
@@ -34,8 +34,45 @@ export function textoCelda(c: MontoCantidad): string {
  * h»), «Cerrada» (solo plantilla) o «Sin chat», y mientras todavía se le puede
  * escribir al cliente (abierta o por cerrar) trae el enlace al chat. Por cerrar
  * va en alerta: es lo que hay que atender primero.
+ *
+ * `regresiva` (29/11/2026, plan "Ventas activas: tarjeta resumida y cuenta
+ * regresiva"): solo la hoja de detalle lo enciende. Las filas por cerrar pasan
+ * a una cuenta H:MM:SS que baja cada segundo (`estadoVentanaEnVivo`) y, al
+ * llegar a cero, el chip dice «Cerrada» sin alerta y el enlace desaparece: ya
+ * no se le puede escribir al cliente. Sin `regresiva` (Analíticas, que no tiene
+ * reloj propio) el render es el de siempre.
  */
-export function VentanaDeItem({ item, ahora }: { item: ItemActiva; ahora: Date }) {
+export function VentanaDeItem({
+  item,
+  ahora,
+  regresiva = false,
+}: {
+  item: ItemActiva;
+  ahora: Date;
+  regresiva?: boolean;
+}) {
+  if (regresiva) {
+    const e = estadoVentanaEnVivo(item, ahora);
+    // `lm-num`: cifras tabulares, para que el chip no baile al cambiar de dígito.
+    const clase = `pn-chip ${e.alerta ? "pn-chip--alerta" : "pn-chip--neutro"}${e.regresiva ? " lm-num" : ""}`;
+    return (
+      <span className="pd-ventana">
+        {e.regresiva ? (
+          <span className={clase} role="timer" aria-label={e.etiquetaAccesible ?? undefined}>
+            {e.texto}
+          </span>
+        ) : (
+          <span className={clase}>{e.texto}</span>
+        )}
+        {e.escribible && (
+          <Link className="pd-ventana__chat" href={`/inbox?conversation=${item.conversation_id}`}>
+            Abrir chat
+          </Link>
+        )}
+      </span>
+    );
+  }
+
   const puedeEscribirse = (item.ventana === "abierta" || item.ventana === "por_cerrar") && item.conversation_id !== null;
   return (
     <span className="pd-ventana">
