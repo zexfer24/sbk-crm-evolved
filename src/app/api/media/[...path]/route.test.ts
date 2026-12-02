@@ -178,6 +178,18 @@ describe("GET /api/media/[...path] — el único portón del bucket privado", ()
     expect(createAdminClientMock).not.toHaveBeenCalled();
   });
 
+  // 2/12/2026 (T5, plan "Acceso por equipo", D2): la cuenta de seguridad solo ve
+  // /seguridad. Un token suyo no puede pedir el multimedia de un chat.
+  it("una cuenta de seguridad recibe 403 sin crear el cliente admin ni firmar nada", async () => {
+    agentQueryResult = { data: { id: AGENTE, role: "seguridad" }, error: null };
+
+    const res = await callGet(["conv-1", "wamid.abc.jpg"]);
+
+    expect(res.status).toBe(403);
+    expect(createAdminClientMock).not.toHaveBeenCalled();
+    expect(createSignedUrlCalls).toHaveLength(0);
+  });
+
   it("si la consulta a agents trae error, falla cerrado con 403 sin firmar", async () => {
     agentQueryResult = { data: null, error: { message: "conexión rota" } };
 

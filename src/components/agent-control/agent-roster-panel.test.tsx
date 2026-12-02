@@ -256,6 +256,38 @@ describe("AgentsRosterPanel — el rol caja no es un asesor", () => {
   });
 });
 
+describe("AgentsRosterPanel — la cuenta seguridad no es un asesor", () => {
+  // 2/12/2026 (T5, plan "Acceso por equipo"): la cuenta de los dueños no entra al
+  // reparto ni se lista, aunque el roster la reciba (defensa en profundidad: la
+  // consulta ya la excluye) y aunque alguien le haya puesto is_active = true.
+  it("no pinta su tarjeta ni la cuenta en la nota del encabezado", () => {
+    const agents: Agent[] = [
+      agente("a1", "Ana"),
+      { ...agente("g1", "Dueña de Seguridad"), role: "seguridad" },
+    ];
+
+    render(
+      <AgentsRosterPanel
+        agents={agents}
+        conversations={[]}
+        metrics={[]}
+        togglingAgentId={null}
+        canManageAll
+        currentAgentId="a1"
+        onToggleActive={vi.fn()}
+        areasByAgent={null}
+        savingAreasAgentIds={new Set<string>()}
+        onToggleArea={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Ana")).toBeInTheDocument();
+    expect(screen.queryByText("Dueña de Seguridad")).not.toBeInTheDocument();
+    expect(screen.queryByText("Seguridad")).not.toBeInTheDocument();
+    expect(screen.getByText(/1 en total · 1 en el reparto/)).toBeInTheDocument();
+  });
+});
+
 /**
  * Entrega 2 de Seba v2 (16/11/2026): cuatro casillas de área por asesor. Solo
  * un supervisor o admin las cambia (en la base lo impone un trigger): a

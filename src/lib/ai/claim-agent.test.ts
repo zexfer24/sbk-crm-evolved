@@ -190,6 +190,42 @@ describe("claimNextAvailableAgent", () => {
     });
   });
 
+  // 2/12/2026 (T5, plan "Acceso por equipo"): la cuenta `seguridad` tampoco es un
+  // asesor, aunque alguien le ponga `is_active = true`.
+  describe("rol seguridad", () => {
+    it("la consulta de candidatos excluye el rol seguridad en la propia consulta (operador, columna y valor)", async () => {
+      const { client, filtros } = createFakeSupabase([
+        { id: "a1", display_name: "Ana", is_active: true, last_assigned_at: null },
+      ]);
+
+      await claimNextAvailableAgent(client);
+
+      expect(filtros).toContainEqual({ op: "neq", col: "role", val: "seguridad" });
+      // Y no reemplaza al filtro de la caja: los dos conviven.
+      expect(filtros).toContainEqual({ op: "neq", col: "role", val: "caja" });
+    });
+
+    it("nunca reclama a una cuenta seguridad activa, aunque tenga el last_assigned_at más antiguo", async () => {
+      const { client, rows } = createFakeSupabase([
+        { id: "g1", display_name: "Dueña", is_active: true, last_assigned_at: null, role: "seguridad" },
+        { id: "a1", display_name: "Ana", is_active: true, last_assigned_at: "2026-01-01T00:00:00Z" },
+      ]);
+
+      const claimed = await claimNextAvailableAgent(client);
+
+      expect(claimed?.id).toBe("a1");
+      expect(rows.get("g1")?.last_assigned_at).toBeNull();
+    });
+
+    it("si solo hay cuentas seguridad activas, no reclama a nadie", async () => {
+      const { client } = createFakeSupabase([
+        { id: "g1", display_name: "Dueña", is_active: true, last_assigned_at: null, role: "seguridad" },
+      ]);
+
+      expect(await claimNextAvailableAgent(client)).toBeNull();
+    });
+  });
+
   describe("excluir (T10b-2, reasignación por demora)", () => {
     it("nunca devuelve a un asesor excluido, aunque sea el de last_assigned_at más antiguo", async () => {
       const { client, rows } = createFakeSupabase([

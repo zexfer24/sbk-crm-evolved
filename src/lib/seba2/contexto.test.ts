@@ -372,6 +372,8 @@ describe("cargarDatosDeTurno", () => {
       const op = operaciones.find((o) => o.tabla === "agents")!;
       expect(filtroDe(op, "eq", "is_active")?.valor).toBe(true);
       expect(filtroDe(op, "neq", "role")?.valor).toBe("caja");
+      // 2/12/2026 (T5): la cuenta de seguridad tampoco es un asesor que Seba pueda nombrar.
+      expect(op.filtros).toContainEqual({ operador: "neq", columna: "role", valor: "seguridad" });
     });
 
     it("sin nombre de cliente válido no excluye a nadie por ese motivo", async () => {

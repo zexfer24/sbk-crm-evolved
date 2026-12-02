@@ -32,9 +32,10 @@ const ROLE_LABEL: Record<Agent["role"], string> = {
   supervisor: "Supervisor",
   admin: "Administrador",
   caja: "Caja",
+  seguridad: "Seguridad",
 };
 
-const ROLE_ORDER: Record<Agent["role"], number> = { agent: 0, supervisor: 1, admin: 2, caja: 3 };
+const ROLE_ORDER: Record<Agent["role"], number> = { agent: 0, supervisor: 1, admin: 2, caja: 3, seguridad: 4 };
 
 interface TeamPanelProps {
   agents: Agent[];

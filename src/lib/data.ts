@@ -2166,7 +2166,8 @@ export async function fetchTodayActivity(
  * Los asesores asignables (selectores de "asignar a", Recorrido, Casos). El
  * rol `caja` (13/10/2026) queda fuera EN LA CONSULTA: solo ve el Inventario,
  * `is_agent()` le da false y no puede abrir una conversación, así que asignarle
- * un chat lo dejaría invisible.
+ * un chat lo dejaría invisible. El rol `seguridad` (2/12/2026, D2) también: es la
+ * cuenta de los dueños, no un asesor, y su sesión ni siquiera lee `conversations`.
  */
 export async function fetchAgents(supabase: SupabaseClient): Promise<Agent[]> {
   const { data, error } = await supabase
@@ -2174,6 +2175,7 @@ export async function fetchAgents(supabase: SupabaseClient): Promise<Agent[]> {
     .select("id, display_name, full_name, avatar_url, role, is_active")
     .eq("is_active", true)
     .neq("role", "caja")
+    .neq("role", "seguridad")
     .order("display_name");
 
   if (error) throw error;
@@ -2184,11 +2186,16 @@ export async function fetchAgents(supabase: SupabaseClient): Promise<Agent[]> {
  * Roster completo (activos e inactivos) para la sección "Control de agentes".
  * Incluye las cuentas de caja a propósito: la pestaña «Equipo» (solo admin) las
  * administra; el roster de asesores las filtra en pantalla.
+ *
+ * La cuenta `seguridad` (2/12/2026, D4/D14) NO viene, ni activa ni inactiva:
+ * nadie del CRM, ni un admin, puede tocarla (solo el script del VPS), así que
+ * no hay motivo para listarla ahí. Se excluye EN LA CONSULTA.
  */
 export async function fetchAllAgents(supabase: SupabaseClient): Promise<Agent[]> {
   const { data, error } = await supabase
     .from("agents")
     .select("id, display_name, full_name, avatar_url, role, is_active")
+    .neq("role", "seguridad")
     .order("display_name");
 
   if (error) throw error;
@@ -3251,6 +3258,12 @@ export async function fetchBusinessHours(supabase: SupabaseClient): Promise<Busi
  * devuelve ninguna fila. Aquí no se verifica la firma (costaría la llamada a
  * GoTrue que se quitó). Sin sesión o con un token ilegible: `null`, sin
  * consultar. El agente que se devuelve sale de la base, no del token.
+ *
+ * `seguridad` (2/12/2026, D13): devuelve `null` también para la cuenta de los
+ * dueños. Esta función es la puerta de casi toda ruta que luego usa service
+ * role; con `null`, ninguna ruta actual o futura la acepta como asesor y su
+ * panel usa solo sus RPC y `/api/acceso`. Se descarta en memoria (es una sola
+ * fila por `id`): no hay lista que filtrar en la consulta.
  */
 export async function fetchCurrentAgent(supabase: SupabaseClient): Promise<Agent | null> {
   const {
@@ -3268,7 +3281,9 @@ export async function fetchCurrentAgent(supabase: SupabaseClient): Promise<Agent
     .maybeSingle();
 
   if (error) throw error;
-  return mapAgent(data as RawAgent | null);
+  const agente = mapAgent(data as RawAgent | null);
+  if (agente?.role === "seguridad") return null;
+  return agente;
 }
 
 /**

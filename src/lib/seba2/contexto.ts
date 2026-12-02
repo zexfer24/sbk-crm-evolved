@@ -271,7 +271,12 @@ export async function cargarDatosDeTurno(
       escalationOpen(supabase, conversationId),
       // Asesores activos: la guarda de nombres del turno los usa para detectar que Seba nombró a uno.
       leerParcial<{ display_name: string }[]>(conversationId, "asesores", [], () =>
-        supabase.from("agents").select("display_name").eq("is_active", true).neq("role", "caja")
+        supabase
+          .from("agents")
+          .select("display_name")
+          .eq("is_active", true)
+          .neq("role", "caja")
+          .neq("role", "seguridad")
       ),
       // Último mensaje REAL de un asesor al cliente: saliente y sin notas internas (una nota no se le escribe a nadie).
       leerParcial<{ created_at: string } | null>(conversationId, "ultimo_mensaje_de_asesor", null, () =>

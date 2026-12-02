@@ -1,0 +1,613 @@
+// Alta y mantenimiento de la cuenta de SEGURIDAD (2/12/2026, plan "El CRM solo
+// abre en las computadoras del negocio", T5; migración
+// 20261202010000_acceso_por_equipo.sql).
+//
+// La cuenta `seguridad` (D2) entra desde cualquier equipo y ve SOLO `/seguridad`,
+// donde los dueños aprueban las computadoras del negocio. Por eso (D3, D12) NUNCA
+// puede existir solo con contraseña: este script la crea y deja puesto el segundo
+// factor (TOTP) en el mismo paso. Nadie del CRM, ni un admin, puede crearla ni
+// tocarla (D4): solo `service_role`, por este script, en el VPS. Se recomiendan
+// DOS cuentas: la segunda es el respaldo de la primera.
+//
+// La contraseña, la nueva contraseña y el código de la app autenticadora se piden
+// por consola SIN eco: nunca por argumento (quedaría en el historial del shell y
+// en la lista de procesos) y nunca se imprimen ni se escriben en ningún log. El
+// secreto del TOTP y su URI `otpauth` SÍ se muestran una vez: la dueña del dato
+// es la persona frente al terminal y es quien los carga en su aplicación.
+//
+// Uso (Node 22.18+ corre TypeScript sin banderas; en uno anterior, con
+// `--experimental-strip-types`). No hay `tsx` en el proyecto:
+//
+//   # Alta (pide contraseña, confirmación y el código de la app):
+//   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
+//     --email duena@sbk.com --nombre "Dueña"
+//
+//   # Perdió el teléfono: borra los factores y vuelve a enrolar uno nuevo.
+//   # Pide la contraseña ACTUAL y comprueba que entra antes de borrar nada.
+//   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
+//     --restablecer-2fa --email duena@sbk.com
+//
+//   # Perdió la contraseña: pide la nueva (dos veces) y la cambia.
+//   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
+//     --restablecer-clave --email duena@sbk.com
+//
+// Variables de entorno: NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY y
+// SUPABASE_SERVICE_ROLE_KEY (las del contenedor de la app). La llave anon sirve
+// para que la cuenta entre y active su factor con su PROPIA sesión, en un cliente
+// aparte que no guarda sesión en disco. No importa `server-only` a propósito: es
+// un script de consola, no código de Next. Se escribe en un solo archivo (y no en
+// `scripts/lib/`) porque Node corre los imports relativos con extensión `.ts` y
+// `tsc` de este proyecto no los admite; el test importa las funciones de aquí.
+//
+// Sale con código 0 solo si TODO quedó hecho; con cualquier otro resultado sale
+// con 1 y dice por qué. Si falla un paso posterior a la creación de la cuenta, la
+// BORRA (una cuenta de seguridad sin segundo factor es el hueco que este script
+// existe para no dejar) y, si no logra borrarla, lo avisa con el id.
+//
+// El aviso MODULE_TYPELESS_PACKAGE_JSON de Node es inofensivo (package.json no
+// declara "type").
+
+import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
+import { pathToFileURL } from "node:url";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+/** Largo mínimo de la contraseña de la cuenta de seguridad. */
+export const LARGO_MINIMO_PASSWORD = 12;
+/** Cuántas veces se le deja teclear el código de la app antes de desistir. */
+export const INTENTOS_CODIGO = 3;
+
+const MIGRACION = "20261202010000_acceso_por_equipo.sql";
+
+const USO =
+  'Uso: node --env-file=.env.local scripts/crear-usuario-seguridad.ts --email <correo> --nombre "<nombre>"  |  ' +
+  "--restablecer-2fa --email <correo>  |  --restablecer-clave --email <correo>. " +
+  "La contraseña y el código se piden por consola, nunca por argumento.";
+
+export type Modo = "alta" | "restablecer-2fa" | "restablecer-clave";
+
+export type ResultadoArgumentos =
+  | { ok: true; valor: { modo: "alta"; email: string; nombre: string } }
+  | { ok: true; valor: { modo: "restablecer-2fa" | "restablecer-clave"; email: string } }
+  | { ok: false; error: string };
+
+/**
+ * Parsea `--email x --nombre y` (también `--email=x`) y los dos modos de
+ * mantenimiento. Pura. Una bandera de contraseña o de código se RECHAZA con una
+ * explicación: esos datos solo viajan por la consola, sin eco.
+ */
+export function parsearArgumentos(argv: readonly string[]): ResultadoArgumentos {
+  const conValor = new Set(["email", "nombre"]);
+  const modos = new Set(["restablecer-2fa", "restablecer-clave"]);
+  const prohibidas = new Set(["password", "clave", "contrasena", "contraseña", "codigo", "código", "code", "totp"]);
+  const valores = new Map<string, string>();
+  const activados = new Set<string>();
+
+  for (let i = 0; i < argv.length; i++) {
+    const token = argv[i];
+    if (!token.startsWith("--")) {
+      return { ok: false, error: `Argumento inesperado "${token}". ${USO}` };
+    }
+    const igual = token.indexOf("=");
+    const clave = (igual === -1 ? token.slice(2) : token.slice(2, igual)).trim();
+    if (prohibidas.has(clave)) {
+      return {
+        ok: false,
+        error: `La bandera "--${clave}" no existe a propósito: la contraseña y el código se piden por consola, sin eco, para que no queden en el historial del shell.`,
+      };
+    }
+    if (modos.has(clave)) {
+      if (igual !== -1) return { ok: false, error: `La bandera "--${clave}" no lleva valor. ${USO}` };
+      if (activados.has(clave)) return { ok: false, error: `La bandera "--${clave}" está repetida. ${USO}` };
+      activados.add(clave);
+      continue;
+    }
+    if (!conValor.has(clave)) {
+      return { ok: false, error: `Bandera desconocida "--${clave}". ${USO}` };
+    }
+    if (valores.has(clave)) {
+      return { ok: false, error: `La bandera "--${clave}" está repetida. ${USO}` };
+    }
+    let valor: string | undefined;
+    if (igual !== -1) {
+      valor = token.slice(igual + 1);
+    } else {
+      valor = argv[i + 1];
+      if (valor === undefined || valor.startsWith("--")) {
+        return { ok: false, error: `Falta el valor de "--${clave}". ${USO}` };
+      }
+      i++;
+    }
+    valores.set(clave, valor);
+  }
+
+  if (activados.size > 1) {
+    return { ok: false, error: `Elige un solo modo: --restablecer-2fa o --restablecer-clave. ${USO}` };
+  }
+
+  const email = valores.get("email")?.trim().toLowerCase();
+  if (!email) return { ok: false, error: `Falta "--email". ${USO}` };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, error: `El correo "${email}" no parece un correo válido.` };
+  }
+
+  const [modo] = [...activados];
+  if (modo === "restablecer-2fa" || modo === "restablecer-clave") {
+    if (valores.has("nombre")) {
+      return { ok: false, error: `"--nombre" solo se usa en el alta. ${USO}` };
+    }
+    return { ok: true, valor: { modo, email } };
+  }
+
+  const nombre = valores.get("nombre")?.trim();
+  if (!nombre) return { ok: false, error: `Falta "--nombre". ${USO}` };
+  return { ok: true, valor: { modo: "alta", email, nombre } };
+}
+
+/** Error de uso o de entorno que el script explica y convierte en código de salida 1. */
+export class ErrorAlta extends Error {}
+
+function falla(mensaje: string): never {
+  throw new ErrorAlta(mensaje);
+}
+
+// ---------------------------------------------------------------------------
+// Puertos: lo único que los pasos necesitan del mundo. Los de producción
+// (`crearCuentas`, `crearSesion`, `crearConsola`) los arman sobre Supabase y la
+// terminal; los tests, con fakes que anotan cada llamada.
+// ---------------------------------------------------------------------------
+
+/** Lo que el script hace con la llave `service_role`. Cada método lanza `ErrorAlta` con un mensaje claro. */
+export interface Cuentas {
+  buscarPorCorreo(email: string): Promise<{ id: string } | null>;
+  crear(datos: { email: string; password: string; nombre: string }): Promise<{ id: string }>;
+  borrar(id: string): Promise<void>;
+  /** Fija `role = 'seguridad'` e `is_active = false` en `agents` y lo confirma leyéndolo de vuelta. */
+  fijarRolSeguridad(id: string): Promise<void>;
+  rolEnAgents(id: string): Promise<string | null>;
+  listarFactores(id: string): Promise<string[]>;
+  borrarFactor(id: string, factorId: string): Promise<void>;
+  /** `acceso_autorizar_cuenta(p_agent_id, p_nombre=false, p_clave=true)`: el permiso de 1 minuto de D15. */
+  autorizarClave(id: string): Promise<void>;
+  cambiarClave(id: string, password: string): Promise<void>;
+}
+
+/** Una sesión de la propia cuenta (cliente anon, sin persistir sesión). */
+export interface Sesion {
+  entrar(email: string, password: string): Promise<void>;
+  enrolarTotp(): Promise<{ factorId: string; secreto: string; uri: string }>;
+  /** `false` = código incorrecto o vencido; cualquier otro fallo lanza. */
+  verificarTotp(factorId: string, codigo: string): Promise<boolean>;
+  nivel(): Promise<string | null>;
+  salir(): Promise<void>;
+}
+
+export interface Consola {
+  pedir(pregunta: string, oculto: boolean): Promise<string>;
+  decir(linea: string): void;
+}
+
+export interface Dependencias {
+  cuentas: Cuentas;
+  /** Cada llamada devuelve un cliente nuevo: una sesión nunca se reutiliza entre pasos. */
+  nuevaSesion: () => Sesion;
+  consola: Consola;
+}
+
+function motivoDe(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+async function salirSeguro(sesion: Sesion): Promise<void> {
+  try {
+    await sesion.salir();
+  } catch {
+    // Cerrar la sesión local no es motivo para tapar el error real.
+  }
+}
+
+/** Pide una contraseña nueva dos veces y la valida ANTES de tocar cualquier cuenta. */
+async function pedirPasswordNueva(consola: Consola, pregunta: string): Promise<string> {
+  const primera = await consola.pedir(`${pregunta} (mínimo ${LARGO_MINIMO_PASSWORD} caracteres, no se ve al escribir): `, true);
+  if (primera.length < LARGO_MINIMO_PASSWORD) {
+    falla(`La contraseña debe tener al menos ${LARGO_MINIMO_PASSWORD} caracteres.`);
+  }
+  const segunda = await consola.pedir("Repítela para confirmar: ", true);
+  if (primera !== segunda) falla("Las dos contraseñas no coinciden. No se hizo ningún cambio.");
+  return primera;
+}
+
+/** La cuenta existe y es de seguridad; si no, el script no la toca (no cambia claves ni factores ajenos). */
+async function resolverCuentaSeguridad(cuentas: Cuentas, email: string): Promise<string> {
+  const cuenta = await cuentas.buscarPorCorreo(email);
+  if (!cuenta) falla(`No existe ninguna cuenta con el correo ${email}.`);
+  const rol = await cuentas.rolEnAgents(cuenta.id);
+  if (rol !== "seguridad") {
+    falla(
+      `La cuenta ${email} no es de seguridad (rol: ${rol ?? "sin fila en agents"}). Este script solo administra cuentas de seguridad y no la tocó.`,
+    );
+  }
+  return cuenta.id;
+}
+
+/**
+ * Enrola un TOTP en la sesión ya abierta, muestra el secreto y pide el código
+ * hasta `INTENTOS_CODIGO` veces; al final exige `aal2`. Lanza si no lo consigue.
+ */
+async function activarSegundoFactor(consola: Consola, sesion: Sesion): Promise<void> {
+  const factor = await sesion.enrolarTotp();
+  consola.decir("");
+  consola.decir("Segundo factor (aplicación autenticadora). Cárgalo AHORA: el secreto no se vuelve a mostrar.");
+  consola.decir(`  Secreto: ${factor.secreto}`);
+  consola.decir(`  URI otpauth: ${factor.uri}`);
+  consola.decir("");
+
+  let verificado = false;
+  for (let intento = 1; intento <= INTENTOS_CODIGO && !verificado; intento++) {
+    const codigo = (await consola.pedir(`Código de 6 dígitos de la aplicación (intento ${intento} de ${INTENTOS_CODIGO}): `, true)).trim();
+    if (!/^\d{6}$/.test(codigo)) {
+      consola.decir("El código tiene 6 dígitos.");
+      continue;
+    }
+    if (await sesion.verificarTotp(factor.factorId, codigo)) {
+      verificado = true;
+    } else {
+      consola.decir("Ese código no coincide.");
+    }
+  }
+  if (!verificado) {
+    falla(`El código de la aplicación no coincidió en ${INTENTOS_CODIGO} intentos.`);
+  }
+
+  const nivel = await sesion.nivel();
+  if (nivel !== "aal2") {
+    falla(`Tras verificar el código la sesión quedó en ${nivel ?? "ningún nivel"} y no en aal2.`);
+  }
+}
+
+/** Alta: cuenta + rol + segundo factor, todo o nada. */
+export async function altaCuenta(deps: Dependencias, datos: { email: string; nombre: string }): Promise<void> {
+  const { cuentas, consola } = deps;
+  const { email, nombre } = datos;
+
+  // Todo lo que no toca la base va ANTES de crear: así un descuido al teclear no deja nada.
+  const password = await pedirPasswordNueva(consola, `Contraseña de ${email}`);
+
+  const { id } = await cuentas.crear({ email, password, nombre });
+
+  // A partir de acá la cuenta existe SIN segundo factor: si algo falla, se BORRA.
+  try {
+    await cuentas.fijarRolSeguridad(id);
+    const sesion = deps.nuevaSesion();
+    try {
+      await sesion.entrar(email, password);
+      await activarSegundoFactor(consola, sesion);
+    } finally {
+      await salirSeguro(sesion);
+    }
+  } catch (err) {
+    let sufijo = " La cuenta se borró.";
+    try {
+      await cuentas.borrar(id);
+    } catch (errBorrar) {
+      sufijo =
+        ` ¡ATENCIÓN! NO se pudo borrar la cuenta ${id} (${motivoDe(errBorrar)}): existe SIN segundo factor. ` +
+        "Bórrala a mano en Auth antes de seguir.";
+    }
+    throw new ErrorAlta(`${motivoDe(err)}${sufijo}`);
+  }
+
+  consola.decir(`Cuenta de seguridad creada: ${email} (${nombre}), id ${id}, con segundo factor verificado (aal2).`);
+  consola.decir("Conviene crear una SEGUNDA cuenta de seguridad como respaldo de esta.");
+}
+
+/** `--restablecer-2fa`: verifica la contraseña, borra los factores y repite el alta del factor. */
+export async function restablecer2fa(deps: Dependencias, datos: { email: string }): Promise<void> {
+  const { cuentas, consola } = deps;
+  const { email } = datos;
+  const id = await resolverCuentaSeguridad(cuentas, email);
+
+  const actual = await consola.pedir(`Contraseña ACTUAL de ${email} (no se ve al escribir): `, true);
+
+  // Antes de borrar NADA se comprueba que quien teclea conoce la contraseña.
+  const verificacion = deps.nuevaSesion();
+  try {
+    await verificacion.entrar(email, actual);
+  } finally {
+    await salirSeguro(verificacion);
+  }
+
+  const factores = await cuentas.listarFactores(id);
+  const aviso = (motivo: string) =>
+    new ErrorAlta(
+      `${motivo} La cuenta ${email} quedó SIN segundo factor (la base igual la rechaza sin aal2, no puede entrar a /seguridad). ` +
+        `Repite el comando con --restablecer-2fa --email ${email}.`,
+    );
+  try {
+    for (const factorId of factores) {
+      await cuentas.borrarFactor(id, factorId);
+    }
+    consola.decir(`Factores anteriores borrados (${factores.length}).`);
+
+    // Sesión nueva: la anterior quedó atada a los factores que ya no existen.
+    const sesion = deps.nuevaSesion();
+    try {
+      await sesion.entrar(email, actual);
+      await activarSegundoFactor(consola, sesion);
+    } finally {
+      await salirSeguro(sesion);
+    }
+  } catch (err) {
+    throw aviso(motivoDe(err));
+  }
+
+  consola.decir(`Segundo factor restablecido para ${email}.`);
+}
+
+/** `--restablecer-clave`: el permiso de D15 va ANTES de cambiar la clave. */
+export async function restablecerClave(deps: Dependencias, datos: { email: string }): Promise<void> {
+  const { cuentas, consola } = deps;
+  const { email } = datos;
+  const id = await resolverCuentaSeguridad(cuentas, email);
+
+  // La clave se pide ANTES del permiso: este vale 1 minuto y un solo uso.
+  const nueva = await pedirPasswordNueva(consola, `Contraseña NUEVA de ${email}`);
+
+  await cuentas.autorizarClave(id);
+  await cuentas.cambiarClave(id, nueva);
+
+  consola.decir(`Contraseña de ${email} cambiada. Sus sesiones abiertas se cerraron.`);
+}
+
+// ---------------------------------------------------------------------------
+// Adaptadores de producción
+// ---------------------------------------------------------------------------
+
+interface ErrorSupabase {
+  code?: string | null;
+  message?: string | null;
+}
+
+function codigoDe(error: ErrorSupabase | null | undefined): string {
+  return String(error?.code ?? "");
+}
+
+function textoDe(error: ErrorSupabase | null | undefined): string {
+  return error?.message ?? "respuesta vacía";
+}
+
+function esFuncionInexistente(error: ErrorSupabase): boolean {
+  return (
+    ["PGRST202", "42883"].includes(codigoDe(error)) ||
+    /could not find the function|function .* does not exist/i.test(textoDe(error))
+  );
+}
+
+function faltaMigracion(detalle: string): never {
+  return falla(`${detalle} ¿Está aplicada la migración ${MIGRACION}?`);
+}
+
+export function crearCuentas(supabase: SupabaseClient): Cuentas {
+  return {
+    async buscarPorCorreo(email) {
+      // `listUsers` pagina; el correo no tiene filtro propio en esta versión del SDK.
+      const porPagina = 1000;
+      for (let pagina = 1; pagina <= 50; pagina++) {
+        const { data, error } = await supabase.auth.admin.listUsers({ page: pagina, perPage: porPagina });
+        if (error) falla(`No se pudo buscar la cuenta en Auth: ${textoDe(error)}`);
+        const hallado = data.users.find((u) => u.email?.toLowerCase() === email);
+        if (hallado) return { id: hallado.id };
+        if (data.users.length < porPagina) return null;
+      }
+      return null;
+    },
+
+    async crear({ email, password, nombre }) {
+      const { data, error } = await supabase.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        // El rol viaja en `app_metadata` (solo lo escribe el servidor), nunca en `user_metadata`.
+        app_metadata: { role: "seguridad" },
+        user_metadata: { display_name: nombre, full_name: nombre },
+      });
+      if (error || !data.user) {
+        falla(`No se pudo crear la cuenta: ${error ? textoDe(error) : "respuesta vacía de Auth"}`);
+      }
+      return { id: data.user.id };
+    },
+
+    async borrar(id) {
+      const { error } = await supabase.auth.admin.deleteUser(id);
+      if (error) falla(textoDe(error));
+    },
+
+    async fijarRolSeguridad(id) {
+      // GoTrue hace el INSERT con el app_metadata de fábrica y recién después el
+      // UPDATE con el que se le pasó (medido con el alta de caja, 13/10/2026): el
+      // trigger AFTER INSERT puede ver la fila sin el rol. Se fija acá con
+      // service_role (que pasa `enforce_agents_role_guard`) y se lee de vuelta.
+      const { error: errorRol } = await supabase
+        .from("agents")
+        .update({ role: "seguridad", is_active: false })
+        .eq("id", id);
+      if (errorRol) {
+        if (codigoDe(errorRol) === "23514") {
+          faltaMigracion(`La base no admite el rol seguridad (${textoDe(errorRol)}).`);
+        }
+        falla(`No se pudo fijar el rol seguridad: ${textoDe(errorRol)}`);
+      }
+      const { data: fila, error: errorLeer } = await supabase
+        .from("agents")
+        .select("id, role, is_active")
+        .eq("id", id)
+        .maybeSingle();
+      if (errorLeer) falla(`No se pudo leer la fila de agents: ${textoDe(errorLeer)}`);
+      if (!fila) faltaMigracion("La cuenta no tiene fila en agents.");
+      if (fila.role !== "seguridad" || fila.is_active !== false) {
+        faltaMigracion(`La cuenta quedó con role=${fila.role} is_active=${fila.is_active}; se esperaba role=seguridad is_active=false.`);
+      }
+    },
+
+    async rolEnAgents(id) {
+      const { data, error } = await supabase.from("agents").select("role").eq("id", id).maybeSingle();
+      if (error) falla(`No se pudo leer el rol de la cuenta: ${textoDe(error)}`);
+      return (data as { role: string } | null)?.role ?? null;
+    },
+
+    async listarFactores(id) {
+      const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId: id });
+      if (error) falla(`No se pudieron listar los factores: ${textoDe(error)}`);
+      return data.factors.map((f) => f.id);
+    },
+
+    async borrarFactor(id, factorId) {
+      const { error } = await supabase.auth.admin.mfa.deleteFactor({ id: factorId, userId: id });
+      if (error) falla(`No se pudo borrar el factor ${factorId}: ${textoDe(error)}`);
+    },
+
+    async autorizarClave(id) {
+      const { error } = await supabase.rpc("acceso_autorizar_cuenta", {
+        p_agent_id: id,
+        p_nombre: false,
+        p_clave: true,
+      });
+      if (error) {
+        if (esFuncionInexistente(error)) {
+          faltaMigracion("La base no tiene acceso_autorizar_cuenta.");
+        }
+        falla(`La base no dio el permiso para cambiar la clave: ${textoDe(error)}`);
+      }
+    },
+
+    async cambiarClave(id, password) {
+      const { error } = await supabase.auth.admin.updateUserById(id, { password });
+      if (error) falla(`No se pudo cambiar la contraseña: ${textoDe(error)}`);
+    },
+  };
+}
+
+export function crearSesion(anon: SupabaseClient): Sesion {
+  return {
+    async entrar(email, password) {
+      const { error } = await anon.auth.signInWithPassword({ email, password });
+      if (error) {
+        if (codigoDe(error) === "invalid_credentials") falla("El correo o la contraseña no son correctos.");
+        falla(`La cuenta no pudo entrar: ${textoDe(error)}`);
+      }
+    },
+
+    async enrolarTotp() {
+      const { data, error } = await anon.auth.mfa.enroll({ factorType: "totp" });
+      if (error || !data) {
+        if (
+          codigoDe(error) === "mfa_totp_enroll_not_enabled" ||
+          /enroll.*(disabled|not enabled)|totp.*(disabled|not enabled)/i.test(textoDe(error))
+        ) {
+          falla(
+            "TOTP está desactivado en Auth: activa la verificación en dos pasos por TOTP " +
+              "([auth.mfa.totp] enroll_enabled = true y verify_enabled = true en supabase/config.toml; " +
+              "GOTRUE_MFA_TOTP_ENROLL_ENABLED y GOTRUE_MFA_TOTP_VERIFY_ENABLED en el VPS).",
+          );
+        }
+        falla(`No se pudo crear el segundo factor: ${textoDe(error)}`);
+      }
+      return { factorId: data.id, secreto: data.totp.secret, uri: data.totp.uri };
+    },
+
+    async verificarTotp(factorId, codigo) {
+      const { error } = await anon.auth.mfa.challengeAndVerify({ factorId, code: codigo });
+      if (!error) return true;
+      if (
+        ["mfa_verification_failed", "mfa_challenge_expired"].includes(codigoDe(error)) ||
+        /invalid totp code/i.test(textoDe(error))
+      ) {
+        return false;
+      }
+      return falla(`No se pudo verificar el código: ${textoDe(error)}`);
+    },
+
+    async nivel() {
+      const { data, error } = await anon.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (error) falla(`No se pudo leer el nivel de la sesión: ${textoDe(error)}`);
+      return data.currentLevel;
+    },
+
+    async salir() {
+      await anon.auth.signOut();
+    },
+  };
+}
+
+/** Terminal real: un solo `readline` para toda la corrida; con `oculto`, lo tecleado no se repinta. */
+function crearConsola(): { consola: Consola; cerrar: () => void } {
+  let mudo = false;
+  const salida = new Writable({
+    write(chunk, codificacion, siguiente) {
+      if (!mudo) process.stdout.write(chunk, codificacion);
+      siguiente();
+    },
+  });
+  const rl = createInterface({ input: process.stdin, output: salida, terminal: Boolean(process.stdin.isTTY) });
+
+  return {
+    consola: {
+      pedir(pregunta, oculto) {
+        return new Promise((resolver) => {
+          process.stdout.write(pregunta);
+          mudo = oculto;
+          rl.question("", (respuesta) => {
+            mudo = false;
+            if (oculto) process.stdout.write("\n");
+            resolver(respuesta);
+          });
+        });
+      },
+      decir(linea) {
+        console.log(linea);
+      },
+    },
+    cerrar: () => rl.close(),
+  };
+}
+
+async function principal(): Promise<void> {
+  const args = parsearArgumentos(process.argv.slice(2));
+  if (!args.ok) falla(args.error);
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const llaveServicio = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const llaveAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  if (!url) falla("falta NEXT_PUBLIC_SUPABASE_URL en el entorno.");
+  if (!llaveServicio) falla("falta SUPABASE_SERVICE_ROLE_KEY en el entorno.");
+  if (!llaveAnon) falla("falta NEXT_PUBLIC_SUPABASE_ANON_KEY en el entorno.");
+
+  const sinSesion = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
+  const admin = createClient(url, llaveServicio, sinSesion);
+  const { consola, cerrar } = crearConsola();
+
+  const deps: Dependencias = {
+    cuentas: crearCuentas(admin),
+    nuevaSesion: () => crearSesion(createClient(url, llaveAnon, sinSesion)),
+    consola,
+  };
+
+  try {
+    if (args.valor.modo === "alta") await altaCuenta(deps, args.valor);
+    else if (args.valor.modo === "restablecer-2fa") await restablecer2fa(deps, args.valor);
+    else await restablecerClave(deps, args.valor);
+  } finally {
+    cerrar();
+  }
+}
+
+// Solo corre al invocarlo como script, no al importarlo desde el test. Se usa
+// `process.exitCode` y no `process.exit()`: cortar de golpe con una conexión
+// abierta tira un assert de libuv en Windows (y deja el código en 127).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  principal().catch((err: unknown) => {
+    const mensaje = err instanceof Error ? err.message : String(err);
+    console.error(`crear-usuario-seguridad: ${err instanceof ErrorAlta ? "" : "error inesperado: "}${mensaje}`);
+    process.exitCode = 1;
+  });
+}

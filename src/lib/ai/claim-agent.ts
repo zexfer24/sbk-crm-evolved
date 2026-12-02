@@ -29,7 +29,8 @@ export interface ClaimedAgent {
  * (5 + excluidos) para que un pool de 5 lleno de excluidos no oculte a un
  * asesor elegible más allá del quinto puesto. Un excluido nunca se "marca"
  * con `last_assigned_at`: no recibió nada, su turno de reparto sigue igual.
- * Nunca reparte al rol `caja` (filtro en la consulta, no en memoria).
+ * Nunca reparte al rol `caja` ni al rol `seguridad` (filtros en la consulta,
+ * no en memoria).
  * Si todos los activos están excluidos devuelve `null`, igual que sin
  * asesores. Sin `excluir` (o vacío) el comportamiento es el de siempre.
  *
@@ -53,7 +54,10 @@ export async function claimNextAvailableAgent(
     // false y no puede abrir conversaciones. Una cuenta de caja nace
     // `is_active = false`, pero si alguien la activa, repartirle una escalada
     // de WhatsApp la dejaría asignada a quien no puede leerla (lead invisible).
-    .neq("role", "caja");
+    .neq("role", "caja")
+    // La cuenta de los dueños (2/12/2026, D2) tampoco es un asesor: aunque alguien
+    // le ponga `is_active = true`, nunca recibe un chat (la base le niega leerlo).
+    .neq("role", "seguridad");
   if (opciones.area) consulta = consulta.contains("areas", [opciones.area]);
   const { data: candidates } = await consulta
     .order("last_assigned_at", { ascending: true, nullsFirst: true })

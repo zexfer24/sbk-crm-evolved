@@ -75,8 +75,9 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
       .maybeSingle();
     // El rol `caja` (13/10/2026) solo ve el Inventario y no lee conversaciones:
     // su multimedia tampoco. El middleware ya le cierra todo /api; esto es la
-    // segunda barrera.
-    if (!agent || agent.role === "caja") {
+    // segunda barrera. Igual la cuenta `seguridad` (2/12/2026, D2): solo ve
+    // /seguridad, y se rechaza ANTES de crear el cliente admin que firma.
+    if (!agent || agent.role === "caja" || agent.role === "seguridad") {
       log.warn("media.sin_acceso", { userId: sub });
       return NextResponse.json({ error: "Sin acceso." }, { status: 403 });
     }

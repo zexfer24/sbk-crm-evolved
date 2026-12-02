@@ -5,8 +5,14 @@ import type { Area } from "@/lib/seba-v2-config";
 /**
  * `caja` (13/10/2026): cuentas que solo VEN el Inventario. No son asesores: no
  * reciben escaladas, no salen en listas de asignación ni en el roster.
+ *
+ * `seguridad` (2/12/2026, plan "El CRM solo abre en las computadoras del
+ * negocio", D2/D13): la cuenta de los dueños que aprueba equipos desde
+ * `/seguridad`. No es un asesor ni existe para el resto del CRM:
+ * `fetchCurrentAgent` la devuelve como `null` y ninguna lista ni reparto la
+ * incluye. Nunca se otorga desde la app: solo el script del VPS.
  */
-export type AgentRole = "agent" | "supervisor" | "admin" | "caja";
+export type AgentRole = "agent" | "supervisor" | "admin" | "caja" | "seguridad";
 
 /**
  * Lo mínimo para nombrar a un asesor en una fila de lista. Las filas de la
