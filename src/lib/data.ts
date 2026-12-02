@@ -10,6 +10,7 @@ import { normalizeForSearch } from "@/lib/message-search";
 import { mapMessageReading } from "@/lib/media-reading-map";
 import { CRM_TIME_ZONE, currentDayRange } from "@/lib/time-zone";
 import { failureReason } from "@/lib/whatsapp/failure-reason";
+import { subDelToken } from "@/lib/supabase/claims-del-token";
 import { mapProduct, PRODUCT_SELECT, type RawProduct } from "@/lib/inventory-data";
 // Entrega 2 de Seba v2 (16/11/2026): import aparte, en su propia línea, para no tocar el bloque de abajo.
 import type { PaymentMethodConfig, PaymentMethodCurrency } from "@/lib/payment-methods";
@@ -3239,11 +3240,17 @@ export async function fetchBusinessHours(supabase: SupabaseClient): Promise<Busi
  * es una llamada a GoTrue de ~841 ms de media (medido: 300 ms–3,5 s, 53–82 %
  * de un núcleo) en cada carga de página.
  *
- * No es más débil: el id de la cookie solo se usa para CONSULTAR, y esa
- * consulta viaja con el mismo token a PostgREST, que verifica su firma y
- * aplica RLS. Con una cookie inventada la consulta se rechaza y no vuelve
- * ninguna fila; con una cookie legítima, `sub` no se puede cambiar sin
- * romper la firma. El agente que se devuelve sale de la base, no del token.
+ * CORREGIDO el 2/12/2026 (T0, plan "Acceso por equipo autorizado"): este
+ * comentario decía "no es más débil" y usaba `session.user.id`. Era falso: el
+ * objeto `user` es JSON de la cookie, que el usuario puede editar, y
+ * `agents_select_all` le deja leer cualquier fila de `agents` — con su token
+ * legítimo y el id de un admin editado, esta función devolvía al admin y las
+ * rutas con service role lo obedecían. Ahora el id sale del `sub` del
+ * `access_token` (`subDelToken`): va firmado, y la consulta de abajo viaja con
+ * ese mismo token a PostgREST, que verifica la firma; un token alterado no
+ * devuelve ninguna fila. Aquí no se verifica la firma (costaría la llamada a
+ * GoTrue que se quitó). Sin sesión o con un token ilegible: `null`, sin
+ * consultar. El agente que se devuelve sale de la base, no del token.
  */
 export async function fetchCurrentAgent(supabase: SupabaseClient): Promise<Agent | null> {
   const {
@@ -3251,10 +3258,13 @@ export async function fetchCurrentAgent(supabase: SupabaseClient): Promise<Agent
   } = await supabase.auth.getSession();
   if (!session) return null;
 
+  const sub = subDelToken(session.access_token);
+  if (!sub) return null;
+
   const { data, error } = await supabase
     .from("agents")
     .select("id, display_name, full_name, avatar_url, role, is_active")
-    .eq("id", session.user.id)
+    .eq("id", sub)
     .maybeSingle();
 
   if (error) throw error;

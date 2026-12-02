@@ -1,4 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { tokenDePrueba } from "@/lib/supabase/token-de-prueba";
+
+// T0 (2/12/2026): la identidad sale del `sub` del access_token, no de `user.id`.
+const AGENTE = "11111111-1111-4111-8111-111111111111";
+const ADMIN = "22222222-2222-4222-8222-222222222222";
 
 /**
  * Caracterización de `/api/media/[...path]`: el único portón del bucket
@@ -16,7 +21,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 type MaybeSingleResult = { data: { id: string; role?: string } | null; error: { message: string } | null };
 type SignedUrlResult = { data: { signedUrl: string } | null; error: { message: string } | null };
 
-let sessionValue: { user: { id: string } } | null;
+let sessionValue: { access_token?: string; user: { id: string } } | null;
 let agentQueryResult: MaybeSingleResult;
 /** Argumentos con los que se llamó `.eq(...)` sobre `agents`. */
 const agentEqCalls: Array<[string, unknown]> = [];
@@ -104,8 +109,8 @@ function callGet(path: string[]) {
 }
 
 beforeEach(() => {
-  sessionValue = { user: { id: "agent-1" } };
-  agentQueryResult = { data: { id: "agent-1" }, error: null };
+  sessionValue = { access_token: tokenDePrueba({ sub: AGENTE }), user: { id: AGENTE } };
+  agentQueryResult = { data: { id: AGENTE }, error: null };
   signedUrlResult = {
     data: {
       signedUrl:
@@ -122,6 +127,27 @@ beforeEach(() => {
 });
 
 describe("GET /api/media/[...path] — el único portón del bucket privado", () => {
+  it("con user.id editado al de un admin consulta y registra el sub del token, no el de la cookie", async () => {
+    sessionValue = { access_token: tokenDePrueba({ sub: AGENTE }), user: { id: ADMIN } };
+    agentQueryResult = { data: null, error: null };
+
+    await callGet(["conv-1", "wamid.abc.jpg"]);
+
+    expect(agentEqCalls).toEqual([["id", AGENTE]]);
+    expect(logCalls).toContainEqual({ level: "warn", event: "media.sin_acceso", context: { userId: AGENTE } });
+  });
+
+  it("con un token ilegible responde 401 como sin sesión, sin consultar ni firmar", async () => {
+    sessionValue = { access_token: "basura", user: { id: ADMIN } };
+
+    const res = await callGet(["conv-1", "wamid.abc.jpg"]);
+
+    expect(res.status).toBe(401);
+    expect(agentEqCalls).toHaveLength(0);
+    expect(createAdminClientMock).not.toHaveBeenCalled();
+    expect(logCalls).toContainEqual({ level: "warn", event: "media.sin_sesion", context: undefined });
+  });
+
   it("sin sesión responde 401 y no instancia el cliente admin: nada se firma", async () => {
     sessionValue = null;
 
@@ -144,7 +170,7 @@ describe("GET /api/media/[...path] — el único portón del bucket privado", ()
   // el multimedia de un chat tampoco. El middleware ya le da 403 a todo /api;
   // esta es la segunda barrera, por si alguna vez se afloja la primera.
   it("una cuenta de caja recibe 403 sin firmar nada", async () => {
-    agentQueryResult = { data: { id: "agent-1", role: "caja" }, error: null };
+    agentQueryResult = { data: { id: AGENTE, role: "caja" }, error: null };
 
     const res = await callGet(["conv-1", "wamid.abc.jpg"]);
 
@@ -164,7 +190,7 @@ describe("GET /api/media/[...path] — el único portón del bucket privado", ()
   it("consulta agents por el id de la sesión, no por uno elegido por quien pide", async () => {
     await callGet(["conv-1", "wamid.abc.jpg"]);
 
-    expect(agentEqCalls).toContainEqual(["id", "agent-1"]);
+    expect(agentEqCalls).toContainEqual(["id", AGENTE]);
   });
 
   it("camino feliz: 307 con Location = la URL firmada, firmada sobre whatsapp-media con TTL 60", async () => {
@@ -220,7 +246,7 @@ describe("GET /api/media/[...path] — el único portón del bucket privado", ()
       expect(logCalls).toContainEqual({
         level: "warn",
         event: "media.sin_acceso",
-        context: { userId: "agent-1" },
+        context: { userId: AGENTE },
       });
     });
 

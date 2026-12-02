@@ -3,6 +3,10 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, act } from "@testing-library/react";
 import { AssignmentNotifier } from "@/components/assignment-notifier";
 import { resetAssignmentNoticeDedupe } from "@/lib/assignment-notice";
+import { tokenDePrueba } from "@/lib/supabase/token-de-prueba";
+
+/** UUID del asesor del fake: `subDelToken` exige forma de UUID. */
+const AGENTE_UNO = "11111111-1111-4111-8111-111111111111";
 
 type RealtimeEvent = "INSERT" | "UPDATE" | "DELETE";
 type ChannelHandler = (payload: { eventType: RealtimeEvent; new: Record<string, unknown> }) => void;
@@ -47,7 +51,11 @@ interface FakeChannel {
 function createFakeSupabase() {
   const channels = new Map<string, FakeChannel>();
 
-  const session: { user: { id: string } } | null = { user: { id: "agente-1" } };
+  // T0 (2/12/2026): `fetchCurrentAgent` toma el id del `sub` del access_token, no de `user.id`.
+  const session: { access_token: string; user: { id: string } } | null = {
+    access_token: tokenDePrueba({ sub: AGENTE_UNO }),
+    user: { id: AGENTE_UNO },
+  };
   // Rol del usuario que mira la pantalla (T10b-5): el aviso de demora solo es
   // para supervisor/admin. Antes de esta tarea el fake ni lo modelaba
   // ("agente" no es un rol válido), y el aviso de asignación no lo mira.
@@ -180,13 +188,13 @@ vi.mock("@heroui/react", () => ({
   toast: (...args: unknown[]) => toastMock(...args),
 }));
 
-/** Fila de traspaso `escalada` para "agente-1", como la escribe `escalateConversation`. */
+/** Fila de traspaso `escalada` para el asesor del fake, como la escribe `escalateConversation`. */
 function escaladaHandoff(overrides: Record<string, unknown> = {}) {
   return {
     id: "handoff-1",
     conversation_id: "conv-1",
     to_kind: "human",
-    to_id: "agente-1",
+    to_id: AGENTE_UNO,
     reason: "escalada",
     ...overrides,
   };
@@ -400,7 +408,7 @@ describe("AssignmentNotifier", () => {
       await flush();
 
       act(() => {
-        fake.trigger("conversation_handoffs", "INSERT", demoraSinAsesorHandoff({ to_id: "agente-1" }));
+        fake.trigger("conversation_handoffs", "INSERT", demoraSinAsesorHandoff({ to_id: AGENTE_UNO }));
       });
       await flush();
 
@@ -463,7 +471,7 @@ describe("AssignmentNotifier", () => {
       await flush();
 
       act(() => {
-        fake.trigger("conversation_handoffs", "INSERT", demoraSinAsesorHandoff({ to_id: "agente-1" }));
+        fake.trigger("conversation_handoffs", "INSERT", demoraSinAsesorHandoff({ to_id: AGENTE_UNO }));
       });
       await flush();
 

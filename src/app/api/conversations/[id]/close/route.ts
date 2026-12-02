@@ -26,12 +26,20 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     return NextResponse.json({ error: "No autenticado." }, { status: 401 });
   }
 
-  const { error: updateError } = await supabase
+  // `.select("id")` porque un UPDATE que la RLS bloquea, o sobre un chat que
+  // no existe, afecta 0 filas SIN error (T0, 2/12/2026): antes se daba por
+  // hecho, se escribía el evento de sistema y `recordHandoff` dejaba un
+  // traspaso con el cliente admin sobre una conversación que nunca cambió.
+  const { data: afectadas, error: updateError } = await supabase
     .from("conversations")
     .update({ status: "closed" })
-    .eq("id", conversationId);
+    .eq("id", conversationId)
+    .select("id");
   if (updateError) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
+  }
+  if (!afectadas || afectadas.length === 0) {
+    return NextResponse.json({ error: "No existe esa conversación." }, { status: 404 });
   }
 
   const { error: eventError } = await supabase.from("messages").insert({

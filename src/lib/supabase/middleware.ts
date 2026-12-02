@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import type { Session } from "@supabase/supabase-js";
+import { rolDeAppMetadata } from "@/lib/supabase/claims-del-token";
 import { NextResponse, type NextRequest } from "next/server";
 
 // ---------------------------------------------------------------------------
@@ -42,6 +43,15 @@ import { NextResponse, type NextRequest } from "next/server";
 // GoTrue, alcanza. El rol viaja en `app_metadata.role` (los usuarios de caja se
 // crean con la Admin API con ese metadata; `app_metadata` solo lo escribe el
 // servidor, el usuario no puede cambiárselo).
+//
+// CORREGIDO el 2/12/2026 (T0, plan "Acceso por equipo autorizado"): `esCaja`
+// leía `session.user.app_metadata`, que es JSON de la cookie y el usuario
+// puede editar — una caja se quitaba la marca y llegaba a /api y a las páginas
+// de conversaciones. Ahora lee `app_metadata.role` de las claims del
+// `access_token` (GoTrue lo incluye en el token como claim estándar). La firma
+// NO se verifica acá, y está bien: un token alterado lo rechaza PostgREST en la
+// primera consulta; editar las claims no da acceso a ningún dato, solo cambia
+// a qué página redirige este portón de navegación.
 // ---------------------------------------------------------------------------
 
 /** Prefijos de ruta de la sección y de los estáticos que una cuenta de caja puede pedir. */
@@ -62,7 +72,7 @@ export function rutaPermitidaParaCaja(pathname: string): boolean {
 }
 
 function esCaja(session: Session | null): boolean {
-  return session?.user?.app_metadata?.role === "caja";
+  return rolDeAppMetadata(session?.access_token) === "caja";
 }
 
 export async function updateSession(request: NextRequest) {

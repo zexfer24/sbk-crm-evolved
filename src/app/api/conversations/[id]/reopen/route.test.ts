@@ -12,6 +12,7 @@ interface FakeAgent {
 }
 
 let currentAgent: FakeAgent | null;
+let conversacionExiste = true;
 
 vi.mock("@/lib/data", () => ({
   fetchCurrentAgent: vi.fn(async () => currentAgent),
@@ -27,10 +28,15 @@ function createFakeSessionClient() {
         return {
           update(patch: Record<string, unknown>) {
             return {
-              eq: async (_col: string, id: string) => {
-                conversationUpdates.push({ id, patch });
-                return { error: null };
-              },
+              eq: (_col: string, id: string) => ({
+                // T0 (2/12/2026): el UPDATE pide `.select("id")` para saber cuántas filas tocó;
+                // un chat inexistente (o que la RLS no deja ver) afecta 0 y no es un éxito.
+                select: async () => {
+                  conversationUpdates.push({ id, patch });
+                  const afectadas = conversacionExiste ? [{ id }] : [];
+                  return { data: afectadas, error: null };
+                },
+              }),
             };
           },
         };
@@ -54,17 +60,17 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const handoffCalls: Record<string, unknown>[] = [];
 
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    rpc: async (fn: string, params?: Record<string, unknown>) => {
-      if (fn === "record_handoff") {
-        handoffCalls.push(params ?? {});
-        return { data: "handoff-1", error: null };
-      }
-      throw new Error(`RPC inesperada en el test: ${fn}`);
-    },
-  }),
+const createAdminClientMock = vi.fn(() => ({
+  rpc: async (fn: string, params?: Record<string, unknown>) => {
+    if (fn === "record_handoff") {
+      handoffCalls.push(params ?? {});
+      return { data: "handoff-1", error: null };
+    }
+    throw new Error(`RPC inesperada en el test: ${fn}`);
+  },
 }));
+
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => createAdminClientMock() }));
 
 import { POST } from "./route";
 
@@ -85,9 +91,11 @@ beforeEach(() => {
     role: "agent",
     isActive: true,
   };
+  conversacionExiste = true;
   conversationUpdates.length = 0;
   insertedEvents.length = 0;
   handoffCalls.length = 0;
+  createAdminClientMock.mockClear();
 });
 
 describe("POST /api/conversations/[id]/reopen", () => {
@@ -126,5 +134,16 @@ describe("POST /api/conversations/[id]/reopen", () => {
       p_reason: "reabierta_por_asesor",
       p_created_by: "user",
     });
+  });
+  it("un chat inexistente responde 404 y no deja evento, traspaso ni cliente admin", async () => {
+    conversacionExiste = false;
+
+    const res = await POST(fakeRequest(), ctx("no-existe"));
+
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "No existe esa conversación." });
+    expect(insertedEvents).toHaveLength(0);
+    expect(handoffCalls).toHaveLength(0);
+    expect(createAdminClientMock).not.toHaveBeenCalled();
   });
 });

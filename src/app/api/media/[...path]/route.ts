@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { MEDIA_BUCKET } from "@/lib/storage";
 import { errorText, log } from "@/lib/log";
+import { subDelToken } from "@/lib/supabase/claims-del-token";
 
 // ---------------------------------------------------------------------------
 // Sirve el multimedia de WhatsApp con la sesión del CRM por delante.
@@ -45,14 +46,22 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
     //
     // El portón no se movió de sitio: lo que autoriza es la consulta de abajo,
     // que viaja a PostgREST con este mismo token. Si el token no está firmado,
-    // PostgREST la rechaza y no vuelve ninguna fila -> 403. Y `sub` no se puede
-    // cambiar sin romper la firma, así que el id que se consulta es el del
-    // dueño de la sesión y no uno elegido por quien pide.
+    // PostgREST la rechaza y no vuelve ninguna fila -> 403.
+    //
+    // CORREGIDO el 2/12/2026 (T0, plan "Acceso por equipo autorizado"): este
+    // comentario afirmaba que el id consultado era el del dueño de la sesión
+    // porque "`sub` no se puede cambiar sin romper la firma". Cierto del
+    // `sub` del token, falso de `session.user.id`, que es JSON de la cookie y
+    // el usuario puede editar: con su token legítimo y el id de otro, la
+    // consulta devolvía la fila ajena. Ahora el id sale del `sub` del
+    // access_token (`subDelToken`, firmado; la firma la verifica PostgREST) y
+    // un token ilegible cuenta como no tener sesión.
     const {
       data: { session },
     } = await supabase.auth.getSession();
 
-    if (!session) {
+    const sub = session ? subDelToken(session.access_token) : null;
+    if (!session || !sub) {
       log.warn("media.sin_sesion");
       return NextResponse.json({ error: "No autenticado." }, { status: 401 });
     }
@@ -62,13 +71,13 @@ export async function GET(_request: Request, context: { params: Promise<{ path: 
     const { data: agent } = await supabase
       .from("agents")
       .select("id, role")
-      .eq("id", session.user.id)
+      .eq("id", sub)
       .maybeSingle();
     // El rol `caja` (13/10/2026) solo ve el Inventario y no lee conversaciones:
     // su multimedia tampoco. El middleware ya le cierra todo /api; esto es la
     // segunda barrera.
     if (!agent || agent.role === "caja") {
-      log.warn("media.sin_acceso", { userId: session.user.id });
+      log.warn("media.sin_acceso", { userId: sub });
       return NextResponse.json({ error: "Sin acceso." }, { status: 403 });
     }
 

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { tokenDePrueba } from "@/lib/supabase/token-de-prueba";
 
 /**
  * El portón de las páginas, y lo que cuesta abrirlo.
@@ -30,7 +31,19 @@ function pedir(path: string, opciones: { cookieSupabase?: boolean } = {}) {
 
 const conSesion = { data: { session: { user: { id: "agent-1" } } } };
 // La cuenta de caja (13/10/2026) viaja con `app_metadata.role = 'caja'` en el JWT.
-const conSesionCaja = { data: { session: { user: { id: "caja-1", app_metadata: { role: "caja" } } } } };
+const conSesionCaja = {
+  data: {
+    session: {
+      // T0 (2/12/2026): el rol sale del access_token firmado, no de `session.user` (editable en la cookie).
+      access_token: tokenDePrueba({ sub: "22222222-2222-4222-8222-222222222222", app_metadata: { role: "caja" } }),
+      user: { id: "caja-1", app_metadata: { role: "caja" } },
+    },
+  },
+};
+// Una caja que se quitó la marca editando el `user` de su cookie; el token sigue diciendo `caja`.
+const cajaConUserEditado = {
+  data: { session: { ...conSesionCaja.data.session, user: { id: "caja-1", app_metadata: {} } } },
+};
 
 beforeEach(() => {
   createServerClientMock.mockClear();
@@ -139,7 +152,12 @@ describe("updateSession — el rol caja solo ve el Inventario", () => {
 
   it("un asesor sigue entrando a /inbox", async () => {
     getSessionMock.mockResolvedValue({
-      data: { session: { user: { id: "a1", app_metadata: { role: "agent" } } } },
+      data: {
+        session: {
+          access_token: tokenDePrueba({ sub: "a1", app_metadata: { role: "agent" } }),
+          user: { id: "a1", app_metadata: { role: "agent" } },
+        },
+      },
     });
 
     const response = await pedir("/inbox");
@@ -153,6 +171,40 @@ describe("updateSession — el rol caja solo ve el Inventario", () => {
     const response = await pedir("/login");
 
     expect(new URL(response.headers.get("location")!).pathname).toBe("/");
+  });
+});
+
+describe("updateSession — el rol sale del token, no de la cookie editable", () => {
+  it("caja con user.app_metadata editado: en /api sigue siendo 403", async () => {
+    getSessionMock.mockResolvedValue(cajaConUserEditado);
+
+    const response = await pedir("/api/messages/send", { cookieSupabase: true });
+
+    expect(response.status).toBe(403);
+  });
+
+  it("caja con user.app_metadata editado: en /inbox sigue yendo a /inventario", async () => {
+    getSessionMock.mockResolvedValue(cajaConUserEditado);
+
+    const response = await pedir("/inbox");
+
+    expect(response.status).toBe(307);
+    expect(new URL(response.headers.get("location")!).pathname).toBe("/inventario");
+  });
+
+  it("un asesor que se pone app_metadata.role=caja en su cookie NO queda como caja", async () => {
+    getSessionMock.mockResolvedValue({
+      data: {
+        session: {
+          access_token: tokenDePrueba({ sub: "a1", app_metadata: { role: "agent" } }),
+          user: { id: "a1", app_metadata: { role: "caja" } },
+        },
+      },
+    });
+
+    const response = await pedir("/inbox");
+
+    expect(response.status).toBe(200);
   });
 });
 
