@@ -689,6 +689,19 @@ jobs:
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/bcv_fetch_status.sql
 
+      # 20261202010000 (2/12/2026): el acceso por equipo. Como `authenticated` con
+      # claims de verdad, prueba que sin equipo aprobado y vigente no hay filas en
+      # mensajes/contactos/productos/agentes (con la exigencia encendida), que apagada
+      # nada cambia, la memoria del rol por transacción, el rol seguridad con TOTP de
+      # menos de 12 h, el bloqueo de cuentas (y que una bloqueada no vuelve al reparto),
+      # el permiso de un solo uso para cambiar contraseñas y los privilegios de cada
+      # función. Termina en rollback.
+      - name: acceso_por_equipo -- el CRM solo abre en equipos autorizados
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \r
+            -v ON_ERROR_STOP=1 \r
+            -f supabase/tests/acceso_por_equipo.sql
+
       # A2 T7, plan "Seba no cotiza lo que no es" (30/9/2026): el ARNÉS del
       # catálogo. Corre el `buildCatalogTool` REAL de Seba sobre los ~149 casos de
       # `casos-a2.ts` contra la base que este mismo job acaba de reconstruir desde

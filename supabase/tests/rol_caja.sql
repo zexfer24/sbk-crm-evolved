@@ -371,7 +371,9 @@ end $$;
 
 select pg_temp.esperar('asesor: update weight_kg', pg_temp.probar($q$update public.products set weight_kg = 2.5 where id = 'e9e9e9e9-1000-0000-0000-000000000001'$q$), '^filas=1$');
 select pg_temp.esperar('asesor: update price (candado de products)', pg_temp.probar($q$update public.products set price = 1 where id = 'e9e9e9e9-1000-0000-0000-000000000001'$q$), '^(filas=0|error 42501)');
-select pg_temp.esperar('asesor: edita su fila', pg_temp.probar($q$update public.agents set display_name = 'Agente 1 editado' where id = 'e9e9e9e9-0000-0000-0000-0000000000a1'$q$), '^filas=1$');
+-- 2/12/2026 (acceso por equipo, D17): el nombre visible ya no se cambia desde el
+-- CRM, así que "edita su fila" se mide con una columna que sí puede editar.
+select pg_temp.esperar('asesor: edita su fila', pg_temp.probar($q$update public.agents set avatar_url = 'https://x.test/a.png' where id = 'e9e9e9e9-0000-0000-0000-0000000000a1'$q$), '^filas=1$');
 select pg_temp.esperar('asesor: se asciende a caja (ni a nada)', pg_temp.probar($q$update public.agents set role = 'caja' where id = 'e9e9e9e9-0000-0000-0000-0000000000a1'$q$), '^error 42501');
 select pg_temp.esperar('asesor: sube archivo a whatsapp-media', pg_temp.probar($q$insert into storage.objects (bucket_id, name) values ('whatsapp-media', 'caja-prueba/asesor.txt')$q$), '^filas=1$');
 select pg_temp.esperar('asesor: tarifa_mrw_usd', (select 'valor=' || coalesce(public.tarifa_mrw_usd(1.0)::text, 'null')), '^valor=[0-9]');

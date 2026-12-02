@@ -29,7 +29,7 @@
 --   d. Un usuario nuevo nace con las cuatro áreas.
 --   e. `areas` con un valor ajeno -> 23514; `'{}'` entra.
 --   f. Asesor: no cambia SUS áreas (mensaje del trigger, 42501), tampoco las de
---      otro (0 filas); sí su display_name; re-escribir las mismas áreas no es
+--      otro (0 filas); sí su avatar_url (el display_name ya no, D17); re-escribir las mismas áreas no es
 --      un cambio.
 --   g. Supervisor y service_role sí cambian áreas.
 --   h. `conversations`: escalation_area y seba_pedido con sus CHECK.
@@ -283,8 +283,11 @@ select pg_temp.esperar('f: A cambia SUS áreas',
 select pg_temp.esperar('f: A cambia las áreas de B',
   $q$update public.agents set areas = '{pagos}' where id = 'e3e3f0a0-0000-0000-0000-0000000000a2'$q$,
   '^filas=0$');
-select pg_temp.esperar('f: A cambia su display_name',
-  $q$update public.agents set display_name = 'A editado' where id = 'e3e3f0a0-0000-0000-0000-0000000000a1'$q$,
+-- 2/12/2026 (acceso por equipo, D17): el display_name ya no se cambia desde el
+-- CRM; la intención de este caso (la guarda de áreas no frena otras columnas
+-- propias) se mide con avatar_url.
+select pg_temp.esperar('f: A cambia su avatar_url',
+  $q$update public.agents set avatar_url = 'https://x.test/a.png' where id = 'e3e3f0a0-0000-0000-0000-0000000000a1'$q$,
   '^filas=1$');
 select pg_temp.esperar('f: A re-escribe sus mismas áreas (sin cambio real)',
   $q$update public.agents set areas = areas where id = 'e3e3f0a0-0000-0000-0000-0000000000a1'$q$,

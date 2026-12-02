@@ -34,6 +34,242 @@ export type Database = {
   }
   public: {
     Tables: {
+      acceso_config: {
+        Row: {
+          // T1 (2/12/2026, migración 20261202010000): acceso por equipo. RLS activa SIN políticas;
+          // solo service_role la toca directo, el resto pasa por las RPC acceso_* / vincular_equipo.
+          cambiado_en: string
+          cambiado_por: string | null
+          exigir: boolean
+          id: number
+        }
+        Insert: {
+          cambiado_en?: string
+          cambiado_por?: string | null
+          exigir?: boolean
+          id: number
+        }
+        Update: {
+          cambiado_en?: string
+          cambiado_por?: string | null
+          exigir?: boolean
+          id?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_config_cambiado_por_fkey"
+            columns: ["cambiado_por"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acceso_cuentas_bloqueadas: {
+        Row: {
+          agent_id: string
+          bloqueada_en: string
+          bloqueada_por: string | null
+        }
+        Insert: {
+          agent_id: string
+          bloqueada_en?: string
+          bloqueada_por?: string | null
+        }
+        Update: {
+          agent_id?: string
+          bloqueada_en?: string
+          bloqueada_por?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_cuentas_bloqueadas_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: true
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceso_cuentas_bloqueadas_bloqueada_por_fkey"
+            columns: ["bloqueada_por"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acceso_equipos: {
+        Row: {
+          aprobado_en: string | null
+          aprobado_por: string | null
+          codigo: string
+          creado_en: string
+          estado: string
+          huella: string
+          id: string
+          llave_publica: Json
+          navegador: string | null
+          nombre: string | null
+          pedido_por: string | null
+          revocado_en: string | null
+          sistema: string | null
+          tipo: string
+          ultima_ip: string | null
+          ultimo_agente: string | null
+          visto_en: string | null
+        }
+        Insert: {
+          aprobado_en?: string | null
+          aprobado_por?: string | null
+          codigo: string
+          creado_en?: string
+          estado?: string
+          huella: string
+          id?: string
+          llave_publica: Json
+          navegador?: string | null
+          nombre?: string | null
+          pedido_por?: string | null
+          revocado_en?: string | null
+          sistema?: string | null
+          tipo?: string
+          ultima_ip?: string | null
+          ultimo_agente?: string | null
+          visto_en?: string | null
+        }
+        Update: {
+          aprobado_en?: string | null
+          aprobado_por?: string | null
+          codigo?: string
+          creado_en?: string
+          estado?: string
+          huella?: string
+          id?: string
+          llave_publica?: Json
+          navegador?: string | null
+          nombre?: string | null
+          pedido_por?: string | null
+          revocado_en?: string | null
+          sistema?: string | null
+          tipo?: string
+          ultima_ip?: string | null
+          ultimo_agente?: string | null
+          visto_en?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_equipos_pedido_por_fkey"
+            columns: ["pedido_por"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceso_equipos_aprobado_por_fkey"
+            columns: ["aprobado_por"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceso_equipos_ultimo_agente_fkey"
+            columns: ["ultimo_agente"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acceso_eventos: {
+        Row: {
+          // Sin llaves foráneas a propósito: el historial sobrevive al borrado de la cuenta o el equipo.
+          accion: string
+          actor: string | null
+          agent_id: string | null
+          detalle: Json
+          en: string
+          equipo_id: string | null
+          id: number
+        }
+        Insert: {
+          accion: string
+          actor?: string | null
+          agent_id?: string | null
+          detalle?: Json
+          en?: string
+          equipo_id?: string | null
+          id?: number
+        }
+        Update: {
+          accion?: string
+          actor?: string | null
+          agent_id?: string | null
+          detalle?: Json
+          en?: string
+          equipo_id?: string | null
+          id?: number
+        }
+        Relationships: []
+      }
+      acceso_permisos_clave: {
+        Row: {
+          agent_id: string
+          vence_en: string
+        }
+        Insert: {
+          agent_id: string
+          vence_en: string
+        }
+        Update: {
+          agent_id?: string
+          vence_en?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_permisos_clave_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: true
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acceso_sesiones: {
+        Row: {
+          agent_id: string
+          equipo_id: string
+          session_id: string
+          valido_hasta: string
+        }
+        Insert: {
+          agent_id: string
+          equipo_id: string
+          session_id: string
+          valido_hasta: string
+        }
+        Update: {
+          agent_id?: string
+          equipo_id?: string
+          session_id?: string
+          valido_hasta?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_sesiones_equipo_id_fkey"
+            columns: ["equipo_id"]
+            isOneToOne: false
+            referencedRelation: "acceso_equipos"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceso_sesiones_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_settings: {
         Row: {
           ai_globally_enabled: boolean
@@ -2573,6 +2809,23 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      // T1 (2/12/2026, migración 20261202010000): acceso por equipo. Las formas de los
+      // jsonb están documentadas en la cabecera de la migración.
+      acceso_aprobar_equipo: { Args: { p_equipo_id: string; p_nombre: string }; Returns: Json }
+      acceso_autorizar_cuenta: {
+        Args: { p_agent_id: string; p_clave: boolean; p_nombre: boolean }
+        Returns: Json
+      }
+      acceso_bloquear_cuenta: { Args: { p_agent_id: string; p_bloquear: boolean }; Returns: Json }
+      acceso_estado_de: { Args: { p_agent_id: string; p_session_id: string }; Returns: Json }
+      acceso_exigir: { Args: { p_exigir: boolean }; Returns: Json }
+      acceso_ok: { Args: never; Returns: boolean }
+      acceso_panel: { Args: never; Returns: Json }
+      acceso_renombrar_equipo: { Args: { p_equipo_id: string; p_nombre: string }; Returns: Json }
+      acceso_revocar_equipo: { Args: { p_equipo_id: string }; Returns: Json }
+      acceso_rol: { Args: never; Returns: string }
+      es_seguridad: { Args: never; Returns: boolean }
+      estado_de_acceso: { Args: never; Returns: Json }
       agent_can_run: { Args: never; Returns: boolean }
       agent_day_summary: {
         Args: { p_from: string; p_to: string }
@@ -2907,6 +3160,20 @@ export type Database = {
           contact_id: string | null
           items: Json
         }[]
+      }
+      // T1 (2/12/2026, 20261202010000): solo service_role; la llama /api/acceso al vincular.
+      vincular_equipo: {
+        Args: {
+          p_agent_id: string
+          p_huella: string
+          p_ip: string
+          p_llave: Json
+          p_navegador: string
+          p_session_id: string
+          p_sistema: string
+          p_tipo: string
+        }
+        Returns: Json
       }
       whatsapp_status_rank: { Args: { status: string }; Returns: number }
     }

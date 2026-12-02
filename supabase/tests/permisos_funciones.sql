@@ -87,7 +87,10 @@ begin
     from pg_proc p
     where p.pronamespace = 'public'::regnamespace
       and p.prosecdef = true
-      and p.proname not in ('is_agent', 'is_supervisor_or_admin') -- lista blanca, ver LA TRAMPA arriba
+      -- `acceso_ok` y `acceso_rol` (2/12/2026, acceso por equipo): la llaman is_agent()/is_supervisor_or_admin()/
+      -- can_read_inventory() desde políticas TO public, así que, igual que ellas, tiene que
+      -- poder ejecutarla anon.
+      and p.proname not in ('is_agent', 'is_supervisor_or_admin', 'acceso_ok', 'acceso_rol') -- lista blanca, ver LA TRAMPA arriba
       and has_function_privilege('anon', p.oid, 'EXECUTE')
   loop
     infractoras := infractoras || format(E'\n  - public.%I(%s) — ejecutable por anon', r.proname, r.argumentos);

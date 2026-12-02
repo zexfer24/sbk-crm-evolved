@@ -95,9 +95,12 @@ select pg_temp.esperar('(a) A: role -> agent (el mismo, sin cambio)',
   $q$update public.agents set role = 'agent' where id = 'a7a7a7a7-0000-0000-0000-00000000000a'$q$,
   '^filas=1$');
 
-select pg_temp.esperar('(b) A: display_name propio',
+-- 2/12/2026 (acceso por equipo, D17): antes esto afectaba 1 fila; desde la
+-- migración 20261202010000 el nombre visible no lo cambia nadie desde el CRM
+-- (lo rechaza `enforce_agents_role_guard`, 42501, con su propio mensaje).
+select pg_temp.esperar('(b) A: display_name propio ya no se cambia (D17)',
   $q$update public.agents set display_name = 'A editado' where id = 'a7a7a7a7-0000-0000-0000-00000000000a'$q$,
-  '^filas=1$');
+  '^error 42501: El nombre visible de una cuenta no se cambia desde el CRM');
 select pg_temp.esperar('(b) A: is_active propio',
   $q$update public.agents set is_active = false where id = 'a7a7a7a7-0000-0000-0000-00000000000a'$q$,
   '^filas=1$');

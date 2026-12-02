@@ -61,7 +61,18 @@ import { describe, expect, it } from "vitest";
 
 const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 
-// Las 43 funciones `security definer` conocidas (42 + ventas_saint_para_reproduccion,
+// Las 58 funciones `security definer` conocidas (43 + las 15 de 20261202010000,
+// 2/12/2026, «El CRM solo abre en las computadoras del negocio»: acceso_ok,
+// acceso_rol, acceso_bloqueada_no_reparto (trigger sobre agents: nadie lo ejecuta),
+// es_seguridad, estado_de_acceso, acceso_estado_de, vincular_equipo,
+// acceso_panel, acceso_aprobar_equipo, acceso_renombrar_equipo,
+// acceso_revocar_equipo, acceso_exigir, acceso_bloquear_cuenta,
+// acceso_autorizar_cuenta y acceso_guardia_clave; todas con los dos revokes y su
+// grant explícito. `acceso_ok` y `acceso_rol` SÍ quedan ejecutable por anon, como is_agent():
+// la llaman desde políticas TO public. A diferencia de ellas NO entra a
+// LISTA_BLANCA de este guardián —que mira los revokes escritos— porque sí los
+// escribe y luego le concede el grant; la lista blanca del SQL
+// `supabase/tests/permisos_funciones.sql` sí la nombra). Las 43 anteriores: 42 + ventas_saint_para_reproduccion,
 // 20261130010000, 30/11/2026: lee `liminal.saint_borradores` `creado` para el
 // generador de casos de reproducción; solo service_role, los dos revokes). Las
 // 42 anteriores: 41 + sombra_entrenamiento,
@@ -284,6 +295,28 @@ const FUNCIONES_SECURITY_DEFINER_CONOCIDAS = [
   // sobre él. Los dos revokes y grant SOLO a service_role (jamás a
   // authenticated: expondría ventas y chats de clientes); nunca a LISTA_BLANCA.
   "ventas_saint_para_reproduccion",
+  // 2/12/2026 (20261202010000_acceso_por_equipo.sql, T1 de «El CRM solo abre en
+  // las computadoras del negocio»): el acceso por equipo. Cada una con los dos
+  // revokes y grant explícito; `acceso_ok` a anon/authenticated/service_role (la
+  // evalúan las políticas), `vincular_equipo`/`acceso_estado_de` solo a
+  // service_role, las RPC del panel a authenticated/service_role con la comprobación
+  // de `es_seguridad()` adentro, y `acceso_guardia_clave` (trigger sobre
+  // auth.users) a nadie.
+  "acceso_ok",
+  "acceso_rol",
+  "acceso_bloqueada_no_reparto",
+  "es_seguridad",
+  "estado_de_acceso",
+  "acceso_estado_de",
+  "vincular_equipo",
+  "acceso_panel",
+  "acceso_aprobar_equipo",
+  "acceso_renombrar_equipo",
+  "acceso_revocar_equipo",
+  "acceso_exigir",
+  "acceso_bloquear_cuenta",
+  "acceso_autorizar_cuenta",
+  "acceso_guardia_clave",
 ].sort();
 
 const DIR_MIGRACIONES = path.resolve(__dirname, "../../supabase/migrations");
@@ -417,8 +450,8 @@ describe("permisos de funciones security definer (guardián estático)", () => {
     .map(([nombre]) => nombre)
     .sort();
 
-  it("detecta exactamente las 43 funciones security definer conocidas", () => {
-    // Si esto falla con MENOS de las 43, el parser se está comiendo alguna
+  it("detecta exactamente las 58 funciones security definer conocidas", () => {
+    // Si esto falla con MENOS de las 58, el parser se está comiendo alguna
     // (regex de cabecera roto, `$$` no encontrado, etc.) y el resto de este
     // archivo no protege nada aunque pase en verde. Si falla con MÁS,
     // apareció una función security definer nueva: hay que sumarla a esta
