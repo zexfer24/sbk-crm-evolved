@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 import { MisPedidos } from "./mis-pedidos";
-import { alertasDeEjemplo, caido, ok, paginaDePedidos, pedidoDeEjemplo } from "./ventas-saint-fixtures";
+import { alertasEjemplo, caido, ok, paginaDePedidos, pedidoDeEjemplo } from "@/lib/ventas-saint/fixtures";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 // La lista y la hoja piden al navegador; acá solo se mira lo que pintan al montar.
@@ -15,11 +15,11 @@ const periodo = resolverPeriodo({}, new Date("2026-12-04T14:20:00-04:00"));
 // Lo único que ve un asesor: sus pedidos y sus alertas. Nunca un total del negocio.
 describe("MisPedidos", () => {
   it("pinta los pedidos y las alertas del asesor", () => {
-    render(<MisPedidos periodo={periodo} pedidos={ok(paginaDePedidos())} alertas={ok(alertasDeEjemplo())} />);
+    render(<MisPedidos periodo={periodo} pedidos={ok(paginaDePedidos())} alertas={ok(alertasEjemplo)} />);
 
     expect(screen.getByRole("heading", { name: "Mis pedidos" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /E-100/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "2 en espera hace más de 24 h" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "4 en espera hace más de 24 h" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "1 descartado sin factura" })).toBeInTheDocument();
   });
 

@@ -4,12 +4,16 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { PanelMarco } from "@/components/paneles/panel-marco";
 import { SlidingPills } from "@/components/sliding-pills";
 import { ControlPeriodo } from "@/components/ventas-saint/control-periodo";
+import type { ContextoMetas } from "@/components/ventas-saint/meta-de-hoy";
 import { MisPedidos } from "@/components/ventas-saint/mis-pedidos";
 import { OnlineVentas } from "@/components/ventas-saint/online";
 import { ResumenVentas } from "@/components/ventas-saint/resumen";
 import { TiendaVentas } from "@/components/ventas-saint/tienda";
 import { VISTAS_VENTAS_SAINT, type VistaVentasSaint } from "@/components/ventas-saint/vistas";
+import { DEFAULT_BUSINESS_HOURS, type BusinessHours } from "@/lib/business-hours";
 import type { Bloque } from "@/lib/paneles-data";
+import type { MetaVenta } from "@/lib/paneles/parse";
+import { todayKey } from "@/lib/sales-day";
 import type { PeriodoResuelto } from "@/lib/ventas-saint/periodos";
 import type {
   AlertaPedidos,
@@ -40,6 +44,12 @@ export interface VentasSaintViewProps {
   tienda?: Bloque<FacturadoTienda>;
   pedidos?: Bloque<PaginaPedidos>;
   alertas?: Bloque<AlertaPedidos[]>;
+  /** Las metas diarias (solo gerencia, V-T8b). */
+  metas?: Bloque<MetaVenta[]>;
+  /** Los últimos 45 días terminando hoy: de ahí sale lo facturado de cada día para la meta (solo gerencia). */
+  recientes?: Bloque<FacturadoTotales>;
+  /** El horario de la tienda decide qué días tienen meta; sin él, el horario por defecto. */
+  horario?: BusinessHours;
 }
 
 /** Un bloque que la página no leyó: se avisa en su sitio en vez de lanzar. */
@@ -93,7 +103,18 @@ export function VentasSaintView({
   tienda,
   pedidos,
   alertas,
+  metas,
+  recientes,
+  horario,
 }: VentasSaintViewProps) {
+  // «Hoy» es el de Caracas en el instante de la lectura, nunca el período elegido: la meta de
+  // hoy no cambia al pasar de «hoy» a «30 días».
+  const meta: ContextoMetas = {
+    metas: metas ?? ausente(),
+    recientes: recientes ?? ausente(),
+    horario: horario ?? DEFAULT_BUSINESS_HOURS,
+    hoy: todayKey(ahora),
+  };
   return (
     <PanelMarco
       panel="ventas-saint"
@@ -113,6 +134,7 @@ export function VentasSaintView({
               totales={totales ?? ausente()}
               anterior={anterior}
               productos={productos ?? ausente()}
+              meta={meta}
             />
           )}
           {vista === "online" && (
@@ -123,6 +145,8 @@ export function VentasSaintView({
               online={online ?? ausente()}
               pedidos={pedidos ?? ausente()}
               alertas={alertas ?? ausente()}
+              productos={productos ?? ausente()}
+              meta={meta}
             />
           )}
           {vista === "tienda" && (
@@ -132,6 +156,7 @@ export function VentasSaintView({
               anterior={anterior}
               tienda={tienda ?? ausente()}
               productos={productos ?? ausente()}
+              meta={meta}
             />
           )}
 

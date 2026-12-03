@@ -12,11 +12,14 @@ import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
  *     productos), ni siquiera con `?vista=online`: solo sus pedidos y sus alertas.
  *  3. Cada pestaña pide SOLO lo suyo; con «hoy» el período anterior se corta a la hora
  *     del último documento copiado (V7).
+ *  4. (V-T8b) Gerencia lee además las metas, el horario y los últimos 45 días terminando
+ *     hoy —una lectura aparte del período elegido—; el asesor no pide nada de eso.
  */
 
 const AHORA = new Date("2026-12-04T14:20:00-04:00"); // viernes
 const HOY = "2026-12-04";
 const SEMANA_PASADA = "2026-11-27";
+const HACE_44_DIAS = "2026-10-21";
 
 class Redireccion extends Error {
   constructor(public destino: string) {
@@ -30,7 +33,14 @@ vi.mock("next/navigation", () => ({
 }));
 
 const fetchCurrentAgent = vi.fn();
-vi.mock("@/lib/data", () => ({ fetchCurrentAgent: (...a: unknown[]) => fetchCurrentAgent(...a) }));
+const fetchBusinessHours = vi.fn();
+vi.mock("@/lib/data", () => ({
+  fetchCurrentAgent: (...a: unknown[]) => fetchCurrentAgent(...a),
+  fetchBusinessHours: (...a: unknown[]) => fetchBusinessHours(...a),
+}));
+
+const fetchMetasVenta = vi.fn();
+vi.mock("@/lib/paneles-data", () => ({ fetchMetasVenta: (...a: unknown[]) => fetchMetasVenta(...a) }));
 
 const SUPABASE = { __cliente: "supabase" };
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => SUPABASE) }));
@@ -62,7 +72,7 @@ async function paginaCon(searchParams: Params): Promise<Props> {
 }
 
 const sinLecturas = () => {
-  for (const f of [fetchTotales, fetchOnline, fetchTienda, fetchProductos, fetchPedidos, fetchAlertas]) {
+  for (const f of [fetchTotales, fetchOnline, fetchTienda, fetchProductos, fetchPedidos, fetchAlertas, fetchMetasVenta, fetchBusinessHours]) {
     expect(f).not.toHaveBeenCalled();
   }
 };
@@ -85,6 +95,8 @@ beforeEach(() => {
   fetchProductos.mockResolvedValue({ ok: true, dato: [{ marca: "productos" }] });
   fetchPedidos.mockResolvedValue({ ok: true, dato: { marca: "pedidos" } });
   fetchAlertas.mockResolvedValue({ ok: true, dato: [{ marca: "alertas" }] });
+  fetchMetasVenta.mockResolvedValue({ ok: true, dato: [{ marca: "metas" }] });
+  fetchBusinessHours.mockResolvedValue({ marca: "horario" });
 });
 
 afterEach(() => {
@@ -140,6 +152,9 @@ describe("ventas-saint/page.tsx: el asesor ve solo «Mis pedidos»", () => {
       expect(fetchOnline).not.toHaveBeenCalled();
       expect(fetchTienda).not.toHaveBeenCalled();
       expect(fetchProductos).not.toHaveBeenCalled();
+      // Las metas, el horario y la serie de 45 días son de gerencia: el asesor no los pide.
+      expect(fetchMetasVenta).not.toHaveBeenCalled();
+      expect(fetchBusinessHours).not.toHaveBeenCalled();
       expect(fetchPedidos).toHaveBeenCalledTimes(1);
       expect(fetchAlertas).toHaveBeenCalledTimes(1);
       expect(p.esGerencia).toBe(false);
@@ -147,6 +162,9 @@ describe("ventas-saint/page.tsx: el asesor ve solo «Mis pedidos»", () => {
       expect(p.online).toBeUndefined();
       expect(p.tienda).toBeUndefined();
       expect(p.productos).toBeUndefined();
+      expect(p.metas).toBeUndefined();
+      expect(p.recientes).toBeUndefined();
+      expect(p.horario).toBeUndefined();
     }
   );
 
@@ -166,7 +184,7 @@ describe("ventas-saint/page.tsx: cada pestaña pide solo lo suyo", () => {
 
     expect(p.vista).toBe("resumen");
     expect(p.esGerencia).toBe(true);
-    expect(fetchTotales).toHaveBeenCalledTimes(2);
+    expect(fetchTotales).toHaveBeenCalledTimes(3); // actual, anterior y los 45 días de la meta
     expect(fetchProductos).toHaveBeenCalledTimes(1);
     expect(fetchProductos.mock.calls[0][2]).toBeUndefined(); // sin módulo: todos
     for (const f of [fetchOnline, fetchTienda, fetchPedidos, fetchAlertas]) expect(f).not.toHaveBeenCalled();
@@ -177,21 +195,24 @@ describe("ventas-saint/page.tsx: cada pestaña pide solo lo suyo", () => {
   it("tienda: totales, tienda y productos DE LA TIENDA; nada de online, pedidos ni alertas", async () => {
     const p = await paginaCon({ vista: "tienda", periodo: "7d" });
 
-    expect(fetchTotales).toHaveBeenCalledTimes(2);
+    expect(fetchTotales).toHaveBeenCalledTimes(3);
     expect(fetchTienda).toHaveBeenCalledTimes(1);
     expect(fetchProductos.mock.calls[0][2]).toBe("tienda");
     for (const f of [fetchOnline, fetchPedidos, fetchAlertas]) expect(f).not.toHaveBeenCalled();
     expect((p.tienda as { dato: { marca: string } }).dato.marca).toBe("tienda");
   });
 
-  it("online: totales, online, pedidos y alertas; nada de tienda ni productos", async () => {
+  it("online: totales, online, pedidos, alertas y los productos ONLINE; nada de tienda", async () => {
     const p = await paginaCon({ vista: "online", periodo: "7d" });
 
-    expect(fetchTotales).toHaveBeenCalledTimes(2);
+    expect(fetchTotales).toHaveBeenCalledTimes(3);
     expect(fetchOnline).toHaveBeenCalledTimes(1);
     expect(fetchPedidos).toHaveBeenCalledTimes(1);
     expect(fetchAlertas).toHaveBeenCalledTimes(1);
-    for (const f of [fetchTienda, fetchProductos]) expect(f).not.toHaveBeenCalled();
+    expect(fetchTienda).not.toHaveBeenCalled();
+    expect(fetchProductos).toHaveBeenCalledTimes(1);
+    expect(fetchProductos.mock.calls[0][2]).toBe("online");
+    expect((p.productos as { dato: unknown[] }).dato).toHaveLength(1);
     expect((p.online as { dato: { marca: string } }).dato.marca).toBe("online");
     expect(p.vista).toBe("online");
   });
@@ -214,10 +235,10 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
   it("con «hoy», el anterior es el mismo día de la semana pasada con el corte de la hora del último documento", async () => {
     const p = await paginaCon({ periodo: "hoy" });
 
-    expect(fetchTotales).toHaveBeenCalledTimes(2);
+    expect(fetchTotales).toHaveBeenCalledTimes(3);
     expect(fetchTotales.mock.calls[0]).toEqual([SUPABASE, { desde: HOY, hasta: HOY }]);
     // 17:05:09Z = 13:05:09 en Caracas.
-    expect(fetchTotales.mock.calls[1]).toEqual([SUPABASE, { desde: SEMANA_PASADA, hasta: SEMANA_PASADA }, "13:05:09"]);
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: SEMANA_PASADA, hasta: SEMANA_PASADA }, "13:05:09"]);
     expect((p.anterior as { dato: { marca: string } }).dato.marca).toBe(`totales:${SEMANA_PASADA}:13:05:09`);
   });
 
@@ -226,7 +247,7 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
 
     const p = await paginaCon({});
 
-    expect(fetchTotales).toHaveBeenCalledTimes(1);
+    expect(fetchTotales).toHaveBeenCalledTimes(2); // actual y los 45 días; el anterior no
     expect(p.anterior).toBeNull();
   });
 
@@ -235,7 +256,7 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
 
     const p = await paginaCon({});
 
-    expect(fetchTotales).toHaveBeenCalledTimes(1);
+    expect(fetchTotales).toHaveBeenCalledTimes(2);
     expect(p.anterior).toBeNull();
     expect((p.totales as { ok: boolean }).ok).toBe(false);
   });
@@ -245,6 +266,7 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
     const r = resolverPeriodo({ periodo: "7d" }, AHORA);
 
     expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }]);
+    // Ninguna lleva corte: ni el anterior ni los 45 días de la meta.
     expect(fetchTotales.mock.calls.every((c) => c.length === 2)).toBe(true);
     expect(p.anterior).not.toBeNull();
   });
@@ -268,5 +290,53 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
   it("pasa a la vista el instante de la lectura", async () => {
     const p = await paginaCon({});
     expect((p.ahora as Date).getTime()).toBe(AHORA.getTime());
+  });
+});
+
+describe("ventas-saint/page.tsx: la meta de hoy y su calendario (V-T8b)", () => {
+  it("gerencia lee los 45 días que terminan HOY, sin corte, aunque el período sea otro", async () => {
+    const p = await paginaCon({ periodo: "30d" });
+
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: HACE_44_DIAS, hasta: HOY }]);
+    expect((p.recientes as { dato: { marca: string } }).dato.marca).toBe(`totales:${HACE_44_DIAS}:-`);
+  });
+
+  it("la serie de la meta no es la del período: con un rango pasado sigue terminando hoy", async () => {
+    await paginaCon({ periodo: "rango", desde: "2026-11-01", hasta: "2026-11-10" });
+
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: HACE_44_DIAS, hasta: HOY }]);
+  });
+
+  it.each(["resumen", "online", "tienda"])("la pestaña %s recibe las metas, el horario y la serie", async (vista) => {
+    const p = await paginaCon({ vista });
+
+    expect(fetchMetasVenta).toHaveBeenCalledTimes(1);
+    expect(fetchMetasVenta).toHaveBeenCalledWith(SUPABASE);
+    expect(fetchBusinessHours).toHaveBeenCalledWith(SUPABASE);
+    expect((p.metas as { dato: { marca: string }[] }).dato[0].marca).toBe("metas");
+    expect(p.horario).toEqual({ marca: "horario" });
+    expect(p.recientes).toBeDefined();
+  });
+
+  it("si las metas fallan, el bloque cae solo y el resto de la página sigue", async () => {
+    fetchMetasVenta.mockResolvedValue({ ok: false, motivo: "no_disponible", detalle: "Falta metas_venta" });
+
+    const p = await paginaCon({});
+
+    expect((p.metas as { ok: boolean }).ok).toBe(false);
+    expect((p.totales as { ok: boolean }).ok).toBe(true);
+  });
+
+  it("si la serie de 45 días falla, solo ese bloque cae", async () => {
+    fetchTotales.mockImplementation(async (_sb: unknown, rango: { desde: string }) =>
+      rango.desde === HACE_44_DIAS
+        ? { ok: false, motivo: "error", detalle: "Se cayó" }
+        : { ok: true, dato: { marca: "totales", ultimoDocumentoEn: "2026-12-04T17:05:09Z" } }
+    );
+
+    const p = await paginaCon({ periodo: "7d" });
+
+    expect((p.recientes as { ok: boolean }).ok).toBe(false);
+    expect((p.totales as { ok: boolean }).ok).toBe(true);
   });
 });

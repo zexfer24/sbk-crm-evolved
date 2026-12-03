@@ -26,6 +26,14 @@ export interface ResumenModulo extends Montos {
   ticketDivisa: number | null;
 }
 
+/**
+ * Un tramo de la serie de `facturado_totales`. El grano lo decide la base con UNA
+ * regla (V-T8b, 3/12/2026, para que la pantalla sepa qué esperar): un solo día →
+ * `hora`; hasta 92 días → `dia`; más de 92 → `mes`. En `dia` y `mes` la serie trae
+ * TODOS los días (o meses) del rango, también los que están en 0: un día que falte
+ * en la serie es un dato que no llegó, nunca un cero. La meta de hoy y el
+ * calendario de metas leen la serie de los últimos 45 días (grano `dia`).
+ */
 export interface PuntoSerie {
   /** `HH` (00–23), `YYYY-MM-DD` o `YYYY-MM`, según `grano`. */
   clave: string;
@@ -33,6 +41,12 @@ export interface PuntoSerie {
   online: number;
   tienda: number;
   porClasificar: number;
+  /**
+   * Lo facturado del tramo en divisa, por módulo (jsonb `divisa: {online, tienda,
+   * por_clasificar}`). `null` = la base no dio ese dato: se pinta «—», nunca 0.
+   * Es lo que se mide contra la meta diaria (V8).
+   */
+  divisa: Record<ModuloVenta, number | null>;
 }
 
 export interface FacturadoTotales {

@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bloque } from "@/lib/paneles-data";
+import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
-import { alertasEjemplo, onlineEjemplo, paginaPedidosEjemplo, totalesEjemplo } from "@/lib/ventas-saint/fixtures";
+import { alertasEjemplo, onlineEjemplo, paginaPedidosEjemplo, productosEjemplo, totalesEjemplo, serieDiariaEjemplo } from "@/lib/ventas-saint/fixtures";
 import type { FacturadoTotales } from "@/lib/ventas-saint/tipos";
+import type { ContextoMetas } from "./meta-de-hoy";
 import { OnlineVentas } from "./online";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn() }));
 
 // La lista de pedidos y las alertas son de V-T7: acá solo importa DÓNDE van y que lleguen sus datos.
 vi.mock("@/components/ventas-saint/pedidos", () => ({
@@ -37,10 +41,20 @@ function armar(extra: Partial<React.ComponentProps<typeof OnlineVentas>> = {}) {
       online={ok(onlineEjemplo)}
       pedidos={ok(paginaPedidosEjemplo)}
       alertas={ok(alertasEjemplo)}
+      productos={ok(productosEjemplo)}
       {...extra}
     />
   );
 }
+
+describe("OnlineVentas: productos más vendidos (V11)", () => {
+  it("la pestaña Online muestra su ranking de productos", () => {
+    render(armar());
+
+    const tabla = screen.getByRole("table", { name: "Productos más vendidos" });
+    expect(within(tabla).getByText("ACEITE 20W50 4T 1L")).toBeInTheDocument();
+  });
+});
 
 describe("OnlineVentas: orden", () => {
   it("las alertas van arriba del todo y los pedidos tras las tarjetas", () => {
@@ -175,7 +189,79 @@ describe("OnlineVentas: bloques caídos", () => {
   });
 
   it("con todo caído muestra un aviso por bloque y no lanza", () => {
-    render(armar({ totales: caido(), online: caido(), pedidos: caido(), alertas: caido() }));
-    expect(screen.getAllByRole("alert")).toHaveLength(4);
+    render(armar({ totales: caido(), online: caido(), pedidos: caido(), alertas: caido(), productos: caido() }));
+    expect(screen.getAllByRole("alert")).toHaveLength(5);
+  });
+
+  it("los productos caídos avisan solo lo suyo", () => {
+    render(armar({ productos: caido() }));
+
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert", { name: /productos/i })).toBeInTheDocument();
+    expect(screen.getByTestId("lista-pedidos")).toBeInTheDocument();
+  });
+});
+
+describe("OnlineVentas: meta de hoy y calendario (V-T8b)", () => {
+  const HOY = "2026-12-04";
+  const contexto = (extra: Partial<ContextoMetas> = {}): ContextoMetas => ({
+    metas: ok([
+      { canal: "online", vigente_desde: "2026-11-01", monto_usd: 2_600 },
+      { canal: "tienda", vigente_desde: "2026-11-01", monto_usd: 1_800 },
+    ]),
+    recientes: ok({
+      ...structuredClone(totalesEjemplo),
+      grano: "dia" as const,
+      serie: serieDiariaEjemplo(HOY, {
+        "2026-12-02": { online: 100, tienda: 50, por_clasificar: 10 },
+        "2026-12-04": { online: 1_000, tienda: 500, por_clasificar: 200 },
+      }),
+    }),
+    horario: DEFAULT_BUSINESS_HOURS,
+    hoy: HOY,
+    ...extra,
+  });
+
+  it("la meta de hoy va bajo las tarjetas y el calendario es lo último de la pestaña", () => {
+    const { container } = render(armar({ meta: contexto() }));
+
+    const hoy = screen.getByRole("region", { name: "Meta de hoy" });
+    expect(hoy).toHaveTextContent("Meta de hoy: $ 1.000 de $ 2.600");
+    expect(hoy).toHaveTextContent("39 %");
+    const antes = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(antes(tarjeta("Venta sin IVA"), hoy)).toBe(true);
+    const calendario = screen.getByRole("region", { name: "Cumplimiento de la meta diaria" });
+    expect(calendario.parentElement).toBe(container.querySelector("section.vs-pestana"));
+    expect(container.querySelector("section.vs-pestana")!.lastElementChild).toBe(calendario);
+  });
+
+  it("el 2/12 no tiene dato en Online (V6: antes del 3/12 no se separan los módulos)", () => {
+    render(armar({ meta: contexto() }));
+    expect(screen.getByLabelText(/2 dic: sin dato/)).toBeInTheDocument();
+  });
+
+  it("hoy sigue siendo hoy aunque el período elegido sea «30 días», y lo dice", () => {
+    render(armar({ meta: contexto(), periodo: resolverPeriodo({ periodo: "30d" }, new Date("2026-12-04T14:20:00-04:00")) }));
+
+    expect(screen.getByRole("region", { name: "Meta de hoy" })).toHaveTextContent("Meta de hoy: $ 1.000 de $ 2.600");
+    expect(screen.getByText(/siempre la de hoy/i)).toBeInTheDocument();
+  });
+
+  it("sin `meta` la pestaña no pinta ni la meta ni el calendario", () => {
+    render(armar());
+    expect(screen.queryByRole("region", { name: "Meta de hoy" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Cumplimiento de la meta diaria" })).toBeNull();
+  });
+
+  it("las metas caídas avisan solo lo suyo y el resto de la pestaña sigue", () => {
+    render(armar({ meta: contexto({ metas: caido() }) }));
+    expect(screen.getAllByRole("alert", { name: "Metas diarias" }).length).toBeGreaterThan(0);
+    expect(within(tarjeta("Venta sin IVA")).getByText("Bs 6.480.000,00")).toBeInTheDocument();
+  });
+
+  it("lleva el editor de la meta ONLINE, no el de tienda", () => {
+    render(armar({ meta: contexto() }));
+    expect(screen.getByRole("button", { name: "Editar la meta diaria online" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Editar la meta diaria de tienda" })).toBeNull();
   });
 });

@@ -9,9 +9,12 @@ import { BotonCsv } from "./boton-csv";
 import { GraficoVentas } from "./grafico-ventas";
 import { RankingProductos } from "./ranking";
 import { TarjetaPanel, TarjetaReparto, TarjetasVentas } from "./tarjetas";
+import { BloqueCalendario, BloqueMetaDeHoy, type ContextoMetas } from "./meta-de-hoy";
 import { avisoCuadre, avisoUltimoDocumento, comparaPorModulo, textoContra } from "./variacion";
 
 export interface ResumenVentasProps {
+  /** La meta de hoy y su calendario (V-T8b): solo gerencia. Sin él la pestaña no pinta ninguno de los dos. */
+  meta?: ContextoMetas;
   periodo: PeriodoResuelto;
   totales: Bloque<FacturadoTotales>;
   /** El período anterior (V7: con «hoy», cortado a la hora del último documento); `null` si no se pudo pedir. */
@@ -42,7 +45,7 @@ const TITULO_POR_GRANO = { hora: "Venta por hora", dia: "Venta por día", mes: "
  * contra la venta diaria, el último documento copiado, la venta en el tiempo y los
  * productos. Cada bloque va en su `PanelBloque`: uno caído no se lleva al otro.
  */
-export function ResumenVentas({ periodo, totales, anterior, productos, ahora }: ResumenVentasProps) {
+export function ResumenVentas({ periodo, totales, anterior, productos, ahora, meta }: ResumenVentasProps) {
   const anteriorDato = anterior?.ok ? anterior.dato : null;
   const contra = textoContra(periodo);
 
@@ -110,6 +113,8 @@ export function ResumenVentas({ periodo, totales, anterior, productos, ahora }: 
         }}
       </PanelBloque>
 
+      {meta && <BloqueMetaDeHoy canal="resumen" contexto={meta} periodo={periodo} />}
+
       <div className="pn-bento">
         {totales.ok && (
           <TarjetaPanel
@@ -132,6 +137,8 @@ export function ResumenVentas({ periodo, totales, anterior, productos, ahora }: 
           </PanelBloque>
         </TarjetaPanel>
       </div>
+
+      {meta && <BloqueCalendario canal="resumen" contexto={meta} />}
     </section>
   );
 }

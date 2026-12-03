@@ -4,7 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bloque } from "@/lib/paneles-data";
 import type { PedidoSaint, ProductoDelPedido } from "@/lib/ventas-saint/tipos";
-import { pedidoDeEjemplo } from "./ventas-saint-fixtures";
+import { pedidoDeEjemplo } from "@/lib/ventas-saint/fixtures";
 
 const fetchPedidoProductos = vi.fn();
 

@@ -115,6 +115,25 @@ describe("parseTotales", () => {
     expect(() => parseTotales(j)).toThrow(/serie\[1\]\.tienda/);
   });
 
+  it("cada punto de la serie trae su divisa por módulo, con null cuando la base no la dio", () => {
+    const j = jsonb(totalesEjemplo);
+    j.serie[0].divisa = { online: "2600.5", tienda: null, por_clasificar: 0 };
+    const r = parseTotales(j);
+    expect(r.serie[0].divisa).toEqual({ online: 2600.5, tienda: null, por_clasificar: 0 });
+  });
+
+  it("un punto sin divisa, o con un módulo ausente, es forma inválida (null explícito sí vale)", () => {
+    const sin = jsonb(totalesEjemplo);
+    delete sin.serie[2].divisa;
+    expect(() => parseTotales(sin)).toThrow(/serie\[2\]\.divisa/);
+    const incompleta = jsonb(totalesEjemplo);
+    delete incompleta.serie[1].divisa.tienda;
+    expect(parseTotales(incompleta).serie[1].divisa.tienda).toBeNull();
+    const mala = jsonb(totalesEjemplo);
+    mala.serie[1].divisa.online = "mucha";
+    expect(() => parseTotales(mala)).toThrow(/serie\[1\]\.divisa\.online/);
+  });
+
   it("origen_comparable debe ser booleano y la última fecha puede ser null", () => {
     const j = jsonb(totalesEjemplo);
     j.origen_comparable = "si";

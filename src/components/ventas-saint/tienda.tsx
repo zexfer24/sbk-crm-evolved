@@ -7,9 +7,12 @@ import { BotonCsv } from "./boton-csv";
 import { GraficoPorHora, GraficoVentas } from "./grafico-ventas";
 import { COLUMNAS_CSV_PERSONAS, filasCsv, RankingPersonas, RankingProductos } from "./ranking";
 import { AvisoComparacionPorModulo, TarjetaCajaTop, TarjetaPanel, TarjetasVentas } from "./tarjetas";
+import { BloqueCalendario, BloqueMetaDeHoy, type ContextoMetas } from "./meta-de-hoy";
 import { comparaPorModulo, textoContra } from "./variacion";
 
 export interface TiendaVentasProps {
+  /** La meta de hoy y su calendario (V-T8b): solo gerencia. Sin él la pestaña no pinta ninguno de los dos. */
+  meta?: ContextoMetas;
   periodo: PeriodoResuelto;
   totales: Bloque<FacturadoTotales>;
   anterior: Bloque<FacturadoTotales> | null;
@@ -24,7 +27,7 @@ export interface TiendaVentasProps {
  * tiempo SOLO de la tienda, el ranking por caja y por cajero, la venta por hora y los
  * productos. Antes del 3/12/2026 no hay variación (V6) y un aviso lo explica.
  */
-export function TiendaVentas({ periodo, totales, anterior, tienda, productos }: TiendaVentasProps) {
+export function TiendaVentas({ periodo, totales, anterior, tienda, productos, meta }: TiendaVentasProps) {
   const anteriorDato = anterior?.ok ? anterior.dato : null;
 
   return (
@@ -46,6 +49,8 @@ export function TiendaVentas({ periodo, totales, anterior, tienda, productos }: 
           );
         }}
       </PanelBloque>
+
+      {meta && <BloqueMetaDeHoy canal="tienda" contexto={meta} periodo={periodo} />}
 
       <div className="pn-bento">
         {totales.ok && (
@@ -84,6 +89,8 @@ export function TiendaVentas({ periodo, totales, anterior, tienda, productos }: 
           </div>
         )}
       </PanelBloque>
+
+      {meta && <BloqueCalendario canal="tienda" contexto={meta} />}
     </section>
   );
 }

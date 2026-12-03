@@ -4,20 +4,25 @@ import { aCsv, nombreArchivoCsv } from "@/lib/ventas-saint/csv";
 import { AlertasPedidos } from "@/components/ventas-saint/alertas";
 import { ListaPedidos } from "@/components/ventas-saint/pedidos";
 import type { PeriodoResuelto } from "@/lib/ventas-saint/periodos";
-import type { AlertaPedidos, FacturadoOnline, FacturadoTotales, PaginaPedidos } from "@/lib/ventas-saint/tipos";
+import type { AlertaPedidos, FacturadoOnline, FacturadoTotales, PaginaPedidos, ProductoVendido } from "@/lib/ventas-saint/tipos";
 import { BotonCsv } from "./boton-csv";
 import { GraficoVentas } from "./grafico-ventas";
-import { COLUMNAS_CSV_PERSONAS, filasCsv, RankingPersonas, type FilaCsvPersona } from "./ranking";
+import { COLUMNAS_CSV_PERSONAS, filasCsv, RankingPersonas, RankingProductos, type FilaCsvPersona } from "./ranking";
 import { AvisoComparacionPorModulo, TarjetaPanel, TarjetaPedidosEnEspera, TarjetasVentas } from "./tarjetas";
+import { BloqueCalendario, BloqueMetaDeHoy, type ContextoMetas } from "./meta-de-hoy";
 import { comparaPorModulo, textoContra } from "./variacion";
 
 export interface OnlineVentasProps {
+  /** La meta de hoy y su calendario (V-T8b): solo gerencia. Sin él la pestaña no pinta ninguno de los dos. */
+  meta?: ContextoMetas;
   periodo: PeriodoResuelto;
   totales: Bloque<FacturadoTotales>;
   anterior: Bloque<FacturadoTotales> | null;
   online: Bloque<FacturadoOnline>;
   pedidos: Bloque<PaginaPedidos>;
   alertas: Bloque<AlertaPedidos[]>;
+  /** Los más vendidos ONLINE (la página los pide con `modulo = "online"`, V11). */
+  productos: Bloque<ProductoVendido[]>;
 }
 
 /** El CSV junta las dos listas de lo online con una columna `Tipo`: se leen juntas pero NUNCA se unen por nombre. */
@@ -39,7 +44,7 @@ function filasDelCsv(d: FacturadoOnline): FilaCsvPersona[] {
  * pedidos del CRM por asesor (con «Sin asignar» al final) y, APARTE, lo facturado directo
  * en SAINT. Las dos listas no se unen por nombre. La lista de pedidos y las alertas son de V-T7.
  */
-export function OnlineVentas({ periodo, totales, anterior, online, pedidos, alertas }: OnlineVentasProps) {
+export function OnlineVentas({ periodo, totales, anterior, online, pedidos, alertas, productos, meta }: OnlineVentasProps) {
   const anteriorDato = anterior?.ok ? anterior.dato : null;
 
   return (
@@ -66,16 +71,23 @@ export function OnlineVentas({ periodo, totales, anterior, online, pedidos, aler
         }}
       </PanelBloque>
 
+      {meta && <BloqueMetaDeHoy canal="online" contexto={meta} periodo={periodo} />}
+
       <PanelBloque bloque={pedidos} nombre="Pedidos">
         {(d) => <ListaPedidos periodo={periodo} pagina={d} esGerencia />}
       </PanelBloque>
 
       <div className="pn-bento">
         {totales.ok && (
-          <TarjetaPanel titulo="Venta online en el tiempo" eyebrow="Venta sin IVA" className="pn-c12">
+          <TarjetaPanel titulo="Venta online en el tiempo" eyebrow="Venta sin IVA" className="pn-c8">
             <GraficoVentas serie={totales.dato.serie} grano={totales.dato.grano} modulo="online" />
           </TarjetaPanel>
         )}
+        <TarjetaPanel titulo="Productos más vendidos" className={totales.ok ? "pn-c4" : "pn-c12"}>
+          <PanelBloque bloque={productos} nombre="Productos más vendidos">
+            {(p) => <RankingProductos productos={p} />}
+          </PanelBloque>
+        </TarjetaPanel>
       </div>
 
       <PanelBloque bloque={online} nombre="Ventas online">
@@ -99,6 +111,8 @@ export function OnlineVentas({ periodo, totales, anterior, online, pedidos, aler
           </div>
         )}
       </PanelBloque>
+
+      {meta && <BloqueCalendario canal="online" contexto={meta} />}
     </section>
   );
 }

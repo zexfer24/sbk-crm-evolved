@@ -17,7 +17,13 @@ describe("formatoBsCorto", () => {
 });
 
 describe("categoriasDeSerie", () => {
-  const punto = (clave: string, o = 0, t = 0, p = 0): PuntoSerie => ({ clave, online: o, tienda: t, porClasificar: p });
+  const punto = (clave: string, o = 0, t = 0, p = 0): PuntoSerie => ({
+    clave,
+    online: o,
+    tienda: t,
+    porClasificar: p,
+    divisa: { online: null, tienda: null, por_clasificar: null },
+  });
 
   it("hora: «8 h»; día: «3/12»; mes: «dic»", () => {
     expect(categoriasDeSerie([punto("08")], "hora", "todos")[0].etiqueta).toBe("8 h");
@@ -88,7 +94,7 @@ describe("GraficoVentas", () => {
   });
 
   it("en una pestaña de un módulo, ventas de OTRO módulo no cuentan como «con ventas»", () => {
-    const soloTienda: PuntoSerie[] = [{ clave: "2026-12-03", online: 0, tienda: 500, porClasificar: 0 }];
+    const soloTienda: PuntoSerie[] = [{ clave: "2026-12-03", online: 0, tienda: 500, porClasificar: 0, divisa: { online: 0, tienda: 20, por_clasificar: 0 } }];
     render(<GraficoVentas serie={soloTienda} grano="dia" modulo="online" />);
     expect(screen.getByText("Sin ventas en este período.")).toBeInTheDocument();
   });

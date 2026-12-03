@@ -1,12 +1,15 @@
+import type { Bloque } from "@/lib/paneles-data";
 import type {
   AlertaPedidos,
   FacturadoOnline,
   FacturadoTienda,
   FacturadoTotales,
+  ModuloVenta,
   PaginaPedidos,
   PedidoSaint,
   ProductoDelPedido,
   ProductoVendido,
+  PuntoSerie,
   ResumenModulo,
 } from "./tipos";
 
@@ -37,11 +40,11 @@ export const totalesEjemplo: FacturadoTotales = {
   total: resumen({ base: 10_782_500, iva: 1_725_200, total: 12_507_700, divisa: 4_891.5, facturas: 84, devoluciones: 3 }),
   grano: "dia",
   serie: [
-    { clave: "2026-12-03", online: 2_100_000, tienda: 1_250_000, porClasificar: 0 },
-    { clave: "2026-12-04", online: 2_240_000, tienda: 1_340_500, porClasificar: 312_000 },
+    { clave: "2026-12-03", online: 2_100_000, tienda: 1_250_000, porClasificar: 0, divisa: { online: 980, tienda: 560, por_clasificar: 0 } },
+    { clave: "2026-12-04", online: 2_240_000, tienda: 1_340_500, porClasificar: 312_000, divisa: { online: 1_050, tienda: 620, por_clasificar: 141.5 } },
     // Un día con más devoluciones que ventas: el punto de Online es negativo.
-    { clave: "2026-12-05", online: -180_000, tienda: 1_400_000, porClasificar: 0 },
-    { clave: "2026-12-06", online: 2_320_000, tienda: 0, porClasificar: 0 },
+    { clave: "2026-12-05", online: -180_000, tienda: 1_400_000, porClasificar: 0, divisa: { online: -90, tienda: 630, por_clasificar: 0 } },
+    { clave: "2026-12-06", online: 2_320_000, tienda: 0, porClasificar: 0, divisa: { online: 1_000, tienda: 0, por_clasificar: 0 } },
   ],
   cuadre: { diaria: 10_782_500, detalle: 10_782_500, diferencia: 0 },
   porClasificarDetalle: [
@@ -65,6 +68,7 @@ export const totalesSinFacturasEjemplo: FacturadoTotales = {
     online: 0,
     tienda: 0,
     porClasificar: 0,
+    divisa: { online: 0, tienda: 0, por_clasificar: 0 },
   })),
   cuadre: { diaria: null, detalle: 0, diferencia: null },
   porClasificarDetalle: [],
@@ -168,3 +172,56 @@ export const alertasEjemplo: AlertaPedidos[] = [
   { tipo: "productos_distintos", cuenta: 2, filas: [pedidoFacturado] },
   { tipo: "error_al_crear", cuenta: 1, filas: [pedidoConError] },
 ];
+
+// ---------------------------------------------------------------------------
+// Ayudas de las pantallas (V-T8b, 3/12/2026): bloques, un pedido a la medida y la
+// serie diaria de los últimos 45 días que miden la meta de hoy y su calendario.
+// ---------------------------------------------------------------------------
+
+export const ok = <T,>(dato: T): Bloque<T> => ({ ok: true, dato });
+export const caido = <T,>(detalle = "Falta conectar las ventas de SAINT."): Bloque<T> => ({
+  ok: false,
+  motivo: "no_disponible",
+  detalle,
+});
+
+export const pedidoDeEjemplo = (parcial: Partial<PedidoSaint> = {}): PedidoSaint => ({
+  borradorId: "b-1",
+  creadoEn: "2026-12-04T15:00:00Z",
+  numeroEspera: "E-100",
+  cliente: "Cliente Uno",
+  asesorId: "a-1",
+  asesor: "Ana",
+  estado: "en_espera",
+  errorTexto: null,
+  facturaNumero: null,
+  facturadaEn: null,
+  facturaMonto: null,
+  facturadoPor: null,
+  productosConDiferencia: 0,
+  ...parcial,
+});
+
+export const paginaDePedidos = (filas: PedidoSaint[] = [pedidoDeEjemplo()]): PaginaPedidos => ({
+  filas,
+  hayMas: false,
+  porEstado: { en_espera: filas.length, por_confirmar: 0, facturada: 0, descartada: 0, error: 0, conDiferencia: 0 },
+});
+
+/**
+ * La serie diaria de los 45 días que terminan en `hasta` (`YYYY-MM-DD`), todos en cero salvo
+ * los días que se pisen en `especiales` (divisa por módulo). Es lo que daría `facturado_totales`
+ * con grano `dia`: trae TODOS los días del rango, también los que están en 0.
+ */
+export function serieDiariaEjemplo(
+  hasta: string,
+  especiales: Record<string, Record<ModuloVenta, number | null>> = {}
+): PuntoSerie[] {
+  const fin = new Date(`${hasta}T12:00:00Z`);
+  return Array.from({ length: 45 }, (_, i) => {
+    const d = new Date(fin);
+    d.setUTCDate(fin.getUTCDate() - (44 - i));
+    const clave = d.toISOString().slice(0, 10);
+    return { clave, online: 0, tienda: 0, porClasificar: 0, divisa: especiales[clave] ?? { online: 0, tienda: 0, por_clasificar: 0 } };
+  });
+}

@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Bloque } from "@/lib/paneles-data";
+import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
-import { productosEjemplo, totalesEjemplo, totalesSinFacturasEjemplo } from "@/lib/ventas-saint/fixtures";
+import { productosEjemplo, totalesEjemplo, totalesSinFacturasEjemplo, serieDiariaEjemplo } from "@/lib/ventas-saint/fixtures";
 import type { FacturadoTotales } from "@/lib/ventas-saint/tipos";
+import type { ContextoMetas } from "./meta-de-hoy";
 import { ResumenVentas } from "./resumen";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn() }));
 
 /**
  * «Resumen» de Ventas SAINT (V-T6, 2/12/2026), con los fixtures de `src/lib`: cuatro tarjetas
@@ -264,5 +268,71 @@ describe("ResumenVentas: bloques caídos", () => {
   it("todo caído: un aviso por bloque y no lanza", () => {
     render(armar({ totales: caido(), productos: caido(), anterior: caido() }));
     expect(screen.getAllByRole("alert")).toHaveLength(2);
+  });
+});
+
+describe("ResumenVentas: meta de hoy y calendario (V-T8b)", () => {
+  const HOY = "2026-12-04";
+  const contexto = (extra: Partial<ContextoMetas> = {}): ContextoMetas => ({
+    metas: ok([
+      { canal: "online", vigente_desde: "2026-11-01", monto_usd: 2_600 },
+      { canal: "tienda", vigente_desde: "2026-11-01", monto_usd: 1_800 },
+    ]),
+    recientes: ok({
+      ...structuredClone(totalesEjemplo),
+      grano: "dia" as const,
+      serie: serieDiariaEjemplo(HOY, {
+        "2026-12-02": { online: 100, tienda: 50, por_clasificar: 10 },
+        "2026-12-04": { online: 1_000, tienda: 500, por_clasificar: 200 },
+      }),
+    }),
+    horario: DEFAULT_BUSINESS_HOURS,
+    hoy: HOY,
+    ...extra,
+  });
+
+  it("la meta de hoy va bajo las tarjetas y el calendario es lo último de la pestaña", () => {
+    const { container } = render(armar({ meta: contexto() }));
+
+    const hoy = screen.getByRole("region", { name: "Meta de hoy" });
+    expect(hoy).toHaveTextContent("Meta de hoy: $ 1.700 de $ 4.400");
+    expect(hoy).toHaveTextContent("39 %");
+    const antes = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(antes(tarjeta("Venta sin IVA"), hoy)).toBe(true);
+    const calendario = screen.getByRole("region", { name: "Cumplimiento de la meta diaria" });
+    expect(calendario.parentElement).toBe(container.querySelector("section.vs-pestana"));
+    expect(container.querySelector("section.vs-pestana")!.lastElementChild).toBe(calendario);
+  });
+
+  it("el 2/12 tiene dato en el Resumen (suma de los tres módulos)", () => {
+    render(armar({ meta: contexto() }));
+    expect(screen.getByLabelText(/2 dic: \$ 160 de \$ 4\.400/)).toBeInTheDocument();
+  });
+
+  it("hoy sigue siendo hoy aunque el período elegido sea «30 días», y lo dice", () => {
+    render(armar({ meta: contexto(), periodo: resolverPeriodo({ periodo: "30d" }, new Date("2026-12-04T14:20:00-04:00")) }));
+
+    expect(screen.getByRole("region", { name: "Meta de hoy" })).toHaveTextContent("Meta de hoy: $ 1.700 de $ 4.400");
+    expect(screen.getByText(/siempre la de hoy/i)).toBeInTheDocument();
+  });
+
+  it("sin `meta` la pestaña no pinta ni la meta ni el calendario", () => {
+    render(armar());
+    expect(screen.queryByRole("region", { name: "Meta de hoy" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Cumplimiento de la meta diaria" })).toBeNull();
+  });
+
+  it("las metas caídas avisan solo lo suyo y el resto de la pestaña sigue", () => {
+    render(armar({ meta: contexto({ metas: caido() }) }));
+    expect(screen.getAllByRole("alert", { name: "Metas diarias" }).length).toBeGreaterThan(0);
+    expect(within(tarjeta("Venta sin IVA")).getByText("Bs 10.782.500,00")).toBeInTheDocument();
+  });
+
+  it("no hay editor: solo la explicación de la suma, con las dos cifras", () => {
+    render(armar({ meta: contexto() }));
+    expect(screen.queryByRole("button", { name: /Editar la meta/ })).toBeNull();
+    expect(screen.getByText(/La meta es la suma de Online y Tienda\./)).toBeInTheDocument();
+    expect(screen.getByText(/Online: \$ 2\.600/)).toBeInTheDocument();
+    expect(screen.getByText(/Tienda: \$ 1\.800/)).toBeInTheDocument();
   });
 });

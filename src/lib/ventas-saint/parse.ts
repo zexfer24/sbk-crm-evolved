@@ -30,7 +30,8 @@ import type {
  *                         ultimo_documento_en }
  *     resumen de módulo → { base, iva, total, divisa, facturas, devoluciones,
  *                         ticket_base, ticket_divisa }
- *     punto de la serie → { clave, online, tienda, por_clasificar }
+ *     punto de la serie → { clave, online, tienda, por_clasificar,
+ *                         divisa{online,tienda,por_clasificar} }
  *   facturado_online    → objeto { por_asesor[], crm_sin_asignar{facturas,base,
  *                         divisa}, directo_por_usuario[], crm, directo }
  *     persona o caja    → { id, nombre, facturas, base, divisa }
@@ -141,6 +142,16 @@ function resumenModulo(valor: unknown, ruta: string): ResumenModulo {
   };
 }
 
+/** `{online, tienda, por_clasificar}` con cada monto nullable: el objeto es obligatorio, sus montos no. */
+function divisaPorModulo(valor: unknown, ruta: string): Record<ModuloVenta, number | null> {
+  const j = objeto(valor, ruta);
+  return {
+    online: numeroONull(j.online, `${ruta}.online`),
+    tienda: numeroONull(j.tienda, `${ruta}.tienda`),
+    por_clasificar: numeroONull(j.por_clasificar, `${ruta}.por_clasificar`),
+  };
+}
+
 function ventaPorNombre(j: Json, ruta: string): VentaPorNombre {
   return {
     id: texto(j.id, `${ruta}.id`),
@@ -190,6 +201,7 @@ export function parseTotales(json: unknown): FacturadoTotales {
       online: numero(f.online, `${ruta}.online`),
       tienda: numero(f.tienda, `${ruta}.tienda`),
       porClasificar: numero(f.por_clasificar, `${ruta}.por_clasificar`),
+      divisa: divisaPorModulo(f.divisa, `${ruta}.divisa`),
     })),
     cuadre: {
       diaria: numeroONull(cuadre.diaria, "cuadre.diaria"),

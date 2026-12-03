@@ -2,17 +2,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 import { VentasSaintView, type VentasSaintViewProps } from "./ventas-saint-view";
 import {
-  alertasDeEjemplo,
+  alertasEjemplo,
   ok,
-  onlineDeEjemplo,
+  onlineEjemplo,
   paginaDePedidos,
-  productosDeEjemplo,
-  tiendaDeEjemplo,
-  totalesDeEjemplo,
-} from "./ventas-saint-fixtures";
+  productosEjemplo,
+  serieDiariaEjemplo,
+  tiendaEjemplo,
+  totalesEjemplo,
+} from "@/lib/ventas-saint/fixtures";
 
 /**
  * «Ventas SAINT» (2/12/2026), V-T5: la pantalla. Gerencia ve tres pestañas
@@ -28,6 +30,9 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/ventas-saint",
   useSearchParams: () => new URLSearchParams(consulta),
 }));
+
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn() }));
 
 vi.mock("@/components/app-rail", () => ({
   AppRail: ({ active, verPaneles }: { active: string; verPaneles?: boolean }) => (
@@ -48,24 +53,37 @@ function propsDe(extra: Partial<VentasSaintViewProps> = {}): VentasSaintViewProp
     periodo: resolverPeriodo({ periodo: "7d" }, AHORA),
     vista: "resumen",
     esGerencia: true,
-    totales: ok(totalesDeEjemplo()),
+    totales: ok(totalesEjemplo),
     anterior: null,
-    productos: ok(productosDeEjemplo()),
+    productos: ok(productosEjemplo),
     ...extra,
   };
 }
 
+/** Las metas y lo facturado de los últimos 45 días: lo que la página lee SOLO para gerencia (V-T8b). */
+const conMetas = (): Partial<VentasSaintViewProps> => ({
+  metas: ok([
+    { canal: "online" as const, vigente_desde: "2026-11-01", monto_usd: 2_600 },
+    { canal: "tienda" as const, vigente_desde: "2026-11-01", monto_usd: 1_800 },
+  ]),
+  recientes: ok({
+    ...structuredClone(totalesEjemplo),
+    grano: "dia" as const,
+    serie: serieDiariaEjemplo("2026-12-04", { "2026-12-04": { online: 1_000, tienda: 500, por_clasificar: 200 } }),
+  }),
+  horario: DEFAULT_BUSINESS_HOURS,
+});
+
 const propsOnline = (): VentasSaintViewProps =>
   propsDe({
     vista: "online",
-    productos: undefined,
-    online: ok(onlineDeEjemplo()),
+    online: ok(onlineEjemplo),
     pedidos: ok(paginaDePedidos()),
-    alertas: ok(alertasDeEjemplo()),
+    alertas: ok(alertasEjemplo),
   });
 
 const propsTienda = (): VentasSaintViewProps =>
-  propsDe({ vista: "tienda", tienda: ok(tiendaDeEjemplo()) });
+  propsDe({ vista: "tienda", tienda: ok(tiendaEjemplo) });
 
 const propsAsesor = (): VentasSaintViewProps => ({
   ahora: AHORA,
@@ -73,7 +91,7 @@ const propsAsesor = (): VentasSaintViewProps => ({
   vista: "resumen",
   esGerencia: false,
   pedidos: ok(paginaDePedidos()),
-  alertas: ok(alertasDeEjemplo()),
+  alertas: ok(alertasEjemplo),
 });
 
 beforeEach(() => {
@@ -194,5 +212,40 @@ describe("VentasSaintView: el asesor", () => {
   it("conserva el control de período (acota sus pedidos)", () => {
     render(<VentasSaintView {...propsAsesor()} />);
     expect(screen.getByRole("group", { name: "Período" })).toBeInTheDocument();
+  });
+});
+
+describe("VentasSaintView: meta de hoy y calendario (V-T8b)", () => {
+  it.each([
+    ["resumen", () => propsDe(conMetas()), "Meta de hoy: $ 1.700 de $ 4.400"],
+    ["online", () => ({ ...propsOnline(), ...conMetas() }), "Meta de hoy: $ 1.000 de $ 2.600"],
+    ["tienda", () => ({ ...propsTienda(), ...conMetas() }), "Meta de hoy: $ 500 de $ 1.800"],
+  ] as const)("la pestaña %s mide la meta de hoy contra lo facturado y trae su calendario", (_vista, armar, texto) => {
+    render(<VentasSaintView {...armar()} />);
+
+    expect(screen.getByRole("region", { name: "Meta de hoy" })).toHaveTextContent(texto);
+    expect(screen.getByRole("region", { name: "Cumplimiento de la meta diaria" })).toBeInTheDocument();
+  });
+
+  it("«hoy» sale de la hora de la lectura en Caracas, no del período elegido", () => {
+    // 4/12/2026 02:00 UTC = 3/12 22:00 en Caracas: «hoy» es el 3/12 (en cero), no el 4/12 que sí facturó.
+    const tardeEnCaracas = new Date("2026-12-04T02:00:00Z");
+    render(<VentasSaintView {...propsDe({ ...conMetas(), ahora: tardeEnCaracas })} />);
+
+    expect(screen.getByRole("region", { name: "Meta de hoy" })).toHaveTextContent("Meta de hoy: $ 0,00 de $ 4.400");
+  });
+
+  it("sin las metas ni la serie (la página no las leyó) avisa en su sitio y no tumba la pestaña", () => {
+    render(<VentasSaintView {...propsDe()} />);
+
+    expect(screen.getAllByRole("alert", { name: "Metas diarias" }).length).toBeGreaterThan(0);
+    expect(screen.getByRole("region", { name: "Resumen" })).toBeInTheDocument();
+  });
+
+  it("el asesor no ve meta ni calendario, aunque le lleguen", () => {
+    render(<VentasSaintView {...{ ...propsAsesor(), ...conMetas() }} />);
+
+    expect(screen.queryByRole("region", { name: "Meta de hoy" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Cumplimiento de la meta diaria" })).toBeNull();
   });
 });
