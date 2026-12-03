@@ -15,8 +15,13 @@ import type { PanelActivo } from "@/lib/paneles/panel-activo";
  * `activo` es el panel de la pantalla (15/11/2026: «Paneles» se partió en tres
  * entradas del menú y cada pantalla marca la suya).
  * Sin avatar a la derecha: no hay agente a mano y no se agregan lecturas.
+ *
+ * 2/12/2026 («Ventas SAINT», V-T5): esa pantalla usa el mismo marco y SÍ la abre un
+ * asesor, así que `verPaneles` (por defecto `true`, como siempre) deja de ir fijo:
+ * con `false` la barra sigue ahí —en el teléfono es su única salida— pero sin las
+ * entradas de los paneles.
  */
-export function PanelBarraSuperior({ activo }: { activo: PanelActivo }) {
+export function PanelBarraSuperior({ activo, verPaneles = true }: { activo: PanelActivo; verPaneles?: boolean }) {
   return (
     <header className="dash-topbar">
       <p className="dash-brand">
@@ -26,7 +31,7 @@ export function PanelBarraSuperior({ activo }: { activo: PanelActivo }) {
         <span className="dash-brand-name">{BUSINESS_NAME}</span>
       </p>
 
-      <AppTopNav active={activo} verPaneles />
+      <AppTopNav active={activo} verPaneles={verPaneles} />
     </header>
   );
 }

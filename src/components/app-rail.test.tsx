@@ -63,6 +63,9 @@ const SECCIONES = [
   // por etiqueta, entre Clientes y Ventas.
   ["Casos", "/casos"],
   ["Ventas", "/ventas"],
+  // «Ventas SAINT» (2/12/2026, plan «Ventas SAINT», V14): lo FACTURADO en SAINT.
+  // Para el asesor va junto a «Ventas»; para la gerencia sube tras «Asesores».
+  ["Ventas SAINT", "/ventas-saint"],
   ["Inventario", "/inventario"],
   ["Control de IA", "/agent-control"],
   ["Recorrido", "/recorrido"],
@@ -75,7 +78,13 @@ const PANELES = [
   ["Analíticas", "/panel/analiticas"],
   ["Asesores", "/panel/asesores"],
 ] as const;
-const MENU_SUPERVISOR = [...PANELES, ...SECCIONES] as const;
+const VENTAS_SAINT = ["Ventas SAINT", "/ventas-saint"] as const;
+// Para la gerencia «Ventas SAINT» sube justo después de «Asesores» (V14).
+const MENU_SUPERVISOR = [
+  ...PANELES,
+  VENTAS_SAINT,
+  ...SECCIONES.filter(([label]) => label !== "Ventas SAINT"),
+] as const;
 
 beforeEach(() => {
   ubicacion.ruta = "/ventas";
@@ -85,7 +94,7 @@ beforeEach(() => {
 describe("AppRail", () => {
   // El rail estaba copiado en cuatro pantallas; el punto de extraerlo es que
   // agregar una sección no dependa de acordarse de editar las cuatro.
-  it("ofrece las siete secciones con su destino, en orden, con el Recorrido al final", () => {
+  it("ofrece las ocho secciones con su destino, en orden, con el Recorrido al final", () => {
     render(<AppRail active="clientes" />);
 
     for (const [label, href] of SECCIONES) {
@@ -202,13 +211,14 @@ describe("AppRail con verPaneles", () => {
     expect(etiquetas(container)).toEqual(SECCIONES.map(([label]) => label));
   });
 
-  it("para un supervisor/admin el orden exacto es Dashboard, Analíticas, Asesores, … y el Recorrido al final", () => {
+  it("para un supervisor/admin el orden exacto (11 entradas) es Dashboard, Analíticas, Asesores, Ventas SAINT, … y el Recorrido al final", () => {
     const { container } = render(<AppRail active="ventas" verPaneles />);
 
     expect(etiquetas(container)).toEqual([
       "Dashboard",
       "Analíticas",
       "Asesores",
+      "Ventas SAINT",
       "Bandeja",
       "Clientes",
       "Casos",
@@ -251,6 +261,67 @@ describe("AppRail con verPaneles", () => {
   });
 });
 
+// «Ventas SAINT» (2/12/2026, plan «Ventas SAINT», V14): entrada propia, con un
+// ícono distinto al de «Ventas» y al de las demás. Gerencia: 11 entradas; asesor: 8.
+describe("AppRail: «Ventas SAINT»", () => {
+  const etiquetas = (c: HTMLElement) =>
+    Array.from(c.querySelectorAll(".dash-rail-btn[href]")).map((a) => a.getAttribute("aria-label"));
+
+  it("el asesor la ve junto a «Ventas» (8 entradas) y la marca como activa", () => {
+    const { container } = render(<AppRail active="ventas-saint" />);
+
+    const orden = etiquetas(container);
+    expect(orden).toHaveLength(8);
+    expect(orden.indexOf("Ventas SAINT")).toBe(orden.indexOf("Ventas") + 1);
+    expect(screen.getByLabelText("Ventas SAINT").getAttribute("href")).toBe("/ventas-saint");
+    expect(screen.getByLabelText("Ventas SAINT").getAttribute("data-active")).toBe("true");
+    expect(container.querySelectorAll("[data-active]").length).toBe(1);
+  });
+
+  it("la gerencia la ve justo después de «Asesores» (11 entradas)", () => {
+    const { container } = render(<AppRail active="ventas-saint" verPaneles />);
+
+    const orden = etiquetas(container);
+    expect(orden).toHaveLength(11);
+    expect(orden.indexOf("Ventas SAINT")).toBe(orden.indexOf("Asesores") + 1);
+    expect(orden.filter((e) => e === "Ventas SAINT")).toHaveLength(1);
+  });
+
+  it("la caja nunca la ve", () => {
+    render(<AppRail active="inventario" soloInventario verPaneles />);
+    expect(screen.queryByLabelText("Ventas SAINT")).toBeNull();
+  });
+
+  it("tiene un ícono propio, distinto al de «Ventas» y al de las demás entradas", () => {
+    const { container } = render(<AppRail active="ventas-saint" verPaneles />);
+
+    const dibujo = (etiqueta: string) =>
+      screen.getByLabelText(etiqueta).querySelector("svg")?.innerHTML ?? "";
+    const propio = dibujo("Ventas SAINT");
+    expect(propio).not.toBe("");
+    for (const otra of etiquetas(container).filter((e) => e !== "Ventas SAINT")) {
+      expect(dibujo(otra!), `igual al de ${otra}`).not.toBe(propio);
+    }
+  });
+
+  it("al estar en /ventas-saint los enlaces de los paneles quedan limpios (no arrastra ?periodo)", () => {
+    ubicacion.ruta = "/ventas-saint";
+    ubicacion.consulta = "periodo=7d&vista=online";
+    render(<AppRail active="ventas-saint" verPaneles />);
+
+    expect(screen.getByLabelText("Dashboard").getAttribute("href")).toBe("/panel");
+    expect(screen.getByLabelText("Asesores").getAttribute("href")).toBe("/panel/asesores");
+  });
+
+  it("la barra superior lleva la entrada en el mismo orden, con aria-current", () => {
+    const { container } = render(<AppTopNav active="ventas-saint" verPaneles />);
+    const textos = Array.from(container.querySelectorAll("a")).map((a) => a.textContent);
+
+    expect(textos.indexOf("Ventas SAINT")).toBe(textos.indexOf("Asesores") + 1);
+    expect(screen.getByText("Ventas SAINT").getAttribute("aria-current")).toBe("page");
+  });
+});
+
 // 15/11/2026: la cápsula del rail (rediseño pedido por el operador). El nav lleva
 // la marca FUERA y UNA cápsula con, en orden: los tres paneles, un separador,
 // las secciones, un separador y el grupo de abajo (tema y cerrar sesión). Ya no
@@ -282,6 +353,7 @@ describe("AppRail: la cápsula y sus separadores", () => {
       "Dashboard",
       "Analíticas",
       "Asesores",
+      "Ventas SAINT",
       "|",
       "Bandeja",
       "Clientes",
@@ -306,13 +378,14 @@ describe("AppRail: la cápsula y sus separadores", () => {
     expect(orden.slice(-3)).toEqual(["|", expect.stringMatching(/Cambiar a modo/), "Cerrar sesión"]);
   });
 
-  it("los separadores son aria-hidden y el primero va justo después de Asesores", () => {
+  it("los separadores son aria-hidden y el primero va justo después de Ventas SAINT (que sigue a Asesores)", () => {
     const { container } = render(<AppRail active="ventas" verPaneles />);
     const seps = container.querySelectorAll(".dash-rail-sep");
 
     expect(seps.length).toBe(2);
     seps.forEach((sep) => expect(sep.getAttribute("aria-hidden")).toBe("true"));
-    expect(screen.getByLabelText("Asesores").nextElementSibling).toBe(seps[0]);
+    expect(screen.getByLabelText("Asesores").nextElementSibling).toBe(screen.getByLabelText("Ventas SAINT"));
+    expect(screen.getByLabelText("Ventas SAINT").nextElementSibling).toBe(seps[0]);
     expect(seps[0].nextElementSibling).toBe(screen.getByLabelText("Bandeja"));
   });
 

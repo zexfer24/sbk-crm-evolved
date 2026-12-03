@@ -14,6 +14,7 @@ import {
   Receipt,
   Route,
   SquareKanban,
+  Store,
   Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -47,6 +48,9 @@ export type RailSection =
   | "clientes"
   | "casos"
   | "ventas"
+  // «Ventas SAINT» (2/12/2026, plan «Ventas SAINT», V14): lo FACTURADO en SAINT, en
+  // `/ventas-saint`. No es un panel (`/panel` es solo de gerencia): un asesor la abre.
+  | "ventas-saint"
   | "inventario"
   | "control"
   // El Recorrido va AL FINAL del menú desde el 15/11/2026 (pedido del
@@ -67,6 +71,9 @@ const SECTIONS: { id: RailSection; href: string; label: string; Icon: typeof Rou
   // El tablero de chats abiertos por etiqueta (T7, "La ronda del cliente", 30/9/2026).
   { id: "casos", href: "/casos", label: "Casos", Icon: SquareKanban },
   { id: "ventas", href: "/ventas", label: "Ventas", Icon: Receipt },
+  // Aquí queda para el asesor, junto a «Ventas»; para la gerencia sube tras «Asesores»
+  // (`seccionesVisibles`). Ícono propio: `Receipt` ya es el de «Ventas».
+  { id: "ventas-saint", href: "/ventas-saint", label: "Ventas SAINT", Icon: Store },
   { id: "inventario", href: "/inventario", label: "Inventario", Icon: Package },
   { id: "control", href: "/agent-control", label: "Control de IA", Icon: Bot },
   { id: "recorrido", href: "/recorrido", label: "Recorrido", Icon: Route },
@@ -83,7 +90,13 @@ function seccionesVisibles(soloInventario: boolean, verPaneles: boolean) {
   // las tres entradas, así una pantalla que olvide pasarla falla cerrada. Es de
   // pantalla; el candado de verdad es el layout de /panel y las RPC
   // (`is_supervisor_or_admin`).
-  return verPaneles ? SECTIONS : SECTIONS.filter((s) => !IDS_PANELES.includes(s.id));
+  if (!verPaneles) return SECTIONS.filter((s) => !IDS_PANELES.includes(s.id));
+  // «Ventas SAINT» (2/12/2026): la gerencia la ve justo después de «Asesores» —11
+  // entradas—, el asesor junto a «Ventas» —8—. Una sola entrada, dos posiciones.
+  const ventasSaint = SECTIONS.find((s) => s.id === "ventas-saint")!;
+  const resto = SECTIONS.filter((s) => s.id !== "ventas-saint");
+  const trasAsesores = resto.findIndex((s) => s.id === "asesores") + 1;
+  return [...resto.slice(0, trasAsesores), ventasSaint, ...resto.slice(trasAsesores)];
 }
 
 /**
@@ -157,6 +170,8 @@ export function AppRail({ active, variant = "dash", soloInventario = false, verP
 
   const secciones = seccionesVisibles(soloInventario, verPaneles);
   const conPaneles = secciones.some((x) => x.id === "asesores");
+  // El separador cierra el grupo de arriba (paneles y «Ventas SAINT»); sin paneles no hay.
+  const idUltimoDelGrupo: RailSection = "ventas-saint";
 
   return (
     <>
@@ -187,7 +202,7 @@ export function AppRail({ active, variant = "dash", soloInventario = false, verP
                   >
                     <Icon size={17} />
                   </Link>
-                  {id === "asesores" && <span className={`${variant}-rail-sep`} aria-hidden="true" />}
+                  {conPaneles && id === idUltimoDelGrupo && <span className={`${variant}-rail-sep`} aria-hidden="true" />}
                 </Fragment>
               ))
             }
