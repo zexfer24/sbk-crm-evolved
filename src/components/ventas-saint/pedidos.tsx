@@ -23,6 +23,7 @@ import {
   type FiltroPedidosId,
 } from "./estado-pedido";
 import { PedidoHoja } from "./pedido-hoja";
+import { sinCorte } from "./variacion";
 import "./pedidos.css";
 
 export interface ListaPedidosProps {
@@ -226,7 +227,7 @@ export function FilaPedido({
         </Celda>
         <Celda etiqueta="Factura">{pedido.facturaNumero ?? SIN_DATO}</Celda>
         <Celda etiqueta="Monto" clase="pn-der">
-          {formatoBs(pedido.facturaMonto)}
+          {sinCorte(formatoBs(pedido.facturaMonto))}
         </Celda>
         <Celda etiqueta="Lo facturó">{pedido.facturadoPor ?? SIN_DATO}</Celda>
       </button>

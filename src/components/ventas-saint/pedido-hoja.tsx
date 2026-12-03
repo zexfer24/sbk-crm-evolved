@@ -20,9 +20,7 @@ export interface PedidoHojaProps {
   onCerrar: () => void;
 }
 
-type Lectura = Bloque<ProductoDelPedido[]> | null;
-
-const LECTURA_FALLIDA: Lectura = {
+const LECTURA_FALLIDA: Bloque<ProductoDelPedido[]> = {
   ok: false,
   motivo: "error",
   detalle: "No se pudieron leer los productos del pedido. Reintenta.",
@@ -90,32 +88,48 @@ function TablaProductos({ productos, conFactura }: { productos: ProductoDelPedid
   );
 }
 
+/** La lectura guarda a qué «versión» del pedido corresponde: una lectura de otra versión no se pinta. */
+interface LecturaConClave {
+  clave: string;
+  bloque: Bloque<ProductoDelPedido[]>;
+}
+
 function ContenidoPedido({ pedido, esGerencia }: { pedido: PedidoSaint; esGerencia: boolean }) {
-  const [lectura, setLectura] = useState<Lectura>(null);
+  const [lectura, setLectura] = useState<LecturaConClave | null>(null);
   const [intento, setIntento] = useState(0);
 
+  // Qué se leyó y con qué estado del pedido: lo leído cuando aún no había factura compara
+  // contra «0 facturado», y el refresco de 60 s puede pasar el pedido abierto a `facturada`
+  // (3/12/2026, revisión visual: la tabla habría dicho «no se facturó» en falso). Por eso el
+  // estado y el número de factura entran en la clave de la lectura y en las dependencias.
+  const clave = `${pedido.borradorId}|${pedido.estado}|${pedido.facturaNumero ?? ""}|${intento}`;
+
   // Pide los productos al montar (la hoja se monta con `key` por pedido, así que otro pedido
-  // es otro componente) y otra vez con Reintentar. `cancelado` descarta una respuesta que
-  // llega cuando ya se cerró la hoja o se abrió otro pedido: nunca se mezcla un pedido con otro.
+  // es otro componente), otra vez con Reintentar y otra vez si el pedido cambia de estado.
+  // `cancelado` descarta una respuesta que llega cuando ya se cerró la hoja, se abrió otro
+  // pedido o hay una lectura más nueva: una respuesta vieja nunca pisa a la nueva.
   useEffect(() => {
     let cancelado = false;
     fetchPedidoProductos(createClient(), pedido.borradorId).then(
       (bloque) => {
-        if (!cancelado) setLectura(bloque);
+        if (!cancelado) setLectura({ clave, bloque });
       },
       () => {
-        if (!cancelado) setLectura(LECTURA_FALLIDA);
+        if (!cancelado) setLectura({ clave, bloque: LECTURA_FALLIDA });
       }
     );
     return () => {
       cancelado = true;
     };
-  }, [pedido.borradorId, intento]);
+  }, [pedido.borradorId, clave]);
 
   function reintentar() {
     setLectura(null);
     setIntento((n) => n + 1);
   }
+
+  // Una lectura de otra clave (el pedido cambió de estado) es «todavía leyendo»: no se pinta.
+  const vigente = lectura !== null && lectura.clave === clave ? lectura.bloque : null;
 
   const facturado = pedido.estado === "facturada";
 
@@ -146,25 +160,25 @@ function ContenidoPedido({ pedido, esGerencia }: { pedido: PedidoSaint; esGerenc
 
       {!facturado && <p className="pe-nota">Todavía no tiene factura</p>}
 
-      {lectura === null ? (
+      {vigente === null ? (
         <p className="pe-nota" role="status">
           Leyendo los productos…
         </p>
-      ) : !lectura.ok ? (
+      ) : !vigente.ok ? (
         <div className="pn-degradado" role="alert" aria-label="Productos del pedido">
           <AlertTriangle size={18} aria-hidden="true" />
           <p className="pn-degradado__txt">
-            <b>No disponible:</b> {lectura.detalle}
+            <b>No disponible:</b> {vigente.detalle}
           </p>
           <button type="button" className="pn-boton" onClick={reintentar}>
             <RefreshCw size={13} aria-hidden="true" />
             Reintentar
           </button>
         </div>
-      ) : lectura.dato.length === 0 ? (
+      ) : vigente.dato.length === 0 ? (
         <p className="pe-nota">Este pedido no tiene productos registrados.</p>
       ) : (
-        <TablaProductos productos={lectura.dato} conFactura={facturado} />
+        <TablaProductos productos={vigente.dato} conFactura={facturado} />
       )}
     </div>
   );

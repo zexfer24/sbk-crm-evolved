@@ -11,6 +11,7 @@ import {
   formatoPorcentaje,
   horaCaracas,
   repartoModulos,
+  sinCorte,
   textoContra,
   variacion,
 } from "./variacion";
@@ -232,5 +233,13 @@ describe("hora y último documento", () => {
   it("fuera de «hoy» el atraso no se avisa", () => {
     const semana = resolverPeriodo({ periodo: "7d" }, new Date("2026-12-06T14:50:00-04:00"));
     expect(avisoUltimoDocumento("2026-12-06T10:00:00Z", semana, new Date("2026-12-06T18:50:00Z")).aviso).toBeNull();
+  });
+});
+
+describe("sinCorte", () => {
+  it("cambia cada espacio por uno irrompible: la moneda y su cifra nunca quedan en líneas distintas", () => {
+    expect(sinCorte("Bs 9.070.000,00")).toBe("Bs 9.070.000,00");
+    expect(sinCorte("IVA Bs 1.200,00")).toBe("IVA Bs 1.200,00");
+    expect(sinCorte("—")).toBe("—");
   });
 });

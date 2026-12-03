@@ -20,6 +20,12 @@ describe("RankingProductos", () => {
     expect(tabla).not.toHaveTextContent(/costo|ganancia|margen/i);
   });
 
+  it("el monto en Bs no se parte entre «Bs» y su cifra (espacio irrompible)", () => {
+    render(<RankingProductos productos={productosEjemplo} />);
+
+    expect(within(screen.getByRole("table")).getByText("Bs 864.000,00").textContent).toBe("Bs 864.000,00");
+  });
+
   it("sin productos dice que no hay ventas, no una tabla vacía", () => {
     render(<RankingProductos productos={[]} />);
     expect(screen.queryByRole("table")).toBeNull();

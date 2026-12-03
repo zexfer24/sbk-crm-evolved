@@ -367,3 +367,17 @@ button.pe-alerta:focus-visible {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==========================================================================
+   Contraste (3/12/2026, revisión visual): los chips «bien» y «alerta» de
+   paneles.css dan ~4,1:1 sobre el fondo hundido de cada pedido y sobre la
+   hoja. Tinta más oscura en claro; en oscuro no empeora (ver ventas-saint.css).
+   ========================================================================== */
+.pe-fila .pn-chip--bien,
+.pe-hoja .pn-chip--bien {
+  color: var(--lm-stock-in-ink);
+}
+.pe-fila .pn-chip--alerta,
+.pe-hoja .pn-chip--alerta {
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
+}

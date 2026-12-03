@@ -9,6 +9,7 @@ import { INICIO_COMPARACION_POR_MODULO, type PeriodoResuelto } from "@/lib/venta
 import type { FacturadoTotales, PuntoSerie } from "@/lib/ventas-saint/tipos";
 import { CalendarioMetas } from "./calendario-metas";
 import { MetaEditor } from "./meta-editor";
+import { formatoEntero, sinCorte } from "./variacion";
 import "./metas.css";
 
 /**
@@ -130,8 +131,8 @@ export function MetaDeHoy({
   return (
     <section className="vm-hoy" aria-label="Meta de hoy" data-canal={canal}>
       <div className="vm-hoy__cab">
-        <p className="vm-hoy__linea lm-num">{`Meta de hoy: ${formatoDivisa(facturado)} de ${formatoDivisa(meta)}`}</p>
-        {pct !== null && <p className="vm-hoy__pct lm-num">{`${Math.round(pct)} %`}</p>}
+        <p className="vm-hoy__linea lm-num">{`Meta de hoy: ${sinCorte(formatoDivisa(facturado))} de ${sinCorte(formatoDivisa(meta))}`}</p>
+        {pct !== null && <p className="vm-hoy__pct lm-num">{`${formatoEntero(Math.round(pct))} %`}</p>}
       </div>
       {facturado !== null && (
         <>
@@ -145,7 +146,7 @@ export function MetaDeHoy({
           >
             <span className="vm-hoy__relleno" style={{ width: `${avance}%` }} />
           </div>
-          <p className="vm-hoy__detalle lm-num">{facturado >= meta ? "Cumplida" : `Faltan ${formatoDivisa(meta - facturado)}`}</p>
+          <p className="vm-hoy__detalle lm-num">{facturado >= meta ? "Cumplida" : `Faltan ${sinCorte(formatoDivisa(meta - facturado))}`}</p>
         </>
       )}
     </section>
@@ -161,7 +162,7 @@ function Editor({ canal, metas, hoy }: { canal: CanalMeta; metas: MetaVenta[]; h
   if (canal !== "resumen") return <MetaEditor canal={canal} metaActual={metaVigente(metas, canal, hoy)} />;
   const cifra = (c: "online" | "tienda") => {
     const m = metaVigente(metas, c, hoy);
-    return m === null ? "sin meta" : formatoDivisa(m);
+    return m === null ? "sin meta" : sinCorte(formatoDivisa(m));
   };
   return (
     <p className="vm-hoy__suma">

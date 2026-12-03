@@ -55,7 +55,8 @@
   gap: 6px;
   margin: 0;
   font-size: 12px;
-  color: var(--pn-alerta);
+  /* La tinta del ámbar, no el ámbar de relleno (--pn-alerta, 2,3:1 como texto): ver el final de la hoja. */
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
 }
 
 .vs-pestana {
@@ -260,4 +261,65 @@
 }
 .vs-panel .pn-tabla .vs-nombre {
   white-space: normal;
+}
+
+/* ==========================================================================
+   Revisión visual (3/12/2026), medida en el navegador a 1440 y a 390 px, en
+   claro y oscuro. jsdom no calcula layout: `revision-visual-css.test.ts` fija
+   cada regla mirando esta hoja. Reglas limitadas a este módulo, con tokens
+   existentes o `color-mix`; ningún color literal.
+   ========================================================================== */
+
+/* b) Ningún monto se parte («Bs» y su cifra juntos). La columna que cede es la del
+   producto: `overflow-wrap: anywhere` baja su ancho mínimo (a diferencia de
+   `break-word`), así que el navegador la encoge antes de cortar un monto. */
+.vs-pestana .pn-tabla td.lm-num {
+  white-space: nowrap;
+}
+.vs-pestana .pn-tabla th.pn-der {
+  white-space: nowrap;
+}
+.vs-pestana .pn-tabla td:first-child {
+  min-width: 9ch;
+  overflow-wrap: anywhere;
+}
+/* El texto de las demás columnas (estación, usuario) también cede antes que un monto. */
+.vs-pestana .pn-tabla td:not(.lm-num) {
+  overflow-wrap: anywhere;
+}
+
+/* d) Contraste ≥ 4,5:1 en claro. Los chips «bien» y «alerta» de paneles.css dan 4,1:1
+   sobre las tarjetas hundidas de los pedidos, y el aviso ámbar (--pn-alerta, el ámbar
+   de RELLENO) da 2,3:1 como texto. Se oscurece la tinta; en oscuro `--lm-stock-in-ink`
+   vale lo mismo que `--lm-good-ink` y la mezcla con `--lm-ink` (casi blanca) aclara. */
+.vs-pestana .pn-chip--bien {
+  color: var(--lm-stock-in-ink);
+}
+.vs-pestana .pn-chip--alerta {
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
+}
+
+/* e) El chip de variación mide lo que mide su texto, no el ancho de la tarjeta
+   (`.pn-kpi` es una columna flex y lo estiraba). */
+.vs-tarjetas .pn-kpi > .pn-chip {
+  align-self: flex-start;
+}
+
+/* h) «No disponible» dentro de una tarjeta no es una caja dentro de otra caja. */
+.vs-panel .pn-degradado {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* 390 px: tablas y tarjetas más apretadas para que cada monto se vea entero. */
+@media (max-width: 560px) {
+  .vs-panel {
+    padding: 18px;
+  }
+  .vs-pestana .pn-tabla th,
+  .vs-pestana .pn-tabla td {
+    padding-inline: 6px;
+  }
 }

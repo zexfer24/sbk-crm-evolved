@@ -68,7 +68,7 @@
 .vm-meta-form__error {
   margin: 0;
   font-size: 12.5px;
-  color: var(--pn-alerta);
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
 }
 .vm-meta-form__acciones {
   display: flex;
@@ -104,6 +104,8 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
   padding: 8px 4px;
   border-radius: 12px;
   background: var(--lm-sunken);
@@ -112,6 +114,8 @@
   text-align: center;
 }
 .vm-dia b {
+  max-width: 100%;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
@@ -235,9 +239,10 @@
 }
 .vm-hoy__cab {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 .vm-hoy__linea {
   margin: 0;
@@ -245,11 +250,13 @@
   font-weight: 600;
   color: var(--lm-ink);
 }
+/* El porcentaje no se parte («19.048 %») y, si no cabe junto al monto, baja a su línea (3/12/2026). */
 .vm-hoy__pct {
-  margin: 0;
+  margin: 0 0 0 auto;
   font-size: 15px;
   font-weight: 600;
   color: var(--lm-ink-soft);
+  white-space: nowrap;
 }
 .vm-hoy__barra {
   height: 8px;
@@ -282,4 +289,16 @@
   .vm-hoy__relleno {
     transition: none;
   }
+}
+
+/* ==========================================================================
+   Revisión visual (3/12/2026).
+   ========================================================================== */
+
+/* h) Sin caja dentro de caja: la meta ya vive en un bloque hundido. */
+.vm-hoy-bloque .pn-degradado {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
 }

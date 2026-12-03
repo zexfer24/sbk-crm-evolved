@@ -247,6 +247,31 @@ export function Sparkline({
 // Ejes compartidos por barras y líneas
 // ---------------------------------------------------------------------------
 
+/** Separación mínima, en píxeles, entre dos marcas del eje Y (alto de un rótulo de 11 px + aire). */
+const SEPARACION_MIN_MARCAS = 14;
+
+/**
+ * Quita de las marcas del eje Y las que quedan a menos de `SEPARACION_MIN_MARCAS` px de otra
+ * ya conservada; el 0 y el máximo nunca se quitan (3/12/2026, «Ventas SAINT»: con un pico de
+ * 50 M y un negativo de −1,8 M, «−2 M», «−1 M» y «0» caían a 2-4 px y se leían encimados).
+ * Con el eje de siempre —de 0 al máximo, marcas a media altura— ninguna se quita: el resultado
+ * es idéntico al de antes.
+ */
+function sinMarcasEncimadas(valores: number[], pico: number, piso: number, plotH: number): number[] {
+  const escala = pico - piso;
+  if (escala <= 0) return valores;
+  const yDe = (v: number) => plotH - ((v - piso) / escala) * plotH;
+  const fijas = valores.filter((v) => v === 0 || v === pico);
+  const conservadas = [...fijas];
+  const quitadas = new Set<number>();
+  for (const v of valores) {
+    if (fijas.includes(v)) continue;
+    if (conservadas.some((c) => Math.abs(yDe(c) - yDe(v)) < SEPARACION_MIN_MARCAS)) quitadas.add(v);
+    else conservadas.push(v);
+  }
+  return valores.filter((v) => !quitadas.has(v));
+}
+
 function Rejilla({
   pico,
   piso = 0,
@@ -331,12 +356,17 @@ export function BarrasVerticales({
   const hayNegativos = maximoNegativo > 0;
   const pico = hayNegativos && maximo <= 0 ? 0 : picoBonito(maximo);
   const piso = hayNegativos ? -picoBonito(maximoNegativo) : 0;
-  const valoresY = hayNegativos
-    ? [...new Set([...gridValuesFor(-piso).filter((v) => v > 0).map((v) => -v), 0, ...(pico > 0 ? gridValuesFor(pico) : [])])]
-    : gridValuesFor(pico);
+  const plotH = alto - MARGEN_SUP - MARGEN_INF;
+  const valoresY = sinMarcasEncimadas(
+    hayNegativos
+      ? [...new Set([...gridValuesFor(-piso).filter((v) => v > 0).map((v) => -v), 0, ...(pico > 0 ? gridValuesFor(pico) : [])])]
+      : gridValuesFor(pico),
+    pico,
+    piso,
+    plotH
+  );
   const { izq, der } = margenesDe(pico, formato, [], false, valoresY);
   const plotW = ancho - izq - der;
-  const plotH = alto - MARGEN_SUP - MARGEN_INF;
   const banda = plotW / n;
   const relleno = banda * 0.22;
   const interior = banda - relleno;

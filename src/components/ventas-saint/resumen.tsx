@@ -10,7 +10,7 @@ import { GraficoVentas } from "./grafico-ventas";
 import { RankingProductos } from "./ranking";
 import { TarjetaPanel, TarjetaReparto, TarjetasVentas } from "./tarjetas";
 import { BloqueCalendario, BloqueMetaDeHoy, type ContextoMetas } from "./meta-de-hoy";
-import { avisoCuadre, avisoUltimoDocumento, comparaPorModulo, textoContra } from "./variacion";
+import { avisoCuadre, avisoUltimoDocumento, comparaPorModulo, sinCorte, textoContra } from "./variacion";
 
 export interface ResumenVentasProps {
   /** La meta de hoy y su calendario (V-T8b): solo gerencia. Sin él la pestaña no pinta ninguno de los dos. */
@@ -100,7 +100,7 @@ export function ResumenVentas({ periodo, totales, anterior, productos, ahora, me
                             <td>{f.estacion ?? "Sin estación"}</td>
                             <td>{f.usuario ?? "Sin usuario"}</td>
                             <td className="pn-der lm-num">{f.facturas}</td>
-                            <td className="pn-der lm-num">{formatoBs(f.base)}</td>
+                            <td className="pn-der lm-num">{sinCorte(formatoBs(f.base))}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -120,7 +120,7 @@ export function ResumenVentas({ periodo, totales, anterior, productos, ahora, me
           <TarjetaPanel
             titulo={TITULO_POR_GRANO[totales.dato.grano]}
             eyebrow="Online, Tienda y Por clasificar"
-            className="pn-c8"
+            className="pn-c12"
             acciones={
               <BotonCsv
                 archivo={nombreArchivoCsv("serie", periodo.desde, periodo.hasta)}
@@ -131,7 +131,7 @@ export function ResumenVentas({ periodo, totales, anterior, productos, ahora, me
             <GraficoVentas serie={totales.dato.serie} grano={totales.dato.grano} modulo="todos" />
           </TarjetaPanel>
         )}
-        <TarjetaPanel titulo="Productos más vendidos" className={totales.ok ? "pn-c4" : "pn-c12"}>
+        <TarjetaPanel titulo="Productos más vendidos" className="pn-c12">
           <PanelBloque bloque={productos} nombre="Productos más vendidos">
             {(p) => <RankingProductos productos={p} />}
           </PanelBloque>

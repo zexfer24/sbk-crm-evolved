@@ -33,6 +33,17 @@ describe("TarjetasVentas", () => {
     expect(within(t).getByText(`IVA ${formatoBs(1_725_200)} · Total ${formatoBs(12_507_700)}`)).toBeInTheDocument();
   });
 
+  // 3/12/2026 (revisión visual, 390 px): «Bs» se quedaba en una línea y su cifra en la siguiente.
+  // Los espacios de cada monto son irrompibles; la línea «IVA … · Total …» solo corta en el «·».
+  it("«Bs» y su cifra van pegados con un espacio irrompible, también en «IVA … · Total …»", () => {
+    render(<TarjetasVentas resumen={resumen} anterior={null} contra={CONTRA} cuarta={null} />);
+
+    const t = tarjeta("Venta sin IVA");
+    expect(t.textContent).toContain("Bs 10.782.500,00");
+    const pie = within(t).getByText(`IVA ${formatoBs(1_725_200)} · Total ${formatoBs(12_507_700)}`);
+    expect(pie.textContent).toBe(`IVA Bs 1.725.200,00 · Total Bs 12.507.700,00`);
+  });
+
   it("2) facturas, y las devoluciones aparte (singular, plural y cero)", () => {
     const { rerender } = render(<TarjetasVentas resumen={resumen} anterior={null} contra={CONTRA} cuarta={null} />);
     const t = tarjeta("Facturas");
@@ -96,6 +107,32 @@ describe("TarjetasVentas", () => {
     it("baja: signo −", () => {
       render(<TarjetasVentas resumen={{ ...resumen, base: 4_000_000 }} anterior={previo} contra={CONTRA} cuarta={null} />);
       expect(within(tarjeta("Venta sin IVA")).getByText(`−50,0 % ${CONTRA}`)).toBeInTheDocument();
+    });
+
+    // 3/12/2026 (revisión visual): una variación que redondea a 0,0 % salía verde con «+» y
+    // flecha de subida («+0,0 %») o roja con «−» y flecha de bajada: una subida o una caída
+    // que no existen. Va neutra, sin signo ni flecha.
+    it("una variación que redondea a 0,0 % va neutra, sin signo ni flecha", () => {
+      // 10.782.500 contra 10.782.000: +0,0046 % → 0,0 %.
+      render(<TarjetasVentas resumen={resumen} anterior={{ ...previo, base: 10_782_000 }} contra={CONTRA} cuarta={null} />);
+      const chip = within(tarjeta("Venta sin IVA")).getByText(`0,0 % ${CONTRA}`);
+      expect(chip.className).toContain("pn-chip--neutro");
+      expect(chip.className).not.toMatch(/bien|critico/);
+      expect(chip.textContent).not.toMatch(/[+−-]/);
+      expect(chip.querySelector("svg.lucide-arrow-up-right, svg.lucide-arrow-down-right")).toBeNull();
+    });
+
+    it("una caída que redondea a 0,0 % (−0,04 %) tampoco se pinta roja ni con «−»", () => {
+      render(<TarjetasVentas resumen={resumen} anterior={{ ...previo, base: 10_786_000 }} contra={CONTRA} cuarta={null} />);
+      const chip = within(tarjeta("Venta sin IVA")).getByText(`0,0 % ${CONTRA}`);
+      expect(chip.className).toContain("pn-chip--neutro");
+      expect(chip.textContent).not.toMatch(/[+−-]/);
+    });
+
+    it("un 0,1 % real conserva su signo y su color", () => {
+      render(<TarjetasVentas resumen={resumen} anterior={{ ...previo, base: 10_770_000 }} contra={CONTRA} cuarta={null} />);
+      const chip = within(tarjeta("Venta sin IVA")).getByText(`+0,1 % ${CONTRA}`);
+      expect(chip.className).toContain("pn-chip--bien");
     });
 
     it("sin período anterior (null) dice «Sin referencia previa», no inventa un 0 %", () => {

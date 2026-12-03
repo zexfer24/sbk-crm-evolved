@@ -23,6 +23,16 @@ export function formatoPorcentaje(n: number): string {
   return `${conMiles(entero)},${decimal} %`;
 }
 
+/**
+ * Un texto con sus espacios irrompibles (U+00A0): «Bs 9.070.000,00» y «$ 838.130» no se parten
+ * entre la moneda y su cifra a 390 px (revisión visual del 3/12/2026). Quien lo usa decide
+ * dónde SÍ puede cortar la línea (el «de», el «·»). Los matchers de Testing Library normalizan
+ * el U+00A0 a un espacio, así que los textos no cambian para los tests.
+ */
+export function sinCorte(texto: string): string {
+  return texto.split(" ").join(" ");
+}
+
 /** `1.234.567` / `−1.500`. */
 export function formatoEntero(n: number): string {
   const texto = conMiles(String(Math.abs(Math.round(n))));

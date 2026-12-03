@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, Equal, Minus } from "lucide-react";
 import type { Bloque } from "@/lib/paneles-data";
 import { formatoBs, formatoDivisa } from "@/lib/ventas-saint/moneda";
 import { INICIO_COMPARACION_POR_MODULO } from "@/lib/ventas-saint/periodos";
 import type { FacturadoTienda, FacturadoTotales, PaginaPedidos, ResumenModulo } from "@/lib/ventas-saint/tipos";
-import { cajaTop, formatoEntero, formatoPorcentaje, repartoModulos, variacion } from "./variacion";
+import { cajaTop, formatoEntero, formatoPorcentaje, repartoModulos, sinCorte, variacion } from "./variacion";
 
 /**
  * Las cuatro tarjetas de arriba de cada pestaña de «Ventas SAINT» (V-T6, 2/12/2026): venta
@@ -80,6 +80,16 @@ function ChipVariacion({ valor, contra }: { valor: number | null; contra: string
       </span>
     );
   }
+  // Una variación que redondea a 0,0 % (el formato muestra un decimal) no es una subida ni una
+  // caída: va neutra, sin signo ni flecha (revisión visual del 3/12/2026: «+0,0 %» salía verde).
+  if (formatoPorcentaje(valor) === "0,0 %") {
+    return (
+      <span className="pn-chip pn-chip--neutro">
+        <Equal size={13} aria-hidden="true" />
+        {`${formatoPorcentaje(valor)} ${contra}`}
+      </span>
+    );
+  }
   const sube = valor >= 0;
   const Icono = sube ? ArrowUpRight : ArrowDownRight;
   return (
@@ -110,9 +120,10 @@ export function TarjetasVentas({ resumen, anterior, contra, cuarta, sinVariacion
   return (
     <div className="pn-bento vs-tarjetas">
       <TarjetaVentas nombre="Venta sin IVA" eyebrow="Venta sin IVA">
-        <span className="pn-kpi__cifra vs-cifra">{formatoBs(resumen.base)}</span>
-        <p className="pn-kpi__sub vs-divisa">{formatoDivisa(resumen.divisa)}</p>
-        <p className="pn-kpi__pie">{`IVA ${formatoBs(resumen.iva)} · Total ${formatoBs(resumen.total)}`}</p>
+        <span className="pn-kpi__cifra vs-cifra">{sinCorte(formatoBs(resumen.base))}</span>
+        <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoDivisa(resumen.divisa))}</p>
+        {/* «Bs» y su cifra van juntos; el único corte permitido de esta línea es el «·». */}
+        <p className="pn-kpi__pie">{`${sinCorte(`IVA ${formatoBs(resumen.iva)}`)} · ${sinCorte(`Total ${formatoBs(resumen.total)}`)}`}</p>
         {chip(resumen.base, anterior?.base)}
       </TarjetaVentas>
 
@@ -123,8 +134,8 @@ export function TarjetasVentas({ resumen, anterior, contra, cuarta, sinVariacion
       </TarjetaVentas>
 
       <TarjetaVentas nombre="Ticket promedio" eyebrow="Ticket promedio">
-        <span className="pn-kpi__cifra vs-cifra">{formatoBs(resumen.ticketBase)}</span>
-        <p className="pn-kpi__sub vs-divisa">{formatoDivisa(resumen.ticketDivisa)}</p>
+        <span className="pn-kpi__cifra vs-cifra">{sinCorte(formatoBs(resumen.ticketBase))}</span>
+        <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoDivisa(resumen.ticketDivisa))}</p>
         {chip(resumen.ticketBase, anterior?.ticketBase)}
       </TarjetaVentas>
 
@@ -177,11 +188,11 @@ export function TarjetaReparto({ totales, comparable }: { totales: FacturadoTota
             <i className="pn-leyenda__sw" style={{ background: COLOR_DE_MODULO[p.id] }} aria-hidden="true" />
             <span>{p.nombre}</span>
             {porcentajes && <b className="lm-num">{`${porcentajes[p.id]} %`}</b>}
-            <span className="lm-num vs-reparto-monto">{formatoBs(p.base)}</span>
+            <span className="lm-num vs-reparto-monto">{sinCorte(formatoBs(p.base))}</span>
           </li>
         ))}
       </ul>
-      <p className="pn-kpi__pie vs-porclasificar">{`Por clasificar: ${formatoBs(porClasificar.base)}`}</p>
+      <p className="pn-kpi__pie vs-porclasificar">{`Por clasificar: ${sinCorte(formatoBs(porClasificar.base))}`}</p>
       {!comparable && <AvisoComparacionPorModulo />}
     </TarjetaVentas>
   );
@@ -205,7 +216,7 @@ export function TarjetaCajaTop({ tienda }: { tienda: Bloque<FacturadoTienda> }) 
       {caja ? (
         <>
           <span className="pn-kpi__cifra vs-cifra">{caja.nombre}</span>
-          <p className="pn-kpi__sub vs-divisa">{formatoBs(caja.base)}</p>
+          <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoBs(caja.base))}</p>
           <p className="pn-kpi__pie">{`${caja.facturas} ${caja.facturas === 1 ? "factura" : "facturas"}`}</p>
         </>
       ) : (

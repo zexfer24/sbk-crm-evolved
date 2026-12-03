@@ -79,11 +79,11 @@ export function OnlineVentas({ periodo, totales, anterior, online, pedidos, aler
 
       <div className="pn-bento">
         {totales.ok && (
-          <TarjetaPanel titulo="Venta online en el tiempo" eyebrow="Venta sin IVA" className="pn-c8">
+          <TarjetaPanel titulo="Venta online en el tiempo" eyebrow="Venta sin IVA" className="pn-c12">
             <GraficoVentas serie={totales.dato.serie} grano={totales.dato.grano} modulo="online" />
           </TarjetaPanel>
         )}
-        <TarjetaPanel titulo="Productos más vendidos" className={totales.ok ? "pn-c4" : "pn-c12"}>
+        <TarjetaPanel titulo="Productos más vendidos" className="pn-c12">
           <PanelBloque bloque={productos} nombre="Productos más vendidos">
             {(p) => <RankingProductos productos={p} />}
           </PanelBloque>

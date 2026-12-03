@@ -138,6 +138,28 @@ describe("MetaDeHoy", () => {
     expect(screen.queryByText("Cumplida")).toBeNull();
   });
 
+  // 3/12/2026 (revisión visual, 390 px): «$ 838.130 de $ 4.400» se cortaba entre el «$» y su
+  // cifra, y «19048 %» se partía en dos líneas. Los espacios DENTRO de cada monto son
+  // irrompibles (U+00A0: los matchers de Testing Library los normalizan a un espacio), y solo
+  // el «de» entre los dos montos puede ser un corte de línea.
+  it("el «$» va pegado a su cifra con un espacio irrompible; el corte permitido es el «de»", () => {
+    render(<MetaDeHoy canal="resumen" facturado={3_300} meta={4_400} abierto />);
+
+    const linea = screen.getByText("Meta de hoy: $ 3.300 de $ 4.400");
+    expect(linea.textContent).toContain("$ 3.300");
+    expect(linea.textContent).toContain("$ 4.400");
+    expect(linea.textContent).toContain("3.300 de $");
+    expect(screen.getByText("Faltan $ 1.100").textContent).toContain("$ 1.100");
+  });
+
+  it("el porcentaje lleva miles con punto y nunca se parte («19.048 %»)", () => {
+    render(<MetaDeHoy canal="resumen" facturado={838_130} meta={4_400} abierto />);
+
+    const pct = screen.getByText("19.048 %");
+    expect(pct.textContent).toBe("19.048 %");
+    expect(screen.queryByText("19048 %")).toBeNull();
+  });
+
   it("pasada la meta dice «Cumplida» y la barra se queda en 100", () => {
     render(<MetaDeHoy canal="online" facturado={5_000} meta={4_400} abierto />);
 
@@ -216,6 +238,8 @@ describe("BloqueMetaDeHoy", () => {
     expect(screen.getByText(/Online: \$ 2\.600/)).toBeInTheDocument();
     expect(screen.getByText(/Tienda: \$ 1\.800/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Editar la meta/ })).toBeNull();
+    // Las cifras de la explicación tampoco se parten entre el «$» y el monto (revisión del 3/12/2026).
+    expect(screen.getByText(/Online: \$ 2\.600/).textContent).toBe("Online: $ 2.600");
   });
 
   it("Online: su propio editor y su propia meta", () => {

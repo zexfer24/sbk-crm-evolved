@@ -211,4 +211,70 @@ describe("PedidoHoja", () => {
     expect(screen.queryByText("DEL PRIMERO")).toBeNull();
     expect(screen.getByRole("heading", { name: "Pedido E-88" })).toBeInTheDocument();
   });
+  // 3/12/2026 (revisión visual): el refresco de 60 s puede pasar el pedido abierto de «en
+  // espera» a «facturada». Los productos leídos cuando aún no había factura no valen: la
+  // tabla compararía contra «0 facturado» y diría «no se facturó» en falso.
+  it("si el pedido abierto pasa a facturada vuelve a leer y no pinta la comparación con lo viejo", async () => {
+    const segunda = diferido<Bloque<ProductoDelPedido[]>>();
+    fetchPedidoProductos
+      .mockResolvedValueOnce(ok([{ codigo: "ACE-1", descripcion: "ACEITE 20W50", pedido: 4, facturado: 0 }]))
+      .mockReturnValueOnce(segunda.promesa);
+    const enEspera = pedidoDeEjemplo({ borradorId: "p-1", numeroEspera: "E-77", estado: "en_espera" });
+    const yaFacturado = { ...enEspera, estado: "facturada" as const, facturaNumero: "F-0098213" };
+
+    const { rerender } = render(<PedidoHoja pedido={enEspera} esGerencia onCerrar={() => {}} />);
+    expect(await screen.findByText("ACEITE 20W50")).toBeInTheDocument();
+
+    rerender(<PedidoHoja pedido={yaFacturado} esGerencia onCerrar={() => {}} />);
+
+    expect(fetchPedidoProductos).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/no se facturó/)).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getByText("Leyendo los productos…")).toBeInTheDocument();
+
+    segunda.resolver(ok([{ codigo: "ACE-1", descripcion: "ACEITE 20W50", pedido: 4, facturado: 4 }]));
+    const tabla = await screen.findByRole("table");
+    expect(within(tabla).getByRole("columnheader", { name: "Facturado" })).toBeInTheDocument();
+    expect(within(tabla).queryByText(/no se facturó/)).toBeNull();
+  });
+
+  it("si SOLO cambia el estado (sin número de factura nuevo) también vuelve a leer", async () => {
+    fetchPedidoProductos.mockResolvedValue(ok(productos));
+    const enEspera = pedidoDeEjemplo({ borradorId: "p-1", estado: "en_espera", facturaNumero: null });
+    const { rerender } = render(<PedidoHoja pedido={enEspera} esGerencia onCerrar={() => {}} />);
+    await screen.findByRole("table");
+
+    rerender(<PedidoHoja pedido={{ ...enEspera, estado: "facturada" }} esGerencia onCerrar={() => {}} />);
+
+    expect(fetchPedidoProductos).toHaveBeenCalledTimes(2);
+  });
+
+  it("si cambia el número de factura también vuelve a leer", async () => {
+    fetchPedidoProductos.mockResolvedValue(ok(productos));
+    const { rerender } = render(<PedidoHoja pedido={facturado} esGerencia onCerrar={() => {}} />);
+    await screen.findByRole("table");
+
+    rerender(<PedidoHoja pedido={{ ...facturado, facturaNumero: "F-0099999" }} esGerencia onCerrar={() => {}} />);
+
+    expect(fetchPedidoProductos).toHaveBeenCalledTimes(2);
+  });
+
+  it("una respuesta vieja de la relectura nunca pisa a la nueva", async () => {
+    const primera = diferido<Bloque<ProductoDelPedido[]>>();
+    const segunda = diferido<Bloque<ProductoDelPedido[]>>();
+    fetchPedidoProductos.mockReturnValueOnce(primera.promesa).mockReturnValueOnce(segunda.promesa);
+    const enEspera = pedidoDeEjemplo({ borradorId: "p-1", numeroEspera: "E-77", estado: "en_espera" });
+
+    const { rerender } = render(<PedidoHoja pedido={enEspera} esGerencia onCerrar={() => {}} />);
+    rerender(<PedidoHoja pedido={{ ...enEspera, estado: "facturada", facturaNumero: "F-1" }} esGerencia onCerrar={() => {}} />);
+
+    segunda.resolver(ok([{ codigo: "N-1", descripcion: "LA NUEVA", pedido: 1, facturado: 1 }]));
+    expect(await screen.findByText("LA NUEVA")).toBeInTheDocument();
+    primera.resolver(ok([{ codigo: "V-1", descripcion: "LA VIEJA", pedido: 1, facturado: 0 }]));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(screen.queryByText("LA VIEJA")).toBeNull();
+    expect(screen.getByText("LA NUEVA")).toBeInTheDocument();
+  });
 });

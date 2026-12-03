@@ -49,9 +49,18 @@ function etiquetaDeDia(clave: string): string {
     .replace(/[.,]/g, "");
 }
 
-/** El monto del cuadrito de un día: entero y sin espacio, para que quepa en 64 px (`$1.250`). */
+/**
+ * El monto del cuadrito de un día: entero y sin espacio, para que quepa en 64 px (`$1.250`).
+ * Con más de 6 cifras pasa a la forma corta (`$1,04 M`): a 390 px `$1.019.826` desbordaba el
+ * cuadrito (revisión visual del 3/12/2026). El monto completo sigue en `title` y `aria-label`.
+ */
 function montoCompacto(n: number): string {
-  return `$${Math.round(n).toLocaleString("es-VE")}`;
+  const entero = Math.round(n);
+  if (Math.abs(entero) >= 1_000_000) {
+    const millones = (entero / 1_000_000).toFixed(2).replace(".", ",");
+    return `$${millones} M`;
+  }
+  return `$${entero.toLocaleString("es-VE")}`;
 }
 
 function armarDias(

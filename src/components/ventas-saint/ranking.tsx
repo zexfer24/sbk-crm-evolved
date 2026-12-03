@@ -1,7 +1,7 @@
 import type { ColumnaCsv } from "@/lib/ventas-saint/csv";
 import { formatoBs, formatoDivisa } from "@/lib/ventas-saint/moneda";
 import type { ProductoVendido, VentaPorNombre } from "@/lib/ventas-saint/tipos";
-import { formatoEntero } from "./variacion";
+import { formatoEntero, sinCorte } from "./variacion";
 
 /**
  * Rankings de «Ventas SAINT» (V-T6, 2/12/2026): productos y personas/cajas. Tablas dentro de
@@ -36,7 +36,7 @@ export function RankingProductos({ productos }: { productos: ProductoVendido[] }
                 <small className="vs-codigo">{p.codigo}</small>
               </td>
               <td className="pn-der lm-num">{formatoEntero(p.cantidad)}</td>
-              <td className="pn-der lm-num">{formatoBs(p.base)}</td>
+              <td className="pn-der lm-num">{sinCorte(formatoBs(p.base))}</td>
             </tr>
           ))}
         </tbody>
@@ -134,8 +134,8 @@ export function RankingPersonas({
               </td>
               <td className="pn-der lm-num">{formatoEntero(f.facturas)}</td>
               <td className="pn-der lm-num">
-                <span>{formatoBs(f.base)}</span>
-                <small className="vs-divisa-fila">{formatoDivisa(f.divisa)}</small>
+                <span>{sinCorte(formatoBs(f.base))}</span>
+                <small className="vs-divisa-fila">{sinCorte(formatoDivisa(f.divisa))}</small>
               </td>
             </tr>
           ))}

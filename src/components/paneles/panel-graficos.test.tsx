@@ -219,6 +219,49 @@ describe("BarrasVerticales", () => {
       expect(yBase(container)).toBeCloseTo(156, 5);
     });
 
+    // 3/12/2026 (revisión visual de «Ventas SAINT»): con un pico de 50 M y un negativo de −1,8 M,
+    // las marcas «−2 M», «−1 M» y «0» caían a 2-4 px unas de otras y el eje se leía «−2 0 M».
+    // Si dos marcas quedan a menos de 14 px, se omite la que no es 0 ni el máximo.
+    const rotulosDe = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll(".pn-rejilla text")).map((t) => t.textContent);
+    const marcas = (n: number) => `${n}`;
+
+    it("omite las marcas negativas que quedan a menos de 14 px del 0 y deja el 0 y el máximo", () => {
+      const { container } = render(
+        <BarrasVerticales
+          categorias={[{ etiqueta: "Lun", valores: [50_000_000] }, { etiqueta: "Mar", valores: [-1_800_000] }]}
+          series={[ONLINE]}
+          formato={marcas}
+          alto={240}
+          ariaLabel="x"
+        />
+      );
+
+      expect(rotulosDe(container)).toEqual(["0", "25000000", "50000000"]);
+    });
+
+    it("con marcas bien separadas conserva todas, también las negativas", () => {
+      const { container } = render(
+        <BarrasVerticales
+          categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [-100] }]}
+          series={[ONLINE]}
+          formato={marcas}
+          alto={240}
+          ariaLabel="x"
+        />
+      );
+
+      expect(rotulosDe(container)).toEqual(["-50", "-100", "0", "50", "100"]);
+    });
+
+    it("sin negativos el eje es el de siempre: 0, la mitad y el tope", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [60] }]} series={[ONLINE]} formato={marcas} alto={180} ariaLabel="x" />
+      );
+
+      expect(rotulosDe(container)).toEqual(["0", "50", "100"]);
+    });
+
     it("un valor no finito se trata como 0 y no deja NaN en el DOM", () => {
       const { container } = render(
         <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [Number.NaN, -10] }]} series={[ONLINE, TIENDA]} ariaLabel="x" />

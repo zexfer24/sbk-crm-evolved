@@ -50,6 +50,30 @@ describe("CalendarioMetas", () => {
     expect(lunes).toHaveTextContent("$150");
   });
 
+  // 3/12/2026 (revisión visual): a 390 px «$1.019.826» desbordaba su cuadrito de 64 px. Con más
+  // de 6 cifras el cuadrito pasa a la forma corta («$1,04 M») y el monto completo sigue en
+  // `title` y `aria-label`.
+  it("un monto de más de 6 cifras pasa a forma corta y conserva el completo en title y aria-label", () => {
+    pintar({ dias: dias.map((d) => (d.dia === "2026-11-09" ? { ...d, valor: 1_040_043 } : d)) });
+    const lunes = within(calendario()).getByLabelText(/lun 9 nov: \$ 1\.040\.043 de \$ 100/);
+
+    expect(lunes).toHaveTextContent("$1,04 M");
+    expect(lunes).not.toHaveTextContent("1.040.043");
+    expect(lunes.getAttribute("title")).toContain("$ 1.040.043");
+  });
+
+  it("hasta 6 cifras el cuadrito sigue mostrando el monto entero", () => {
+    pintar({ dias: dias.map((d) => (d.dia === "2026-11-09" ? { ...d, valor: 999_999 } : d)) });
+
+    expect(within(calendario()).getByLabelText(/lun 9 nov/)).toHaveTextContent("$999.999");
+  });
+
+  it("la forma corta redondea a dos decimales con coma", () => {
+    pintar({ dias: dias.map((d) => (d.dia === "2026-11-09" ? { ...d, valor: 12_345_678 } : d)) });
+
+    expect(within(calendario()).getByLabelText(/lun 9 nov/)).toHaveTextContent("$12,35 M");
+  });
+
   it("cuenta racha (sin hoy), mejor día y cumplidas, y dice «facturado», no «enviado»", () => {
     pintar();
     // Terminados: 9 ✓, 10 ✗, 11 ✓, 12 ✓ → racha 2, cumplidas 3 de 4.
