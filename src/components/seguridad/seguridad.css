@@ -324,6 +324,44 @@
   padding-inline-start: 46px;
 }
 
+/* La otra cuenta de seguridad no se edita desde el CRM (D4/D16): en su lugar
+   va la nota. Mide 44px de alto como los botones vecinos para no descuadrar la fila. */
+.seg-solo-script {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--lm-muted);
+  font-size: 12.5px;
+}
+
+/* ---- Editar nombre o clave (T7) ------------------------------------------- */
+
+/* El modal vive en un portal, FUERA de `.seg`: nada de lo que cuelga de `.seg`
+   lo alcanza, así que sus reglas van con su propia clase. */
+.seg-modal-cuerpo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.seg-modal-cuerpo input {
+  min-height: 44px;
+}
+
+.seg-campo-cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.seg-modal-pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* ---- Historial ------------------------------------------------------------ */
 
 .seg-historial {

@@ -32,5 +32,5 @@ export default async function SeguridadPage() {
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   const nivel = !error && data?.currentLevel === "aal2" ? "aal2" : "aal1";
 
-  return <SeguridadVista nivelInicial={nivel} />;
+  return <SeguridadVista nivelInicial={nivel} agenteActualId={lectura.estado.agent_id} />;
 }

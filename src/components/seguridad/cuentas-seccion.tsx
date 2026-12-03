@@ -12,10 +12,9 @@ import { rolEnEspanol, type CuentaDelPanel, type ResultadoDeAccion } from "@/lib
 // devuelve ni la pone de nuevo en el reparto. Las cuentas `seguridad` se
 // listan marcadas y sin Bloquear: la base lo rechaza (D4).
 //
-// PUNTO DE ENGANCHE PARA T7: `accionesExtra(cuenta)` pinta lo que T7 quiera al
-// lado de «Bloquear» en cada fila (ahí va «Editar nombre o clave», que mueve
-// desde Control IA el panel «Equipo»). Sin esa prop no se pinta nada: nada de
-// botones muertos mientras T7 no llegue.
+// `accionesExtra(cuenta)` pinta lo que la vista quiera al lado de «Bloquear»
+// en cada fila: ahí va «Editar nombre o clave» (`cuentas-panel.tsx`, T7, que
+// reemplaza a la pestaña «Equipo» de Control IA). Sin esa prop no se pinta nada.
 // ---------------------------------------------------------------------------
 
 interface CuentasSeccionProps {

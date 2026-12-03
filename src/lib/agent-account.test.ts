@@ -7,9 +7,9 @@ import {
 } from "@/lib/agent-account";
 
 /**
- * T6, "Ronda del cliente" (30/9/2026): la edición de cuentas del equipo. El
- * esquema lo comparten la ruta (`api/agents/[id]`) y el modal de la pestaña
- * «Equipo»; los topes se fijan con su literal (60, 8, 72), nunca con un
+ * T6, "Ronda del cliente" (30/9/2026): la edición de cuentas del equipo; desde
+ * T7 (2/12/2026) vive en `/seguridad`. El esquema lo comparten la ruta
+ * (`api/acceso/cuentas/[id]`) y el modal de «Cuentas»; los topes se fijan con su literal (60, 8, 72), nunca con un
  * símbolo importado — ver la trampa "un tope numérico probado contra su
  * propio símbolo no prueba el número" (CLAUDE.md, 20/9/2026).
  */
@@ -147,5 +147,23 @@ describe("validateAgentAccountDraft", () => {
     const result = validateAgentAccountDraft(draft({ confirmPassword: "12345678" }));
     expect(result.errors.confirmPassword).toBe("Las contraseñas no coinciden.");
     expect(result.isValid).toBe(false);
+  });
+});
+
+describe("validateAgentAccountDraft — clave propia de seguridad (T7, 2/12/2026)", () => {
+  const base = { originalDisplayName: "Dueño", displayName: "Dueño", confirmPassword: "" };
+
+  it("con passwordMinLength 12, una clave de 11 es error y una de 12 pasa; sin él, 8 alcanza", () => {
+    const de11 = "clave-larga";
+    const de12 = "clave-larga1";
+    expect(de11).toHaveLength(11);
+    expect(de12).toHaveLength(12);
+    const corta = validateAgentAccountDraft({ ...base, passwordMinLength: 12, password: de11, confirmPassword: de11 });
+    expect(corta.errors.password).toBe("La contraseña de la cuenta de seguridad debe tener al menos 12 caracteres.");
+    expect(corta.patch.password).toBeUndefined();
+    const larga = validateAgentAccountDraft({ ...base, passwordMinLength: 12, password: de12, confirmPassword: de12 });
+    expect(larga.isValid).toBe(true);
+    const comun = validateAgentAccountDraft({ ...base, password: de11, confirmPassword: de11 });
+    expect(comun.isValid).toBe(true);
   });
 });

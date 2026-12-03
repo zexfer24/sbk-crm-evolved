@@ -157,7 +157,7 @@ afterEach(() => {
 describe("segundo factor", () => {
   it("sin aal2 no se llama a acceso_panel y se pide el código", async () => {
     const { supabase, rpc } = crearSupabase();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     await vaciar();
     expect(screen.getByLabelText(/código de 6 dígitos/i)).toBeTruthy();
     expect(llamadasAPanel(rpc)).toBe(0);
@@ -166,7 +166,7 @@ describe("segundo factor", () => {
 
   it("el campo del código es numérico y de un solo uso", () => {
     const { supabase } = crearSupabase();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     const campo = screen.getByLabelText(/código de 6 dígitos/i);
     expect(campo.getAttribute("inputmode")).toBe("numeric");
     expect(campo.getAttribute("autocomplete")).toBe("one-time-code");
@@ -175,7 +175,7 @@ describe("segundo factor", () => {
   it("verifica el código con el factor de la cuenta y recién después carga el panel", async () => {
     const { supabase, rpc, auth } = crearSupabase();
     const u = usuario();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     await u.type(screen.getByLabelText(/código de 6 dígitos/i), "123456");
     await u.click(screen.getByRole("button", { name: "Verificar" }));
     await vaciar();
@@ -188,7 +188,7 @@ describe("segundo factor", () => {
     const { supabase, rpc, auth } = crearSupabase();
     auth.mfa.challengeAndVerify.mockResolvedValueOnce({ data: null, error: { message: "Invalid TOTP code entered" } } as never);
     const u = usuario();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     await u.type(screen.getByLabelText(/código de 6 dígitos/i), "000000");
     await u.click(screen.getByRole("button", { name: "Verificar" }));
     await vaciar();
@@ -202,7 +202,7 @@ describe("segundo factor", () => {
     const { supabase, auth } = crearSupabase();
     auth.mfa.listFactors.mockResolvedValueOnce({ data: { totp: [] }, error: null } as never);
     const u = usuario();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     await u.type(screen.getByLabelText(/código de 6 dígitos/i), "123456");
     await u.click(screen.getByRole("button", { name: "Verificar" }));
     await vaciar();
@@ -213,7 +213,7 @@ describe("segundo factor", () => {
 
   it("con aal2 pero 12 horas vencidas (42501) vuelve a pedir el código", async () => {
     const { supabase } = crearSupabase({ error: { code: "42501", message: "vencido" } });
-    render(<SeguridadVista nivelInicial="aal2" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={supabase} />);
     await vaciar();
     expect(screen.getByLabelText(/código de 6 dígitos/i)).toBeTruthy();
   });
@@ -221,7 +221,7 @@ describe("segundo factor", () => {
   it("Salir cierra solo esta sesión y vuelve al login", async () => {
     const { supabase, auth } = crearSupabase();
     const u = usuario();
-    render(<SeguridadVista nivelInicial="aal1" supabase={supabase} />);
+    render(<SeguridadVista nivelInicial="aal1" agenteActualId="s1" supabase={supabase} />);
     await u.click(screen.getByRole("button", { name: "Salir" }));
     await vaciar();
     expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
@@ -234,7 +234,7 @@ describe("segundo factor", () => {
 describe("panel con aal2", () => {
   async function abrir(respuesta?: Respuesta) {
     const s = crearSupabase(respuesta);
-    render(<SeguridadVista nivelInicial="aal2" supabase={s.supabase} />);
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={s.supabase} />);
     await vaciar();
     return s;
   }
@@ -423,7 +423,7 @@ describe("refresco cada 15 s", () => {
   async function abrirConReloj(respuesta?: Respuesta | (() => Promise<Respuesta>)) {
     vi.useFakeTimers({ shouldAdvanceTime: false });
     const s = crearSupabase(respuesta);
-    render(<SeguridadVista nivelInicial="aal2" supabase={s.supabase} />);
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={s.supabase} />);
     await avanzar(0);
     return s;
   }
@@ -522,5 +522,139 @@ describe("refresco cada 15 s", () => {
     });
     expect(screen.getByRole("button", { name: "Volver a aprobar PC Mostrador 1" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Revocar PC Mostrador 1" })).toBeNull();
+  });
+});
+
+// ---- Editar nombre o clave (T7) -------------------------------------------------
+
+describe("editar nombre o clave de una cuenta", () => {
+  const cuentas = [
+    { id: "a1", nombre: "Ana", rol: "agent", en_reparto: true, bloqueada: false, chats_abiertos: 0 },
+    { id: "s1", nombre: "Dueño", rol: "seguridad", en_reparto: false, bloqueada: false, chats_abiertos: 0 },
+    { id: "s2", nombre: "Respaldo", rol: "seguridad", en_reparto: false, bloqueada: false, chats_abiertos: 0 },
+  ];
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function abrirConCuentas() {
+    const s = crearSupabase({ data: panelCrudo({ cuentas }) });
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={s.supabase} />);
+    await vaciar();
+    return s;
+  }
+
+  it("cada cuenta común y la propia de seguridad tienen el botón; la otra de seguridad solo la nota del script", async () => {
+    await abrirConCuentas();
+    expect(screen.getByRole("button", { name: "Editar nombre o clave de Ana" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Editar nombre o clave de Dueño" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Editar nombre o clave de Respaldo" })).toBeNull();
+    expect(screen.getAllByText("Solo con el script del servidor")).toHaveLength(1);
+  });
+
+  it("un 403 de la ruta devuelve al pedido de código", async () => {
+    await abrirConCuentas();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "Solo la cuenta de seguridad, con su código vigente, puede cambiar cuentas." }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const u = usuario();
+    await u.click(screen.getByRole("button", { name: "Editar nombre o clave de Ana" }));
+    const dialogo = await screen.findByRole("dialog");
+    const campo = within(dialogo).getByLabelText("Nombre visible");
+    await u.clear(campo);
+    await u.type(campo, "Ana María");
+    await u.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    await vaciar();
+    expect(fetchMock).toHaveBeenCalledWith("/api/acceso/cuentas/a1", expect.objectContaining({ method: "PATCH" }));
+    expect(screen.getByLabelText(/código de 6 dígitos/i)).toBeTruthy();
+    expect(screen.queryByText("Por aprobar")).toBeNull();
+  });
+
+  it("guardar con éxito vuelve a pedir el panel", async () => {
+    const { rpc } = await abrirConCuentas();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, nameUpdated: true, passwordUpdated: false }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    const antes = llamadasAPanel(rpc);
+    const u = usuario();
+    await u.click(screen.getByRole("button", { name: "Editar nombre o clave de Ana" }));
+    const dialogo = await screen.findByRole("dialog");
+    const campo = within(dialogo).getByLabelText("Nombre visible");
+    await u.clear(campo);
+    await u.type(campo, "Ana María");
+    await u.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+    await vaciar();
+    expect(llamadasAPanel(rpc)).toBeGreaterThan(antes);
+  });
+
+  describe("clave propia cambiada", () => {
+    async function cambiarClavePropia(signOutFalla: "no" | "error" | "rechaza") {
+      const s = await abrirConCuentas();
+      if (signOutFalla === "error") s.auth.signOut.mockResolvedValueOnce({ error: { message: "sesión ya muerta" } } as never);
+      if (signOutFalla === "rechaza") s.auth.signOut.mockRejectedValueOnce(new Error("sesión ya muerta"));
+      fetchMock.mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true, nameUpdated: false, passwordUpdated: true }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+      const antes = llamadasAPanel(s.rpc);
+      const u = usuario();
+      await u.click(screen.getByRole("button", { name: "Editar nombre o clave de Dueño" }));
+      const dialogo = await screen.findByRole("dialog");
+      await u.type(within(dialogo).getByLabelText("Contraseña nueva"), "clave-propia-12");
+      await u.type(within(dialogo).getByLabelText("Confirmar contraseña"), "clave-propia-12");
+      await u.click(within(dialogo).getByRole("button", { name: "Guardar" }));
+      await vaciar();
+      return { ...s, antes };
+    }
+
+    it("cierra la sesión local y va a /login sin volver a pedir el panel ni el código", async () => {
+      const { auth, rpc, antes } = await cambiarClavePropia("no");
+      expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+      expect(replaceMock).toHaveBeenCalledWith("/login");
+      expect(llamadasAPanel(rpc)).toBe(antes);
+      expect(screen.queryByLabelText(/código de 6 dígitos/i)).toBeNull();
+    });
+
+    it.each(["error", "rechaza"] as const)("llega a /login aunque signOut falle (%s)", async (falla) => {
+      const { auth } = await cambiarClavePropia(falla);
+      expect(auth.signOut).toHaveBeenCalled();
+      expect(replaceMock).toHaveBeenCalledWith("/login");
+    });
+  });
+
+  it("el refresco de 15 s no borra lo que se está escribiendo en el modal", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    const s = crearSupabase({ data: panelCrudo({ cuentas }) });
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={s.supabase} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Editar nombre o clave de Ana" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const clave = within(screen.getByRole("dialog")).getByLabelText("Contraseña nueva");
+    fireEvent.change(clave, { target: { value: "clave-a-medias" } });
+
+    const antes = llamadasAPanel(s.rpc);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(llamadasAPanel(s.rpc)).toBeGreaterThan(antes);
+    expect(within(screen.getByRole("dialog")).getByLabelText("Contraseña nueva")).toHaveProperty("value", "clave-a-medias");
   });
 });

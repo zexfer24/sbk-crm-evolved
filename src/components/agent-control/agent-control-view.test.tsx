@@ -140,19 +140,6 @@ vi.mock("@/components/agent-control/training-panel", () => ({
   ),
 }));
 vi.mock("@/components/app-rail", () => ({ AppRail: () => null, AppTopNav: () => null }));
-// T6, "Ronda del cliente" (30/9/2026): el panel «Equipo» tiene su propio
-// test; acá solo interesa que la vista lo monte para un admin y le pase los agentes.
-vi.mock("@/components/agent-control/team-panel", () => ({
-  TeamPanel: (props: { agents: { displayName: string }[]; onAgentRenamed: (id: string, name: string) => void }) => (
-    <div data-testid="panel-equipo">
-      {props.agents.map((a) => a.displayName).join(",")}
-      <button type="button" onClick={() => props.onAgentRenamed("agent-1", "Supervisora Renombrada")}>
-        renombrar
-      </button>
-    </div>
-  ),
-}));
-
 // T9 de A2: se guardan los handlers de `postgres_changes` por tabla para poder
 // emitir un INSERT de `agent_turns` como lo haría Realtime.
 const realtime = vi.hoisted(() => ({ handlers: {} as Record<string, () => void> }));
@@ -772,38 +759,19 @@ describe("AgentControlView — pestaña «Búsquedas» (T9 de A2, 30/9/2026)", (
   });
 });
 
-describe("AgentControlView — pestaña «Equipo» (T6, Ronda del cliente, 30/9/2026)", () => {
+describe("AgentControlView — sin pestaña «Equipo» (T7, 2/12/2026, D14)", () => {
   beforeEach(() => {
     pills.items = [];
   });
 
-  it("no existe para un supervisor", async () => {
-    montar(encendida);
+  // El nombre visible y la contraseña se cambian SOLO en `/seguridad`: un admin
+  // ya no puede tocar credenciales, así que la pestaña no existe para ningún rol.
+  it.each(["supervisor", "admin"] as const)("no existe para un %s", async (role) => {
+    montar(encendida, [], {}, { ...currentAgent, role });
     await waitFor(() => expect(pills.items.length).toBeGreaterThan(0));
     expect(pills.items.some((item) => item.value === "equipo")).toBe(false);
+    expect(pills.items.some((item) => item.label === "Equipo")).toBe(false);
     expect(screen.queryByTestId("panel-equipo")).not.toBeInTheDocument();
-  });
-
-  it("existe para un admin, al final de la tira, y monta el panel con los agentes", async () => {
-    montar(encendida, [], {}, { ...currentAgent, role: "admin" });
-    await waitFor(() => expect(pills.items.some((item) => item.value === "equipo")).toBe(true));
-    expect(pills.items.at(-1)?.value).toBe("equipo");
-    expect(pills.items.find((item) => item.value === "equipo")?.label).toBe("Equipo");
-
-    act(() => pills.onChange("equipo"));
-    const panel = await screen.findByTestId("panel-equipo");
-    expect(panel).toHaveTextContent("Supervisora");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Equipo");
-  });
-
-  it("al renombrar a alguien, la vista refleja el nombre nuevo sin recargar", async () => {
-    montar(encendida, [], {}, { ...currentAgent, role: "admin" });
-    await waitFor(() => expect(pills.items.some((item) => item.value === "equipo")).toBe(true));
-    act(() => pills.onChange("equipo"));
-    const panel = await screen.findByTestId("panel-equipo");
-
-    fireEvent.click(screen.getByRole("button", { name: "renombrar" }));
-    await waitFor(() => expect(panel).toHaveTextContent("Supervisora Renombrada"));
   });
 });
 

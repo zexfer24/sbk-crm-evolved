@@ -1,16 +1,20 @@
 import { z } from "zod";
 
 // ---------------------------------------------------------------------------
-// Edición de cuentas del equipo desde Control IA (T6, "Ronda del cliente",
-// 30/9/2026).
+// Edición del nombre visible y la contraseña de una cuenta (T6, "Ronda del
+// cliente", 30/9/2026; movida a `/seguridad` por T7, "El CRM solo abre en las
+// computadoras del negocio", 2/12/2026).
 //
-// Hasta esta fecha el nombre visible y la contraseña de un asesor solo se
-// podían cambiar desde Supabase Studio, y los administradores del negocio no
-// tienen acceso ahí. Este módulo es puro y lo comparten los dos lados: la
-// ruta `PATCH /api/agents/[id]` valida el cuerpo con `agentAccountPatchSchema`
-// y el modal de la pestaña «Equipo» valida campo por campo con
-// `validateAgentAccountDraft`, con los MISMOS mensajes — un tope distinto en
-// cada lado haría que el modal deje pasar algo que la ruta después rechaza.
+// Hasta el 30/9 esto solo se podía hacer desde Supabase Studio, y los
+// administradores del negocio no tienen acceso ahí; desde el 30/9 vivió en la
+// pestaña «Equipo» de Control IA, solo para admin. Desde el 2/12 esa pestaña y
+// la ruta vieja `PATCH` de agentes ya no existen (D14): la cuenta `seguridad` es la única que
+// cambia credenciales, y lo hace en «Cuentas» de `/seguridad`. Este módulo es
+// puro y lo comparten los dos lados: la ruta `PATCH /api/acceso/cuentas/[id]`
+// valida el cuerpo con `agentAccountPatchSchema` y el modal de `/seguridad`
+// (`cuentas-panel.tsx`) valida campo por campo con `validateAgentAccountDraft`,
+// con los MISMOS mensajes — un tope distinto en cada lado haría que el modal
+// deje pasar algo que la ruta después rechaza.
 //
 // La contraseña se valida sin recortar (un espacio es un carácter legítimo)
 // y ningún mensaje la repite: los mensajes son textos fijos, nunca el valor.
@@ -21,6 +25,16 @@ const PASSWORD_MIN = 8;
 // 72 es el límite de bcrypt, el hash de GoTrue: lo que pase de ahí se ignora
 // en silencio al comparar, así que se rechaza antes de guardarlo.
 const PASSWORD_MAX = 72;
+
+/**
+ * La clave de una cuenta `seguridad` que se la cambia a sí misma exige más
+ * largo (12) que la de cualquier otra (8): es la única que abre desde cualquier
+ * sitio (D3). Es el mismo mínimo que el script del servidor al crearla
+ * (`LARGO_MINIMO_PASSWORD`, T5); acá se repite a propósito, sin importar el
+ * script, que no es código de la app (T7, 2/12/2026).
+ */
+export const PASSWORD_MIN_SEGURIDAD = 12;
+export const MSG_PASSWORD_SHORT_SEGURIDAD = `La contraseña de la cuenta de seguridad debe tener al menos ${PASSWORD_MIN_SEGURIDAD} caracteres.`;
 
 const MSG_NAME_EMPTY = "El nombre visible no puede quedar vacío.";
 const MSG_NAME_LONG = `El nombre visible admite hasta ${DISPLAY_NAME_MAX} caracteres.`;
@@ -41,9 +55,9 @@ const passwordSchema = z
   .max(PASSWORD_MAX, MSG_PASSWORD_LONG);
 
 /**
- * Cuerpo de `PATCH /api/agents/[id]`. Estricto a propósito: un `role` o un
- * `email` en el cuerpo se rechaza en vez de ignorarse, para que nadie crea
- * que cambió algo que esta ruta no toca (correo y rol quedan fuera de T6).
+ * Cuerpo de `PATCH /api/acceso/cuentas/[id]`. Estricto a propósito: un `role` o
+ * un `email` en el cuerpo se rechaza en vez de ignorarse, para que nadie crea
+ * que cambió algo que esta ruta no toca (correo y rol siguen fuera del CRM).
  */
 export const agentAccountPatchSchema = z
   .strictObject(
@@ -84,6 +98,8 @@ export interface AgentAccountPatchResponse {
 // ---------------------------------------------------------------------------
 
 export interface AgentAccountDraft {
+  /** Mínimo de la clave nueva: 8 por defecto, 12 para la clave PROPIA de seguridad. */
+  passwordMinLength?: number;
   /** El nombre que tenía el asesor al abrir el modal: sin cambio, no se manda. */
   originalDisplayName: string;
   displayName: string;
@@ -116,8 +132,10 @@ export function validateAgentAccountDraft(draft: AgentAccountDraft): AgentAccoun
 
   if (draft.password !== "") {
     const parsed = passwordSchema.safeParse(draft.password);
-    if (parsed.success) patch.password = parsed.data;
-    else errors.password = firstIssueMessage(parsed.error);
+    if (!parsed.success) errors.password = firstIssueMessage(parsed.error);
+    else if (draft.passwordMinLength !== undefined && parsed.data.length < draft.passwordMinLength) {
+      errors.password = MSG_PASSWORD_SHORT_SEGURIDAD;
+    } else patch.password = parsed.data;
   }
 
   if (draft.password !== draft.confirmPassword) {

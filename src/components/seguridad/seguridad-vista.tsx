@@ -11,17 +11,16 @@ import {
   cambiarExigencia,
   renombrarEquipo,
   revocarEquipo,
-  type CuentaDelPanel,
   type RpcCliente,
 } from "@/lib/acceso/panel-data";
 import { ExigenciaSeccion } from "./exigencia-seccion";
 import { PendientesSeccion } from "./pendientes-seccion";
 import { EquiposSeccion } from "./equipos-seccion";
 import { CuentasSeccion } from "./cuentas-seccion";
+import { EditarCuenta } from "./cuentas-panel";
 import { HistorialSeccion } from "./historial-seccion";
 import { PedidoDeCodigo, type ClienteDeMfa } from "./pedido-de-codigo";
 import { usePanelDeAcceso } from "./use-panel-de-acceso";
-import type { ReactNode } from "react";
 import "./seguridad.css";
 
 // ---------------------------------------------------------------------------
@@ -39,13 +38,18 @@ import "./seguridad.css";
 
 interface SeguridadVistaProps {
   nivelInicial: "aal1" | "aal2";
+  /**
+   * La cuenta con la que se entró (`agent_id` de `estado_de_acceso()`, lo que
+   * `page.tsx` ya obtiene): entre las cuentas `seguridad`, solo ella se edita
+   * desde aquí (D16). Una función no cruza de un componente de servidor a uno
+   * de cliente, así que el botón de edición se engancha dentro de esta vista.
+   */
+  agenteActualId: string;
   /** Solo para pruebas; en producción es el cliente de navegador. */
   supabase?: RpcCliente & ClienteDeMfa;
-  /** T7 pinta aquí «Editar nombre o clave» al lado de «Bloquear». */
-  accionesDeCuenta?: (cuenta: CuentaDelPanel) => ReactNode;
 }
 
-export function SeguridadVista({ nivelInicial, supabase: inyectado, accionesDeCuenta }: SeguridadVistaProps) {
+export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyectado }: SeguridadVistaProps) {
   const [cliente] = useState(() => inyectado ?? createClient());
   const router = useRouter();
   const [pidiendoCodigo, setPidiendoCodigo] = useState(nivelInicial !== "aal2");
@@ -65,6 +69,9 @@ export function SeguridadVista({ nivelInicial, supabase: inyectado, accionesDeCu
   async function salir() {
     try {
       await cliente.auth.signOut({ scope: "local" });
+    } catch {
+      // La sesión puede estar ya cerrada en la base (p. ej. tras cambiar la
+      // clave propia): un `signOut` que falla no puede dejar a nadie aquí.
     } finally {
       router.replace("/login");
     }
@@ -134,7 +141,15 @@ export function SeguridadVista({ nivelInicial, supabase: inyectado, accionesDeCu
             />
             <CuentasSeccion
               cuentas={panel.cuentas}
-              accionesExtra={accionesDeCuenta}
+              accionesExtra={(cuenta) => (
+                <EditarCuenta
+                  cuenta={cuenta}
+                  agenteActualId={agenteActualId}
+                  onRequiereCodigo={pedirCodigo}
+                  onGuardado={() => refrescar(true)}
+                  onClavePropiaCambiada={salir}
+                />
+              )}
               bloquear={(cuenta, bloquear) =>
                 ejecutar(
                   () => bloquearCuenta(cliente, cuenta.id, bloquear),
