@@ -1,6 +1,8 @@
 import { PanelBloque } from "@/components/paneles/panel-marco";
 import type { Bloque } from "@/lib/paneles-data";
 import { formatoBs } from "@/lib/ventas-saint/moneda";
+import { AlertasPedidos } from "@/components/ventas-saint/alertas";
+import { ListaPedidos } from "@/components/ventas-saint/pedidos";
 import type { PeriodoResuelto } from "@/lib/ventas-saint/periodos";
 import type { AlertaPedidos, FacturadoOnline, FacturadoTotales, PaginaPedidos } from "@/lib/ventas-saint/tipos";
 
@@ -18,7 +20,7 @@ export interface OnlineVentasProps {
  * un marcador por bloque; V-T7 pinta los asesores, la lista de pedidos con filtros, el
  * detalle pedido/facturado y las cuatro alertas.
  */
-export function OnlineVentas({ totales, online, pedidos, alertas }: OnlineVentasProps) {
+export function OnlineVentas({ periodo, totales, online, pedidos, alertas }: OnlineVentasProps) {
   return (
     <section className="vs-pestana" aria-label="Online">
       <PanelBloque bloque={totales} nombre="Totales de ventas">
@@ -32,25 +34,11 @@ export function OnlineVentas({ totales, online, pedidos, alertas }: OnlineVentas
         {(d) => <p className="vs-marcador">{d.porAsesor.length} asesores</p>}
       </PanelBloque>
       <PanelBloque bloque={pedidos} nombre="Pedidos">
-        {(d) => (
-          <p className="vs-marcador">
-            {d.filas.length} {d.filas.length === 1 ? "pedido" : "pedidos"}
-          </p>
-        )}
+        {(d) => <ListaPedidos periodo={periodo} pagina={d} esGerencia />}
       </PanelBloque>
       <PanelBloque bloque={alertas} nombre="Alertas de pedidos">
-        {(a) => <AlertasMarcador alertas={a} />}
+        {(a) => <AlertasPedidos alertas={a} esGerencia />}
       </PanelBloque>
     </section>
-  );
-}
-
-/** Marcador compartido con «Mis pedidos»: V-T7 lo reemplaza por las cuatro alertas. */
-export function AlertasMarcador({ alertas }: { alertas: AlertaPedidos[] }) {
-  const total = alertas.reduce((suma, a) => suma + a.cuenta, 0);
-  return (
-    <p className="vs-marcador">
-      {total} {total === 1 ? "alerta" : "alertas"}
-    </p>
   );
 }
