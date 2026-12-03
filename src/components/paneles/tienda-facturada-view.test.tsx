@@ -8,7 +8,7 @@ import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 import { TiendaFacturadaView, type TiendaFacturadaViewProps } from "@/components/paneles/tienda-facturada-view";
 
 /**
- * «En tienda» de Dashboard y Analíticas (V-T13, 3/12/2026): lo FACTURADO en el mostrador, dentro del
+ * «En tienda» de Analíticas (V-T13, 3/12/2026; el Dashboard dejó de usarla en V-T15): lo FACTURADO en el mostrador, dentro del
  * marco del panel. La pantalla de la pestaña ya la prueba `tienda.test.tsx`; acá se prueba lo propio:
  * el marco (título y entrada del menú según el panel), el selector con las tres vistas, el período de
  * los paneles, el enlace a «Ventas SAINT», el aviso de las anuladas y que una lectura caída no tumbe
@@ -37,7 +37,7 @@ const usuario = () => userEvent.setup({ delay: null, pointerEventsCheck: 0 });
 
 function propsDe(extra: Partial<TiendaFacturadaViewProps> = {}): TiendaFacturadaViewProps {
   return {
-    panel: "dashboard",
+    panel: "analiticas",
     periodo: "7d",
     rango: resolverPeriodo({ periodo: "7d" }, AHORA),
     ahora: AHORA,
@@ -64,14 +64,12 @@ beforeEach(() => {
 });
 
 describe("TiendaFacturadaView: el marco del panel", () => {
-  it.each([
-    ["dashboard", "Dashboard"],
-    ["analiticas", "Analíticas"],
-  ] as const)("en %s se titula «%s» y marca su entrada del menú", (panel, titulo) => {
-    render(<TiendaFacturadaView {...propsDe({ panel })} />);
+  // 3/12/2026 (V-T15): el Dashboard ya no usa esta vista (tiene la suya, `DashboardView`); queda solo Analíticas.
+  it("se titula «Analíticas» y marca su entrada del menú", () => {
+    render(<TiendaFacturadaView {...propsDe()} />);
 
-    expect(screen.getByRole("heading", { level: 1, name: titulo })).toBeInTheDocument();
-    expect(screen.getByTestId("rail")).toHaveAttribute("data-active", panel);
+    expect(screen.getByRole("heading", { level: 1, name: "Analíticas" })).toBeInTheDocument();
+    expect(screen.getByTestId("rail")).toHaveAttribute("data-active", "analiticas");
     expect(screen.getByTestId("rail")).toHaveAttribute("data-ver-paneles", "true");
   });
 

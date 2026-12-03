@@ -8,7 +8,6 @@ import {
   type MontoCantidad,
   type OrigenActiva,
   type PanelConversaciones,
-  type PanelVentas,
   type PanelVentasActivas,
   type VentanaActiva,
 } from "@/lib/paneles/parse";
@@ -18,9 +17,7 @@ import { formatoUsd } from "@/components/paneles/panel-marco";
 import { SlidingPills } from "@/components/sliding-pills";
 import {
   antiguedadTexto,
-  canalDeVista,
   desgloseActivas,
-  enviosPorPersona,
   ETIQUETA_ORIGEN,
   ETIQUETA_VENTANA,
   itemsDeVista,
@@ -258,163 +255,6 @@ export function HojaVentasActivas({
         </button>
       )}
       {datos.items.length >= TOPE_DE_ITEMS && <p className="pn-kpi__pie">Se muestran los {TOPE_DE_ITEMS} más viejos.</p>}
-    </PanelHoja>
-  );
-}
-
-function unidadesDe(r: PanelVentas["top_repuestos"][number], vista: Vista): number {
-  return vista === "resumen" ? r.unidades : vista === "online" ? r.unidades_online : r.unidades_tienda;
-}
-
-export function HojaEnviado({
-  abierta,
-  onCerrar,
-  ventas,
-  vista,
-}: {
-  abierta: boolean;
-  onCerrar: () => void;
-  ventas: PanelVentas;
-  vista: Vista;
-}) {
-  const repuestos = ventas.top_repuestos.filter((r) => unidadesDe(r, vista) > 0).slice(0, 8);
-  const personas = enviosPorPersona(ventas, vista);
-  const { duplicados, sin_foto: sinFoto } = ventas.estado;
-
-  return (
-    <PanelHoja abierta={abierta} titulo="Enviado a SAINT" onCerrar={onCerrar}>
-      <p className="pn-subtitulo">
-        Documentos en espera creados en SAINT. No es lo cobrado.
-      </p>
-
-      <h3 className="pd-hoja-sub">Repuestos con más monto enviado</h3>
-      {repuestos.length === 0 ? (
-        <p className="pn-vacio">Sin envíos en el período.</p>
-      ) : (
-        <Tabla titulo="Repuestos del período">
-          <thead>
-            <tr>
-              <th scope="col">Repuesto</th>
-              <th scope="col" className="pn-der">
-                Unidades
-              </th>
-              {vista === "resumen" && (
-                <th scope="col" className="pn-der">
-                  Monto
-                </th>
-              )}
-            </tr>
-          </thead>
-          <tbody>
-            {repuestos.map((r) => (
-              <tr key={r.codprod}>
-                <td>{r.nombre}</td>
-                <td className="pn-der lm-num">{formatoEntero(unidadesDe(r, vista))}</td>
-                {vista === "resumen" && <td className="pn-der lm-num">{formatoUsd(r.ingresos)}</td>}
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      )}
-
-      <h3 className="pd-hoja-sub">Personas</h3>
-      {personas.length === 0 ? (
-        <p className="pn-vacio">Nadie envió nada en el período.</p>
-      ) : (
-        <Tabla titulo="Envíos por persona">
-          <thead>
-            <tr>
-              <th scope="col">Persona</th>
-              <th scope="col" className="pn-der">
-                Envíos
-              </th>
-              <th scope="col" className="pn-der">
-                Monto
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {personas.map((p) => (
-              <tr key={p.agent_id}>
-                <td>{p.nombre}</td>
-                <td className="pn-der lm-num">{p.envios}</td>
-                <td className="pn-der lm-num">{formatoUsd(p.ingresos)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      )}
-
-      {(duplicados > 0 || sinFoto > 0) && (
-        <p className="pn-kpi__pie">
-          {duplicados > 0 && `${duplicados} posibles duplicados no se cuentan. `}
-          {sinFoto > 0 && `${sinFoto} envíos no tienen foto de monto y quedan fuera de las cifras.`}
-        </p>
-      )}
-    </PanelHoja>
-  );
-}
-
-export function HojaUnidades({
-  abierta,
-  onCerrar,
-  ventas,
-  vista,
-}: {
-  abierta: boolean;
-  onCerrar: () => void;
-  ventas: PanelVentas;
-  vista: Vista;
-}) {
-  const total = canalDeVista(ventas, vista).unidades;
-  const repuestos = ventas.top_repuestos
-    .map((r) => ({ ...r, cuantas: unidadesDe(r, vista) }))
-    .filter((r) => r.cuantas > 0)
-    .sort((a, b) => b.cuantas - a.cuantas);
-  // D1 (21/11/2026): sin el canal «tienda» el desglose online/tienda desaparece: una sola columna.
-  const desglosar = tiendaVisible();
-
-  return (
-    <PanelHoja abierta={abierta} titulo="Unidades enviadas" onCerrar={onCerrar}>
-      <p className="pn-subtitulo">{formatoEntero(total)} unidades en el período, por repuesto (los 15 con más monto).</p>
-      {repuestos.length === 0 ? (
-        <p className="pn-vacio">Sin envíos en el período.</p>
-      ) : (
-        <Tabla titulo="Unidades por repuesto">
-          <thead>
-            <tr>
-              <th scope="col">Repuesto</th>
-              {desglosar && (
-                <>
-                  <th scope="col" className="pn-der">
-                    Online
-                  </th>
-                  <th scope="col" className="pn-der">
-                    En tienda
-                  </th>
-                </>
-              )}
-              <th scope="col" className="pn-der">
-                {desglosar ? "Total" : "Unidades"}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {repuestos.map((r) => (
-              <tr key={r.codprod}>
-                <td>{r.nombre}</td>
-                {desglosar && (
-                  <>
-                    <td className="pn-der lm-num">{r.unidades_online}</td>
-                    <td className="pn-der lm-num">{r.unidades_tienda}</td>
-                  </>
-                )}
-                <td className="pn-der lm-num">{r.cuantas}</td>
-              </tr>
-            ))}
-          </tbody>
-        </Tabla>
-      )}
     </PanelHoja>
   );
 }

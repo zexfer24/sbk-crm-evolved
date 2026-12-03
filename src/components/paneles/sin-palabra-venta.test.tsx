@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import {
+  fetchMetasVenta,
   fetchPanelAsesores,
   fetchPanelCola,
   fetchPanelConversaciones,
@@ -11,20 +12,20 @@ import {
   fetchPanelVentasActivas,
   type BloqueConTope,
 } from "@/lib/paneles-data";
-import { rangosDeAnaliticas, rangosDelDashboard } from "@/lib/paneles/rangos";
+import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
+import { fetchOnline, fetchPedidos, fetchTienda, fetchTotales } from "@/lib/ventas-saint/datos";
 import type { PanelAsesores, PanelCola, PanelConversaciones, PanelVentas, PersonaAsesores } from "@/lib/paneles/parse";
 import { AnaliticasView, type AnaliticasViewProps } from "@/components/paneles/analiticas-view";
 import { AsesoresView, type AsesoresViewProps } from "@/components/paneles/asesores-view";
 import { DashboardView } from "@/components/paneles/dashboard-view";
 import {
-  AHORA,
   AHORA_ACTIVAS,
   AHORA_DOMINGO,
   activas,
   activasConDesglose,
   canal,
   conversaciones,
-  historia,
+  lecturaBase,
   ok,
   propsBase,
   ventas,
@@ -45,11 +46,11 @@ import {
  *
  * El menú (`app-rail`) y la barra del marco no se prueban acá: se simulan.
  *
- * 3/12/2026 (V-T13): el Dashboard abre ahora con la sección «Facturado en SAINT» (lo cobrado en caja y su
- * meta de hoy), que SÍ es venta. El barrido la deja fuera —su texto y sus botones— y NADA más: lo ENVIADO
- * sigue sin llamarse venta, ni siquiera dentro del mismo Dashboard (el título pasó de «Dashboard: enviado a
- * SAINT» a «Dashboard» y un h2 «Enviado a SAINT desde el CRM» abre su bento). Ver «la sección facturada es la
- * única excepción» al final.
+ * 3/12/2026 (V-T13 y V-T15): el Dashboard habla de lo FACTURADO en SAINT (la cifra de hoy y su meta, el
+ * período, el ticket, las facturas, el tiempo y quién facturó), que SÍ es venta. Esas celdas se marcan con
+ * `pd-celda--facturado` y el barrido las deja fuera —su texto y sus botones— y NADA más: lo que pasa por el CRM y
+ * todavía no se factura («Pedidos sin facturar», la conversión, las ventas activas, lo más viejo) sigue sin
+ * llamarse venta, ni siquiera dentro del mismo Dashboard. Ver «las celdas facturadas son la única excepción» al final.
  */
 
 vi.mock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: true }));
@@ -101,8 +102,8 @@ function infracciones(textos: Iterable<string>): string[] {
 
 const ATRIBUTOS = ["aria-label", "title", "alt", "placeholder", "aria-valuetext", "aria-roledescription"];
 
-/** La ÚNICA sección de /panel que sí habla de venta: lo FACTURADO en SAINT (V-T13). */
-const SECCION_FACTURADA = '[aria-label="Facturado en SAINT"]';
+/** Lo ÚNICO de /panel que sí habla de venta: las celdas de lo FACTURADO en SAINT (V-T13; desde V-T15 son varias celdas del bento). */
+const SECCION_FACTURADA = ".pd-celda--facturado";
 
 /** Todo lo que un usuario (o un lector de pantalla) recibe: nodos de texto y atributos con texto. */
 function textosDelDocumento(incluirFacturado = false): Set<string> {
@@ -139,7 +140,7 @@ function recorrer(vista: ReactElement): string[] {
   for (const boton of botones) {
     const nombre = `${boton.getAttribute("aria-label") ?? ""} ${boton.textContent ?? ""}`;
     if (!boton.isConnected || boton.disabled || boton.getAttribute("aria-label") === "Cerrar" || /guardar|cancelar/i.test(nombre)) continue;
-    // Los botones de la sección facturada (editar la meta, reintentar) son de venta: fuera del barrido.
+    // Los botones de las celdas facturadas (editar la meta, reintentar) son de venta: fuera del barrido.
     if (boton.closest(SECCION_FACTURADA)) continue;
     fireEvent.click(boton);
     juntar();
@@ -167,8 +168,16 @@ const clienteFormatoRaro = { rpc: async () => ({ data: { raro: true }, error: nu
 const DESDE = new Date("2026-11-13T04:00:00Z");
 const HASTA = new Date("2026-11-14T04:00:00Z");
 
+const RANGO_SAINT = { desde: "2026-12-04", hasta: "2026-12-04" };
+
 async function caidos(cliente: never) {
   return {
+    // Las lecturas de SAINT (V-T15), con los mensajes REALES de `ventas-saint/datos.ts`.
+    totales: await fetchTotales(cliente, RANGO_SAINT),
+    online: await fetchOnline(cliente, RANGO_SAINT),
+    tienda: await fetchTienda(cliente, RANGO_SAINT),
+    pedidos: await fetchPedidos(cliente, RANGO_SAINT),
+    metas: await fetchMetasVenta(cliente),
     ventas: await fetchPanelVentas(cliente, DESDE, HASTA),
     conversaciones: await fetchPanelConversaciones(cliente, DESDE, HASTA),
     asesores: await fetchPanelAsesores(cliente, DESDE, HASTA),
@@ -181,41 +190,26 @@ async function caidos(cliente: never) {
 // Dashboard
 // ---------------------------------------------------------------------------
 
-describe("Dashboard de /panel: ningún texto llama venta a lo enviado", () => {
+describe("Dashboard de /panel: ningún texto fuera de lo facturado llama venta", () => {
   it.each(["resumen", "online", "tienda"] as const)("vista %s con datos completos", (vista) => {
     expect(recorrer(<DashboardView {...propsBase({ vista })} />)).toEqual([]);
   });
 
-  it("con ventas estimadas, envíos en tránsito, con error, sin foto y duplicados", () => {
-    const conAvisos = ventas({
-      canales: {
-        online: canal({ ingresos: 100, envios: 3, unidades: 4, ticket: 33, estimados: 2 }),
-        tienda: canal({ ingresos: null, envios: 2, sin_monto: 2 }),
-      },
-      estado: { transito: { envios: 2, monto: 332.5 }, error: { envios: 1 }, sin_foto: 2, duplicados: 3 },
-    });
-    expect(recorrer(<DashboardView {...propsBase({ ventas: ok(conAvisos) })} />)).toEqual([]);
-  });
-
-  it("sin días suficientes para proyectar, y sin previo, a 30 días", () => {
-    const rangos = rangosDelDashboard("30d", AHORA, null);
+  // 3/12/2026 (V-T15): salieron los casos de «ventas estimadas, envíos en tránsito…», «sin días suficientes para proyectar»
+  // y «la proyección calculada»: esas tarjetas del Dashboard ya no existen (lo enviado dejó de medirse).
+  it("con un período largo (la gráfica del tiempo) y sin anterior", () => {
+    const base = propsBase({ periodo: "30d" });
     expect(
-      recorrer(<DashboardView {...propsBase({ periodo: "30d", rangos, ventasPrevio: null, ventasHistoria: ok(historia(2)) })} />)
+      recorrer(<DashboardView {...base} lectura={lecturaBase("30d", { online: base.lectura.online, tienda: base.lectura.tienda, pedidos: base.lectura.pedidos })} />)
     ).toEqual([]);
   });
 
-  it("con la proyección calculada y con una historia corta que la oculta", () => {
-    expect(recorrer(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />)).toEqual([]);
-  });
-
   it("un día en que la tienda no abre", () => {
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    expect(recorrer(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />)).toEqual([]);
+    expect(recorrer(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO })} />)).toEqual([]);
   });
 
   it("con el desglose de lo sin enviar y con los presupuestos viejos", () => {
-    const rangos = rangosDelDashboard("hoy", AHORA_ACTIVAS, null);
-    const base = propsBase({ ahora: AHORA_ACTIVAS, rangos, ventasActivas: ok(activasConDesglose()) });
+    const base = propsBase({ ahora: AHORA_ACTIVAS, ventasActivas: ok(activasConDesglose()) });
     expect(recorrer(<DashboardView {...base} />)).toEqual([]);
     expect(recorrer(<DashboardView {...propsBase({ ventasActivas: ok(activas()) })} />)).toEqual([]);
   });
@@ -226,21 +220,28 @@ describe("Dashboard de /panel: ningún texto llama venta a lo enviado", () => {
     ["un formato inesperado", clienteFormatoRaro],
   ])("con los bloques degradados por %s", async (_nombre, cliente) => {
     const c = await caidos(cliente);
-    expect(
-      recorrer(
-        <DashboardView
-          {...propsBase({
-            ventas: c.ventas,
-            ventasPrevio: c.ventas,
-            ventasHoy: c.ventas,
-            ventasHistoria: c.ventas,
-            ventasAnio: c.ventas,
-            ventasActivas: c.activas,
-            conversaciones: c.conversaciones as BloqueConTope<PanelConversaciones>,
-          })}
-        />
-      )
-    ).toEqual([]);
+    for (const vista of ["resumen", "online"] as const) {
+      const base = propsBase({ vista });
+      expect(
+        recorrer(
+          <DashboardView
+            {...base}
+            lectura={{
+              ...base.lectura,
+              totales: c.totales,
+              anterior: c.totales,
+              deHoy: c.totales,
+              metas: c.metas,
+              online: c.online,
+              tienda: c.tienda,
+              pedidos: c.pedidos,
+            }}
+            ventasActivas={c.activas}
+            conversaciones={c.conversaciones as BloqueConTope<PanelConversaciones>}
+          />
+        )
+      ).toEqual([]);
+    }
   });
 });
 
@@ -457,20 +458,28 @@ describe("el selector de canal (V-T13)", () => {
   });
 });
 
-describe("la sección facturada es la única excepción (V-T13)", () => {
-  it("el Dashboard sí dice venta/facturado/meta DENTRO de «Facturado en SAINT», y por eso se excluye solo esa sección", () => {
+describe("las celdas facturadas son la única excepción (V-T13, V-T15)", () => {
+  it("el Dashboard sí dice venta/facturado/meta DENTRO de las celdas facturadas, y por eso se excluyen solo esas", () => {
     render(<DashboardView {...propsBase()} />);
     const dentro = infracciones(textosDelDocumento(true));
     const fuera = infracciones(textosDelDocumento(false));
     expect(dentro.length).toBeGreaterThan(0);
-    expect(dentro.some((t) => /facturad|venta sin iva|meta/i.test(t))).toBe(true);
+    expect(dentro.some((t) => /facturad|meta/i.test(t))).toBe(true);
     expect(fuera).toEqual([]);
-    // El título y el encabezado de lo enviado no son la excepción: se barren como el resto.
+    // El título y los encabezados de lo que no es facturado no son la excepción: se barren como el resto.
     expect(document.querySelector("h1")?.textContent).toBe("Dashboard");
-    expect(screen.getByRole("heading", { level: 2, name: "Enviado a SAINT desde el CRM" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "En curso" })).toBeInTheDocument();
+    // «Pedidos sin facturar» cuenta lo que NO se factura todavía: no es una celda facturada y se barre.
+    expect(document.querySelector('[aria-label="Pedidos sin facturar"]')?.closest(SECCION_FACTURADA)).toBeNull();
   });
 
-  it("la excepción no se cuela en Analíticas ni en Asesores: ahí no hay sección facturada", () => {
+  it("en «En tienda» las filas de lo facturado también quedan marcadas y lo demás sigue limpio", () => {
+    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
+    expect(infracciones(textosDelDocumento(true)).length).toBeGreaterThan(0);
+    expect(infracciones(textosDelDocumento(false))).toEqual([]);
+  });
+
+  it("la excepción no se cuela en Analíticas ni en Asesores: ahí no hay celdas facturadas", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
     expect(document.querySelector(SECCION_FACTURADA)).toBeNull();
     cleanup();

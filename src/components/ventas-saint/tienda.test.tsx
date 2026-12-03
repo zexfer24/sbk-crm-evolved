@@ -117,7 +117,7 @@ describe("TiendaVentas: cajas, cajeros y horas", () => {
   it("el gráfico de la serie es SOLO el de la tienda", () => {
     render(armar());
     const img = screen.getByRole("img", { name: /Venta sin IVA por día/ });
-    expect(img.getAttribute("aria-label")).toContain("Tienda Bs 3.990.500,00");
+    expect(img.getAttribute("aria-label")).toContain("En tienda Bs 3.990.500,00");
     expect(img.getAttribute("aria-label")).not.toContain("Online");
   });
 

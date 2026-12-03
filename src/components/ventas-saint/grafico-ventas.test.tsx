@@ -51,7 +51,7 @@ describe("GraficoVentas", () => {
     const img = screen.getByRole("img", { name: /Venta sin IVA por día/ });
     const nombre = img.getAttribute("aria-label")!;
     expect(nombre).toContain("Online Bs 6.480.000,00");
-    expect(nombre).toContain("Tienda Bs 3.990.500,00");
+    expect(nombre).toContain("En tienda Bs 3.990.500,00");
     expect(nombre).toContain("Por clasificar Bs 312.000,00");
     expect(nombre).toContain("total Bs 10.782.500,00");
   });
@@ -60,12 +60,12 @@ describe("GraficoVentas", () => {
     const { rerender } = render(<GraficoVentas serie={totalesEjemplo.serie} grano="dia" modulo="todos" />);
     const leyenda = screen.getByRole("list", { name: "Leyenda del gráfico" });
     expect(leyenda).toHaveTextContent("Online");
-    expect(leyenda).toHaveTextContent("Tienda");
+    expect(leyenda).toHaveTextContent("En tienda");
     expect(leyenda).toHaveTextContent("Por clasificar");
 
     rerender(<GraficoVentas serie={totalesEjemplo.serie} grano="dia" modulo="tienda" />);
     expect(screen.queryByRole("list", { name: "Leyenda del gráfico" })).toBeNull();
-    expect(screen.getByRole("img", { name: /Tienda Bs 3\.990\.500,00/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /En tienda Bs 3\.990\.500,00/})).toBeInTheDocument();
   });
 
   it("en una pestaña de un módulo, el aria-label solo habla de ese módulo", () => {

@@ -90,11 +90,14 @@ interface FilaRanking {
 export function RankingPersonas({
   titulo,
   etiquetaNombre,
+  etiquetaMonto = "Venta sin IVA",
   filas,
   sinAsignar,
 }: {
   titulo: string;
   etiquetaNombre: string;
+  /** El encabezado de la columna de dinero; el Dashboard (V-T15, 3/12/2026) la llama «Facturado». */
+  etiquetaMonto?: string;
   filas: VentaPorNombre[];
   sinAsignar?: SinAsignar;
 }) {
@@ -119,7 +122,7 @@ export function RankingPersonas({
               Facturas
             </th>
             <th scope="col" className="pn-der">
-              Venta sin IVA
+              {etiquetaMonto}
             </th>
           </tr>
         </thead>

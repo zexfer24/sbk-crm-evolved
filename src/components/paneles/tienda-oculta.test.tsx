@@ -65,10 +65,11 @@ const seccion = (nombre: string) => screen.getByRole("region", { name: nombre })
 
 /** Lo que de ninguna manera puede quedar en pantalla con la tienda oculta. */
 const TEXTOS_DE_TIENDA = [/En tienda/, /Mostrador/, /tienda juntos/, /Online \/ tienda/, /\d+ tienda\b/];
-const CLASES_DE_TIENDA = [".pn-chip--tienda", ".pd-sw-tienda", ".pd-mes__seg--tienda", ".pd-pista__relleno--tienda"];
+// 3/12/2026 (V-T15): salieron `.pd-sw-tienda`, `.pd-mes__seg--tienda` y `.pd-pista__relleno--tienda`: su CSS y su único uso se retiraron con el tablero mensual y los envíos por persona.
+const CLASES_DE_TIENDA = [".pn-chip--tienda"];
 
 function sinRastroDeTienda(contenedor: HTMLElement) {
-  // Fuera de la sección de lo facturado y del selector de canal (V-T13): ahí «En tienda» SÍ se ve.
+  // Fuera de las celdas de lo facturado (V-T15; antes la sección «Facturado en SAINT», V-T13) y del selector de canal: ahí «En tienda» SÍ se ve.
   const desglose = sinLoFacturado(contenedor);
   desglose.querySelectorAll('[aria-label="Canal"]').forEach((n) => n.remove());
   const texto = desglose.textContent ?? "";
@@ -122,19 +123,12 @@ describe("canal «tienda» oculto: vistas y meta del resumen", () => {
 // ---------------------------------------------------------------------------
 
 describe("canal «tienda» oculto: Dashboard", () => {
-  it("el resumen no pinta nada de tienda, ni en las tarjetas ni en las hojas", async () => {
+  it("el resumen no pinta nada de tienda fuera de lo facturado, ni en las tarjetas ni en las hojas", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     const { container } = render(<DashboardView {...propsBase()} />);
     sinRastroDeTienda(container);
 
-    // Las hojas solo pintan su contenido abiertas: se abren las que tenían columnas de canal.
-    await user.click(screen.getByRole("button", { name: "Unidades enviadas: abrir detalle" }));
-    const hojaUnidades = screen.getByRole("dialog");
-    expect(within(hojaUnidades).getByRole("columnheader", { name: "Unidades" })).toBeInTheDocument();
-    expect(within(hojaUnidades).queryByRole("columnheader", { name: "Online" })).toBeNull();
-    sinRastroDeTienda(hojaUnidades);
-    await user.keyboard("{Escape}");
-
+    // Las hojas solo pintan su contenido abiertas: se abre la que tenía columnas de canal (la de unidades salió el 3/12/2026).
     await user.click(screen.getByRole("button", { name: "Ventas activas: abrir detalle" }));
     const hojaActivas = screen.getByRole("dialog");
     expect(within(hojaActivas).getByRole("columnheader", { name: "Monto" })).toBeInTheDocument();
@@ -142,12 +136,12 @@ describe("canal «tienda» oculto: Dashboard", () => {
     sinRastroDeTienda(hojaActivas);
   });
 
-  it("«En tienda» sí se ve: en el selector y en el reparto de la sección «Facturado en SAINT» (la exclusión de arriba es deliberada)", () => {
+  it("«En tienda» sí se ve: en el selector y en el desglose de «Facturado en SAINT» (la exclusión de arriba es deliberada)", () => {
     render(<DashboardView {...propsBase()} />);
     const grupo = screen.getByRole("group", { name: "Canal" });
     expect(within(grupo).getByRole("button", { name: "En tienda" })).toBeInTheDocument();
     const facturado = seccion("Facturado en SAINT");
-    expect(within(facturado).getByRole("region", { name: "Reparto Online y Tienda" })).toHaveTextContent("Tienda");
+    expect(within(facturado).getByRole("link", { name: "En tienda" })).toHaveAttribute("href", "/panel?periodo=hoy&vista=tienda");
   });
 
   it("ventas activas como están hoy (0 de la caja): ni la tarjeta ni la hoja traen «Tienda (caja)» ni rastro de tienda", async () => {
@@ -198,42 +192,9 @@ describe("canal «tienda» oculto: Dashboard", () => {
     expect(seccion("Ventas activas").textContent).not.toMatch(/por la caja/);
   });
 
-  it("el tablero mensual del resumen es una sola serie «Total», sin segmento de tienda", () => {
-    render(<DashboardView {...propsBase()} />);
-    const tablero = seccion("Enviado por mes");
-    expect(tablero.querySelector(".pn-leyenda")).toHaveTextContent("Total");
-    expect(tablero.querySelector(".pn-leyenda")).not.toHaveTextContent("Online");
-    expect(tablero.querySelector(".pd-mes__seg--online")).not.toBeNull();
-    expect(tablero.querySelector(".pd-mes__seg--tienda")).toBeNull();
-    // El mes en curso (nov) trae online 800 + tienda 434,5: el total no pierde la tienda.
-    expect(tablero).toHaveTextContent("Nov: $1.234,50");
-  });
-
-  it("«Enviado a SAINT» del resumen suma los dos canales y avisa cuántos envíos de tienda incluye", () => {
-    render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(2)) })} />);
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(enviado).getByText("2 envíos desde Inventario incluidos en el total")).toBeInTheDocument();
-  });
-
-  it("con un envío de tienda el aviso va en singular", () => {
-    render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(1)) })} />);
-    expect(
-      within(seccion("Enviado a SAINT")).getByText("1 envío desde Inventario incluido en el total")
-    ).toBeInTheDocument();
-  });
-
-  it("sin envíos de tienda no aparece ningún aviso", () => {
-    render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(0)) })} />);
-    expect(seccion("Enviado a SAINT").textContent).not.toMatch(/desde Inventario incluid/);
-  });
-
-  it("en «Online» no se avisa: ese total ya no incluye la tienda", () => {
-    render(<DashboardView {...propsBase({ vista: "online", ventas: ok(conEnviosDeTienda(2)) })} />);
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText("$800,00")).toBeInTheDocument();
-    expect(enviado.textContent).not.toMatch(/desde Inventario incluid/);
-  });
+  // 3/12/2026 (V-T15): salieron de acá los tests de «el tablero mensual del resumen es una sola serie» y de los avisos
+  // «N envíos desde Inventario incluidos en el total» de «Enviado a SAINT»: esas tarjetas ya no existen en el Dashboard
+  // (el dinero es lo facturado). Los avisos siguen vivos —y probados abajo— en Analíticas.
 });
 
 // ---------------------------------------------------------------------------

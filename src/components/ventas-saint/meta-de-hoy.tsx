@@ -72,7 +72,7 @@ export function facturadoDeHoy(totales: FacturadoTotales, canal: CanalMeta, hoy:
 }
 
 /** Todos los días abiertos: sirve para leer la meta VIGENTE de un canal aunque hoy sea domingo (el editor la muestra igual). */
-const SIEMPRE_ABIERTO: BusinessHours = {
+export const SIEMPRE_ABIERTO: BusinessHours = {
   mon: [["00:00", "23:59"]],
   tue: [["00:00", "23:59"]],
   wed: [["00:00", "23:59"]],

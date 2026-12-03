@@ -1,7 +1,6 @@
 import type { BusinessHours } from "@/lib/business-hours";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
-import { rangosDelDashboard } from "@/lib/paneles/rangos";
 import type {
   CanalVentas,
   PanelConversaciones,
@@ -9,8 +8,10 @@ import type {
   PanelVentasActivas,
 } from "@/lib/paneles/parse";
 import type { DashboardViewProps } from "@/components/paneles/dashboard-view";
-import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
-import { serieDiariaEjemplo, totalesEjemplo } from "@/lib/ventas-saint/fixtures";
+import type { LecturaDashboard } from "@/app/ventas-saint/leer";
+import { resolverPeriodo, type PeriodoVentas } from "@/lib/ventas-saint/periodos";
+import { onlineEjemplo, paginaPedidosEjemplo, tiendaEjemplo, totalesEjemplo } from "@/lib/ventas-saint/fixtures";
+import type { FacturadoTotales, PuntoSerie } from "@/lib/ventas-saint/tipos";
 
 /**
  * Datos de prueba del Dashboard (plan "Paneles", C4, 13/11/2026). Respetan la
@@ -289,73 +290,97 @@ export function conversaciones(extra: Partial<PanelConversaciones> = {}): Bloque
 }
 
 /**
- * Una copia de `raiz` SIN la sección «Facturado en SAINT» (V-T13, 3/12/2026). Esa sección sí habla
- * de venta, factura y meta —es lo cobrado en caja—; las reglas de los tests que miran lo ENVIADO
- * (sin «meta», sin «venta», sin rastro de tienda, sin «Sin referencia previa») la dejan fuera y
- * nada más.
+ * Una copia de `raiz` SIN las celdas que hablan de lo FACTURADO (`pd-celda--facturado`: «Facturado hoy», «Facturado
+ * en SAINT», las tarjetas de ticket y facturas, el tiempo y «Quién facturó»; V-T15, 3/12/2026). Esas celdas sí dicen
+ * venta, factura, meta y «En tienda» —es lo cobrado en caja—; las reglas de los tests que miran lo que pasa por el CRM
+ * (sin «meta», sin «venta», sin rastro de tienda) las dejan fuera y nada más. En una pantalla que no tiene esas celdas
+ * (Analíticas, Asesores) no quita nada.
  */
 export function sinLoFacturado<T extends Node>(raiz: T): T {
   const copia = raiz.cloneNode(true) as T;
-  (copia as unknown as ParentNode).querySelectorAll('[aria-label="Facturado en SAINT"]').forEach((n) => n.remove());
+  (copia as unknown as ParentNode).querySelectorAll(".pd-celda--facturado").forEach((n) => n.remove());
   return copia;
 }
 
 /**
- * Lo FACTURADO en SAINT que lleva el Dashboard (V-T13, 3/12/2026): los totales de ejemplo de «Ventas
- * SAINT», sin anterior, las metas de online y tienda y los 45 días que terminan el 13/11/2026.
+ * Viernes 4/12/2026, 12:30 pm en Caracas: el reloj del Dashboard FACTURADO (V-T15, 3/12/2026). La tienda
+ * está abierta (8 a 18) y ya pasó el 3/12/2026, así que Online y En tienda se comparan (V6).
  */
-export function facturadoBase(extra: Partial<DashboardViewProps["facturado"]> = {}): DashboardViewProps["facturado"] {
+export const AHORA_FACTURADO = new Date("2026-12-04T12:30:00-04:00");
+
+const MONTO_VACIO = { online: 0, tienda: 0, por_clasificar: 0 };
+
+/**
+ * Lo facturado HOY por hora (grano `hora`, 24 puntos), como lo entrega `facturado_totales` de un solo día.
+ * Hora 9: online $100. Hora 11: online $200 y tienda $150. Hora 12 (la actual): online $50 y por clasificar
+ * $20. Total del día: online $350, tienda $150, por clasificar $20 = $520. Los Bs son 40 por dólar.
+ */
+export function totalesDeHoy(extra: Partial<FacturadoTotales> = {}): FacturadoTotales {
+  const porHora: Record<number, Partial<typeof MONTO_VACIO>> = {
+    9: { online: 100 },
+    11: { online: 200, tienda: 150 },
+    12: { online: 50, por_clasificar: 20 },
+  };
+  const serie: PuntoSerie[] = Array.from({ length: 24 }, (_, h) => {
+    const divisa = { ...MONTO_VACIO, ...porHora[h] };
+    return {
+      clave: String(h).padStart(2, "0"),
+      online: divisa.online * 40,
+      tienda: divisa.tienda * 40,
+      porClasificar: divisa.por_clasificar * 40,
+      divisa,
+    };
+  });
+  const base = structuredClone(totalesEjemplo);
+  base.modulos.online = { ...base.modulos.online, base: 14_000, divisa: 350, facturas: 5, devoluciones: 0, ticketBase: 2_800, ticketDivisa: 70 };
+  base.modulos.tienda = { ...base.modulos.tienda, base: 6_000, divisa: 150, facturas: 3, devoluciones: 0, ticketBase: 2_000, ticketDivisa: 50 };
+  base.modulos.por_clasificar = { ...base.modulos.por_clasificar, base: 800, divisa: 20, facturas: 1, devoluciones: 0, ticketBase: 800, ticketDivisa: 20 };
+  base.total = { ...base.total, base: 20_800, divisa: 520, facturas: 9, devoluciones: 0, ticketBase: 2_311.11, ticketDivisa: 57.78 };
+  base.cuadre = { diaria: 20_800, detalle: 20_800, diferencia: 0 };
+  return { ...base, grano: "hora", serie, ...extra };
+}
+
+/** Las metas de ejemplo: online $2.600 y tienda $1.800 (en Resumen suman $4.400). */
+export const METAS_EJEMPLO = [
+  { canal: "online" as const, vigente_desde: "2026-11-01", monto_usd: 2_600 },
+  { canal: "tienda" as const, vigente_desde: "2026-11-01", monto_usd: 1_800 },
+];
+
+/**
+ * Lo que `leerDashboard` entrega, con datos de ejemplo. El período por defecto es «hoy»: ahí `totales` y
+ * `deHoy` son el MISMO bloque, como en la lectura real; con otro período `totales` trae los totales de
+ * ejemplo de «Ventas SAINT» (grano día).
+ */
+export function lecturaBase(
+  periodo: PeriodoVentas = "hoy",
+  extra: Partial<LecturaDashboard> = {},
+  ahora: Date = AHORA_FACTURADO
+): LecturaDashboard {
+  const deHoy = ok(totalesDeHoy());
   return {
-    periodo: resolverPeriodo({ periodo: "hoy" }, AHORA),
-    totales: ok(totalesEjemplo),
+    periodo: resolverPeriodo({ periodo }, ahora),
+    totales: periodo === "hoy" ? deHoy : ok(totalesEjemplo),
     anterior: null,
-    metas: ok([
-      { canal: "online" as const, vigente_desde: "2026-11-01", monto_usd: 2_600 },
-      { canal: "tienda" as const, vigente_desde: "2026-11-01", monto_usd: 1_800 },
-    ]),
-    recientes: ok({
-      ...structuredClone(totalesEjemplo),
-      grano: "dia" as const,
-      serie: serieDiariaEjemplo("2026-11-13", { "2026-11-13": { online: 1_000, tienda: 500, por_clasificar: 200 } }),
-    }),
+    deHoy,
+    metas: ok(METAS_EJEMPLO),
+    online: ok(onlineEjemplo),
+    tienda: ok(tiendaEjemplo),
+    pedidos: ok(paginaPedidosEjemplo),
     ...extra,
   };
 }
 
 export function propsBase(extra: Partial<DashboardViewProps> = {}): DashboardViewProps {
-  const rangos = rangosDelDashboard("hoy", AHORA, null);
   const horario: BusinessHours = DEFAULT_BUSINESS_HOURS;
+  const vista = extra.vista ?? "resumen";
   return {
     periodo: "hoy",
-    vista: "resumen",
-    ahora: AHORA,
-    rangos,
-    ventas: ok(ventas()),
-    ventasPrevio: ok(
-      ventas({
-        canales: {
-          online: canal({ ingresos: 600, envios: 5, unidades: 10, ticket: 120 }),
-          tienda: canal({ ingresos: 500, envios: 5, unidades: 10, ticket: 100 }),
-        },
-      })
-    ),
-    ventasHoy: ok(ventasHoy()),
-    ventasHistoria: ok(historia(12)),
-    ventasAnio: ok(
-      ventas({
-        granularidad: "dia",
-        serie: [
-          { t: "2026-09-15T00:00:00-04:00", online: 1000, tienda: 500, envios_online: 10, envios_tienda: 5 },
-          { t: "2026-10-15T00:00:00-04:00", online: 2000, tienda: 800, envios_online: 20, envios_tienda: 8 },
-          { t: "2026-11-12T00:00:00-04:00", online: 800, tienda: 434.5, envios_online: 8, envios_tienda: 5 },
-        ],
-      })
-    ),
-    ventasActivas: ok(activas()),
+    vista,
+    ahora: AHORA_FACTURADO,
+    lectura: lecturaBase("hoy", vista === "tienda" ? { online: undefined, pedidos: undefined } : { tienda: vista === "online" ? undefined : ok(tiendaEjemplo) }),
     horario,
-    conversaciones: conversaciones(),
-    tasaBcv: 40,
-    facturado: facturadoBase(),
+    // En tienda no llegan ni lo en curso ni las conversaciones: la caja no pasa por el CRM.
+    ...(vista === "tienda" ? {} : { ventasActivas: ok(activas()), conversaciones: conversaciones() }),
     ...extra,
   };
 }

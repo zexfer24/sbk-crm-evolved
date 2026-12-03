@@ -15,8 +15,9 @@ import type { FacturadoTienda, FacturadoTotales, ProductoVendido } from "@/lib/v
 import "@/components/ventas-saint/ventas-saint.css";
 
 /**
- * «En tienda» de Dashboard y Analíticas (3/12/2026, plan «Ventas SAINT», V-T13). Pedido del
- * operador: «a juro tiene que verse el "en tienda"». Con `?vista=tienda` los dos paneles ya no
+ * «En tienda» de Analíticas (3/12/2026, plan «Ventas SAINT», V-T13; del Dashboard también hasta V-T15, el mismo día,
+ * que le dio su propia pantalla unificada). Pedido del
+ * operador: «a juro tiene que verse el "en tienda"». Con `?vista=tienda` el panel ya no
  * pintan lo ENVIADO a SAINT desde Inventario (siempre ~$0: ese canal sigue oculto, ver
  * `CANAL_TIENDA_VISIBLE`) sino lo FACTURADO en el mostrador, la misma lectura y la misma
  * pantalla de la pestaña «En tienda» de «Ventas SAINT» (`TiendaVentas`, con su meta de hoy y
@@ -29,8 +30,8 @@ import "@/components/ventas-saint/ventas-saint.css";
  */
 
 export interface TiendaFacturadaViewProps {
-  /** El panel que lo muestra: decide el título y qué entrada del menú queda marcada. */
-  panel: "dashboard" | "analiticas";
+  /** El panel que lo muestra: decide el título y qué entrada del menú queda marcada. Desde el 3/12/2026 (V-T15) solo Analíticas: el Dashboard unificó sus tres vistas en `DashboardView`. */
+  panel: "analiticas";
   /** El período de los paneles (`?periodo=`), ya normalizado: es el que pinta el selector y viaja en el enlace. */
   periodo: PeriodoId;
   /** El mismo período resuelto para la lectura de SAINT (con su anterior). */
@@ -49,7 +50,7 @@ export interface TiendaFacturadaViewProps {
   horario?: BusinessHours;
 }
 
-const TITULOS = { dashboard: "Dashboard", analiticas: "Analíticas" } as const;
+const TITULOS = { analiticas: "Analíticas" } as const;
 
 /** Un bloque que la página no leyó: se avisa en su sitio en vez de lanzar. */
 function ausente<T>(): Bloque<T> {

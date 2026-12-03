@@ -150,27 +150,49 @@ export async function leerGerencia(
   };
 }
 
-export interface FacturadoDelPanel {
+export interface LecturaDashboard {
   periodo: PeriodoResuelto;
   totales: Bloque<FacturadoTotales>;
+  /** `null`: no se pudo pedir el período anterior (sin último documento o total caído). */
   anterior: Bloque<FacturadoTotales> | null;
+  /** Lo facturado HOY (grano `hora`): la cifra, la meta y la gráfica de «Facturado hoy». Si el período ES hoy, el mismo bloque que `totales`. */
+  deHoy: Bloque<FacturadoTotales>;
   metas: Bloque<MetaVenta[]>;
-  recientes: Bloque<FacturadoTotales>;
+  /** Solo Resumen y En tienda. */
+  tienda?: Bloque<FacturadoTienda>;
+  /** Solo Resumen y Online. */
+  online?: Bloque<FacturadoOnline>;
+  /** Solo Resumen y Online, con `{ limite: 1 }`: del pedido solo interesa la cuenta por estado. */
+  pedidos?: Bloque<PaginaPedidos>;
 }
 
 /**
- * Lo que el Dashboard (Resumen y Online) necesita de lo FACTURADO en SAINT (V-T13, 3/12/2026):
- * el total del período y su anterior —con el mismo corte de arriba—, y las metas con la serie
- * de 45 días para «la meta de hoy». Sin productos, online ni tienda: la sección del Dashboard
- * solo pinta tarjetas y la meta. El horario NO se lee aquí: la página del Dashboard ya lo lee.
+ * Lo que el Dashboard (`/panel`) necesita de lo FACTURADO en SAINT (V-T15, 3/12/2026, reemplaza a
+ * `leerFacturadoDelPanel` de V-T13): el total del período y su anterior —con el mismo corte de arriba—,
+ * lo de HOY por hora, las metas y lo propio de cada vista (online, tienda, cuenta de pedidos por estado).
+ * Ya no lee la serie de 45 días (la meta se mide solo contra hoy) ni los productos (el Dashboard no los
+ * pinta). Con «hoy» el día se lee UNA vez: `deHoy` es la promesa de `totales`, no una segunda llamada.
+ * El horario NO se lee aquí: la página lo lee. Un solo `Promise.all`; cada lectura degrada por su cuenta.
  */
-export async function leerFacturadoDelPanel(
+export async function leerDashboard(
   supabase: SupabaseClient,
-  { periodo, ahora }: { periodo: PeriodoResuelto; ahora: Date }
-): Promise<FacturadoDelPanel> {
+  { periodo, vista, ahora }: { periodo: PeriodoResuelto; vista: VistaVentasSaint; ahora: Date }
+): Promise<LecturaDashboard> {
   const hoy = todayKey(ahora);
+  const rango = { desde: periodo.desde, hasta: periodo.hasta };
   const { totalesActual, anterior } = totalesConAnterior(supabase, periodo, hoy);
-  const meta = lecturasDeLaMeta(supabase, hoy);
-  const [totales, anteriorLeido, metas, recientes] = await Promise.all([totalesActual, anterior, meta.metas, meta.recientes]);
-  return { periodo, totales, anterior: anteriorLeido, metas, recientes };
+  const esHoy = periodo.desde === hoy && periodo.hasta === hoy;
+  const deHoyLeido = esHoy ? totalesActual : fetchTotales(supabase, { desde: hoy, hasta: hoy });
+
+  const [totales, anteriorLeido, deHoy, metas, online, tienda, pedidos] = await Promise.all([
+    totalesActual,
+    anterior,
+    deHoyLeido,
+    fetchMetasVenta(supabase),
+    vista === "tienda" ? undefined : fetchOnline(supabase, rango),
+    vista === "online" ? undefined : fetchTienda(supabase, rango),
+    vista === "tienda" ? undefined : fetchPedidos(supabase, rango, { limite: 1 }),
+  ]);
+
+  return { periodo, totales, anterior: anteriorLeido, deHoy, metas, online, tienda, pedidos };
 }

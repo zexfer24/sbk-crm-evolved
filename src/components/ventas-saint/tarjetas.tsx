@@ -71,7 +71,7 @@ export function TarjetaPanel({
 }
 
 /** El cambio contra el período anterior; «Sin referencia previa» si no hay con qué comparar. */
-function ChipVariacion({ valor, contra }: { valor: number | null; contra: string }) {
+export function ChipVariacion({ valor, contra }: { valor: number | null; contra: string }) {
   if (valor === null) {
     return (
       <span className="pn-chip pn-chip--neutro">
@@ -112,11 +112,52 @@ export interface TarjetasVentasProps {
   sinVariacion?: boolean;
 }
 
-export function TarjetasVentas({ resumen, anterior, contra, cuarta, sinVariacion = false }: TarjetasVentasProps) {
-  const chip = (actual: number | null, previo: number | null | undefined) =>
-    sinVariacion ? null : <ChipVariacion valor={variacion(actual, previo ?? null)} contra={contra} />;
-  const devoluciones = `${resumen.devoluciones} ${resumen.devoluciones === 1 ? "devolución" : "devoluciones"}`;
+interface TarjetaDeComparacionProps {
+  resumen: ResumenModulo;
+  /** El mismo módulo en el período anterior; `null` si no se pudo pedir. */
+  anterior: ResumenModulo | null;
+  /** Contra qué se compara, ya con «vs.» (`textoContra`). */
+  contra: string;
+  /** V6: no se compara, ni siquiera con «Sin referencia previa». */
+  sinVariacion?: boolean;
+}
 
+function chipDe(actual: number | null, previo: number | null | undefined, contra: string, sinVariacion: boolean) {
+  return sinVariacion ? null : <ChipVariacion valor={variacion(actual, previo ?? null)} contra={contra} />;
+}
+
+/**
+ * Facturas del período, con las devoluciones aparte. Suelta desde el 3/12/2026 (V-T15) para que el
+ * Dashboard la use sin las otras tres; `TarjetasVentas` la sigue pintando igual.
+ */
+export function TarjetaFacturas({ resumen, anterior, contra, sinVariacion = false }: TarjetaDeComparacionProps) {
+  const devoluciones = `${resumen.devoluciones} ${resumen.devoluciones === 1 ? "devolución" : "devoluciones"}`;
+  return (
+    <TarjetaVentas nombre="Facturas" eyebrow="Facturas">
+      <span className="pn-kpi__cifra vs-cifra">{formatoEntero(resumen.facturas)}</span>
+      <p className="pn-kpi__sub">{devoluciones}</p>
+      {chipDe(resumen.facturas, anterior?.facturas, contra, sinVariacion)}
+    </TarjetaVentas>
+  );
+}
+
+/** Ticket promedio en Bs con la divisa debajo. Suelta desde el 3/12/2026 (V-T15), como `TarjetaFacturas`. */
+export function TarjetaTicket({ resumen, anterior, contra, sinVariacion = false }: TarjetaDeComparacionProps) {
+  return (
+    <TarjetaVentas nombre="Ticket promedio" eyebrow="Ticket promedio">
+      <span className="pn-kpi__cifra vs-cifra">{sinCorte(formatoBs(resumen.ticketBase))}</span>
+      <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoDivisa(resumen.ticketDivisa))}</p>
+      {chipDe(resumen.ticketBase, anterior?.ticketBase, contra, sinVariacion)}
+    </TarjetaVentas>
+  );
+}
+
+export interface TarjetasVentasProps extends TarjetaDeComparacionProps {
+  /** La cuarta tarjeta completa (`TarjetaVentas`): cambia por pestaña. */
+  cuarta: ReactNode;
+}
+
+export function TarjetasVentas({ resumen, anterior, contra, cuarta, sinVariacion = false }: TarjetasVentasProps) {
   return (
     <div className="pn-bento vs-tarjetas">
       <TarjetaVentas nombre="Venta sin IVA" eyebrow="Venta sin IVA">
@@ -124,20 +165,11 @@ export function TarjetasVentas({ resumen, anterior, contra, cuarta, sinVariacion
         <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoDivisa(resumen.divisa))}</p>
         {/* «Bs» y su cifra van juntos; el único corte permitido de esta línea es el «·». */}
         <p className="pn-kpi__pie">{`${sinCorte(`IVA ${formatoBs(resumen.iva)}`)} · ${sinCorte(`Total ${formatoBs(resumen.total)}`)}`}</p>
-        {chip(resumen.base, anterior?.base)}
+        {chipDe(resumen.base, anterior?.base, contra, sinVariacion)}
       </TarjetaVentas>
 
-      <TarjetaVentas nombre="Facturas" eyebrow="Facturas">
-        <span className="pn-kpi__cifra vs-cifra">{formatoEntero(resumen.facturas)}</span>
-        <p className="pn-kpi__sub">{devoluciones}</p>
-        {chip(resumen.facturas, anterior?.facturas)}
-      </TarjetaVentas>
-
-      <TarjetaVentas nombre="Ticket promedio" eyebrow="Ticket promedio">
-        <span className="pn-kpi__cifra vs-cifra">{sinCorte(formatoBs(resumen.ticketBase))}</span>
-        <p className="pn-kpi__sub vs-divisa">{sinCorte(formatoDivisa(resumen.ticketDivisa))}</p>
-        {chip(resumen.ticketBase, anterior?.ticketBase)}
-      </TarjetaVentas>
+      <TarjetaFacturas resumen={resumen} anterior={anterior} contra={contra} sinVariacion={sinVariacion} />
+      <TarjetaTicket resumen={resumen} anterior={anterior} contra={contra} sinVariacion={sinVariacion} />
 
       {cuarta}
     </div>

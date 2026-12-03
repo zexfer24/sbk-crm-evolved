@@ -15,7 +15,7 @@ const MENOS = "−";
 
 const SERIES: Record<"online" | "tienda" | "porClasificar", SerieGrafico> = {
   online: { id: "online", nombre: "Online", color: "var(--pn-online)" },
-  tienda: { id: "tienda", nombre: "Tienda", color: "var(--pn-tienda)" },
+  tienda: { id: "tienda", nombre: "En tienda", color: "var(--pn-tienda)" },
   // Gris neutro: «Por clasificar» no es un canal, es lo que falta por asignar.
   porClasificar: { id: "por_clasificar", nombre: "Por clasificar", color: "var(--pn-previa)" },
 };

@@ -3,8 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardView } from "@/components/paneles/dashboard-view";
-import { rangosDelDashboard } from "@/lib/paneles/rangos";
-import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
+import { AVISO_ANULADAS } from "@/components/ventas-saint/ventas-saint-view";
 import {
   AHORA,
   AHORA_ACTIVAS,
@@ -13,23 +12,22 @@ import {
   activasComoHoy,
   activasConDesglose,
   caido,
-  canal,
   conversaciones,
-  facturadoBase,
-  historia,
+  lecturaBase,
   ok,
   propsBase,
-  sinLoFacturado,
-  ventas,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 
 // Estos tests describen el canal «tienda» visible (D1, 21/11/2026: hoy está oculto); `tienda-oculta.test.tsx` cubre el caso oculto.
 vi.mock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: true }));
 
 /**
- * Plan "Paneles" (13/11/2026), C4: el Dashboard de ventas (`/panel`). Los datos
- * respetan `docs/paneles-contrato.md`. jsdom no calcula layout: la revisión
- * visual (1440, 1024 y 390 px, tema claro y oscuro) se hace en el navegador.
+ * Plan "Paneles" (13/11/2026), C4: el Dashboard (`/panel`). Reescrito el 3/12/2026 (plan «Ventas SAINT», V-T15,
+ * «El Dashboard se unifica en lo FACTURADO»): el dinero sale SOLO de lo facturado en SAINT. La meta de hoy y la
+ * gráfica del día son UNA tarjeta («Facturado hoy»); lo ENVIADO ya no se mide, queda la cuenta de «pedidos sin
+ * facturar». Las tres vistas (Resumen · Online · En tienda) comparten la estructura: fila 1 hoy + período, fila 2
+ * cuatro tarjetas, fila 3 el tiempo, fila 4 quién facturó, fila 5 lo que está en curso (sin la tienda).
+ * jsdom no calcula layout: la revisión visual (1440, 1024 y 390 px, tema claro y oscuro) se hace en el navegador.
  */
 
 const replace = vi.fn();
@@ -51,114 +49,171 @@ beforeEach(() => {
 });
 
 const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
+const hay = (nombre: string) => screen.queryByRole("region", { name: nombre }) !== null;
 
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
 vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn() }));
 
-describe("DashboardView: las cifras principales", () => {
-  it("pinta cada tarjeta con sus cifras formateadas", () => {
+describe("DashboardView: la estructura unificada en lo facturado", () => {
+  it("Resumen: hoy y período arriba, cuatro tarjetas, quién facturó y lo que está en curso", () => {
     render(<DashboardView {...propsBase()} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
 
-    const activasSec = seccion("Ventas activas");
-    expect(within(activasSec).getByText("$600,00")).toBeInTheDocument();
-    // 29/11/2026: la línea «N sin enviar» salió de la tarjeta (queda en la hoja).
-    expect(within(activasSec).queryByText(/sin enviar/)).toBeNull();
-
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(enviado).getByText("documentos en espera creados")).toBeInTheDocument();
-    expect(within(enviado).getByText("Bs. 49.380,00")).toBeInTheDocument();
-    expect(within(enviado).getByText(/\+12,2 %/)).toBeInTheDocument();
-
-    const unidades = seccion("Unidades enviadas");
-    expect(within(unidades).getByText("29")).toBeInTheDocument();
-
-    const conversion = seccion("Tasa de conversión");
-    expect(within(conversion).getAllByText("20 %").length).toBeGreaterThan(0);
-    expect(within(conversion).getByText("8 de 40 conversaciones con envío a SAINT")).toBeInTheDocument();
+    // Fila 1.
+    expect(seccion("Facturado hoy")).toHaveClass("pn-card--hero");
+    expect(within(seccion("Facturado hoy")).getByText("$ 520")).toBeInTheDocument();
+    expect(seccion("Facturado en SAINT")).toBeInTheDocument();
+    // Fila 2.
+    for (const t of ["Ticket promedio", "Facturas", "Pedidos sin facturar", "Tasa de conversión"]) expect(seccion(t)).toBeInTheDocument();
+    expect(hay("Hora con más venta")).toBe(false);
+    // Fila 4.
+    expect(screen.getByRole("heading", { level: 2, name: "Quién facturó" })).toBeInTheDocument();
+    expect(seccion("Pedidos del CRM por asesor")).toBeInTheDocument();
+    expect(seccion("En tienda, por cajero")).toBeInTheDocument();
+    expect(screen.getByText("Lo facturado directo en SAINT por asesores está en Online.")).toBeInTheDocument();
+    // Fila 5.
+    expect(screen.getByRole("heading", { level: 2, name: "En curso" })).toBeInTheDocument();
+    for (const t of ["Ventas activas", "Lo más viejo sin procesar", "Conversión por persona"]) expect(seccion(t)).toBeInTheDocument();
+    // Pie.
+    expect(screen.getByText("Montos sin IVA, a la tasa interna de SAINT en dólares.")).toBeInTheDocument();
+    expect(screen.getByText(AVISO_ANULADAS)).toBeInTheDocument();
   });
 
-  it("sin tasa BCV los bolívares son «—», no cero", () => {
-    render(<DashboardView {...propsBase({ tasaBcv: 0 })} />);
-    expect(within(seccion("Enviado a SAINT")).getByText("Bs. —")).toBeInTheDocument();
+  it("Online: sus rankings son los pedidos del CRM por asesor y lo facturado directo en SAINT", () => {
+    render(<DashboardView {...propsBase({ vista: "online" })} />);
+    expect(within(seccion("Facturado hoy")).getByText("$ 350")).toBeInTheDocument();
+    expect(seccion("Pedidos del CRM por asesor")).toBeInTheDocument();
+    expect(seccion("Facturado directo en SAINT")).toBeInTheDocument();
+    expect(screen.getByText(/Por asesor no se descuentan las devoluciones/)).toBeInTheDocument();
+    expect(hay("En tienda, por cajero")).toBe(false);
+    expect(hay("Hora con más venta")).toBe(false);
+    expect(screen.getByRole("heading", { level: 2, name: "En curso" })).toBeInTheDocument();
   });
 
-  it("un monto null se pinta «—», nunca $0,00", () => {
-    const sinMonto = ventas({
-      canales: {
-        online: canal({ ingresos: null, envios: 2, sin_monto: 2 }),
-        tienda: canal({ ingresos: null, envios: 1, sin_monto: 1 }),
-      },
-    });
-    render(<DashboardView {...propsBase({ ventas: ok(sinMonto) })} />);
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText("—", { selector: ".pn-kpi__cifra" })).toBeInTheDocument();
-    expect(enviado).not.toHaveTextContent("$0,00");
+  it("En tienda: caja y hora pico en la fila 2, rankings por caja y cajero, y NADA de lo que pasa por el CRM", () => {
+    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
+    expect(within(seccion("Facturado hoy")).getByText("$ 150")).toBeInTheDocument();
+    expect(within(seccion("Caja que más vendió")).getByText("Caja 1")).toBeInTheDocument();
+    const pico = seccion("Hora con más venta");
+    expect(within(pico).getByText("11 a. m.")).toBeInTheDocument();
+    expect(seccion("Por caja")).toBeInTheDocument();
+    expect(seccion("Por cajero")).toBeInTheDocument();
+    for (const t of ["Pedidos sin facturar", "Tasa de conversión", "Ventas activas", "Lo más viejo sin procesar", "Conversión por persona"]) {
+      expect(hay(t), t).toBe(false);
+    }
+    expect(screen.queryByRole("heading", { level: 2, name: "En curso" })).toBeNull();
   });
 
-  it("marca «Estimado» solo cuando hay ventas estimadas", () => {
-    const { rerender } = render(<DashboardView {...propsBase()} />);
-    expect(within(seccion("Enviado a SAINT")).queryByText("Estimado")).toBeNull();
-
-    const estimadas = ventas({ canales: { online: canal({ ingresos: 100, envios: 1, estimados: 1 }), tienda: canal() } });
-    rerender(<DashboardView {...propsBase({ ventas: ok(estimadas) })} />);
-    expect(within(seccion("Enviado a SAINT")).getByText("Estimado")).toBeInTheDocument();
+  it("hay UNA sola tarjeta oscura y UNA sola barra de avance de meta, en cada vista", () => {
+    for (const vista of ["resumen", "online", "tienda"] as const) {
+      const { container, unmount } = render(<DashboardView {...propsBase({ vista })} />);
+      expect(container.querySelectorAll(".pn-card--hero"), vista).toHaveLength(1);
+      expect(screen.getAllByRole("progressbar"), vista).toHaveLength(1);
+      unmount();
+    }
   });
 
-  it("dice lo que está en tránsito y los envíos con error", () => {
-    const conEstado = ventas({
-      estado: { transito: { envios: 2, monto: 332.5 }, error: { envios: 1 }, sin_foto: 0, duplicados: 0 },
-    });
-    render(<DashboardView {...propsBase({ ventas: ok(conEstado) })} />);
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText(/En tránsito:/)).toHaveTextContent("En tránsito: $332,50 (2)");
-    expect(within(enviado).getByText(/1 con error/)).toBeInTheDocument();
+  it("ya no habla de lo enviado: ni «Enviado hoy», ni «Enviado a SAINT» como sección, ni «Venta sin IVA», ni «Unidades»", () => {
+    for (const vista of ["resumen", "online", "tienda"] as const) {
+      const { container, unmount } = render(<DashboardView {...propsBase({ vista })} />);
+      const texto = container.textContent ?? "";
+      expect(texto, vista).not.toMatch(/Enviado hoy|Enviado por mes|Unidades|Venta sin IVA|Proyección/i);
+      expect(screen.queryByRole("heading", { name: /Enviado a SAINT/ }), vista).toBeNull();
+      expect(hay("Enviado a SAINT"), vista).toBe(false);
+      unmount();
+    }
+  });
+});
+
+describe("DashboardView: «Facturado en el tiempo»", () => {
+  it("con «hoy» no se pinta (la gráfica del día vive en «Facturado hoy»)", () => {
+    render(<DashboardView {...propsBase()} />);
+    expect(hay("Facturado en el tiempo")).toBe(false);
   });
 
-  it("ya no habla del 26/10: el aviso de inicio es el del piso, y sin piso no hay ninguno", () => {
-    const { rerender } = render(<DashboardView {...propsBase()} />);
-    expect(within(seccion("Enviado a SAINT")).queryByText(/26 de octubre|Los paneles cuentan/)).toBeNull();
+  it.each(["resumen", "online", "tienda"] as const)("con «30 días» se pinta en %s", (vista) => {
+    const base = propsBase({ periodo: "30d", vista });
+    render(<DashboardView {...base} lectura={lecturaBase("30d", { online: base.lectura.online, tienda: base.lectura.tienda, pedidos: base.lectura.pedidos })} />);
+    const t = seccion("Facturado en el tiempo");
+    expect(t).toBeInTheDocument();
+    expect(t.textContent).not.toMatch(/Venta sin IVA/);
+  });
 
-    rerender(<DashboardView {...propsBase({ periodo: "30d", rangos: rangosDelDashboard("30d", AHORA, null) })} />);
-    expect(within(seccion("Enviado a SAINT")).queryByText(/26 de octubre|Los paneles cuentan/)).toBeNull();
+  it("si cae el total, la gráfica no se pinta y el resto del Dashboard sigue", () => {
+    const base = propsBase({ periodo: "30d" });
+    render(<DashboardView {...base} lectura={lecturaBase("30d", { totales: caido("Sin totales"), online: base.lectura.online, tienda: base.lectura.tienda, pedidos: base.lectura.pedidos })} />);
+    expect(hay("Facturado en el tiempo")).toBe(false);
+    expect(seccion("Facturado hoy")).toBeInTheDocument();
+    expect(screen.getAllByText(/Sin totales/).length).toBeGreaterThan(0);
   });
 });
 
 describe("DashboardView: bloques caídos", () => {
-  it("un bloque caído pinta el degradado y el resto sigue", () => {
-    render(<DashboardView {...propsBase({ ventas: caido("No se pudo leer las ventas.") })} />);
-
-    expect(screen.getAllByRole("alert").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/No disponible/).length).toBeGreaterThan(0);
+  it("si cae lo de hoy, «No disponible» sale en su lugar y lo demás sigue en pie", () => {
+    const base = propsBase();
+    render(<DashboardView {...base} lectura={{ ...base.lectura, deHoy: caido("Sin lo de hoy") }} />);
+    expect(hay("Facturado hoy")).toBe(false);
+    expect(screen.getAllByText(/Sin lo de hoy/).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: /Reintentar/ }).length).toBeGreaterThan(0);
-    // Ventas activas no depende de `ventas`: sigue en pie.
+    expect(seccion("Facturado en SAINT")).toBeInTheDocument();
     expect(within(seccion("Ventas activas")).getByText("$600,00")).toBeInTheDocument();
-    expect(seccion("Enviado hoy a SAINT")).toBeInTheDocument();
   });
 
-  it("sin conversaciones, la conversión degrada sin tumbar los ingresos", () => {
+  it("si caen las metas, solo esa parte de «Facturado hoy» avisa: la cifra y la gráfica siguen", () => {
+    const base = propsBase();
+    render(<DashboardView {...base} lectura={{ ...base.lectura, metas: caido("Sin metas") }} />);
+    const hoy = seccion("Facturado hoy");
+    expect(within(hoy).getByText("$ 520")).toBeInTheDocument();
+    expect(within(hoy).getByText(/Sin metas/)).toBeInTheDocument();
+    expect(within(hoy).queryByRole("progressbar")).toBeNull();
+  });
+
+  it("si cae el total del período, «Facturado en SAINT» degrada pero «Facturado hoy» sigue", () => {
+    const base = propsBase({ periodo: "30d" });
+    render(<DashboardView {...base} lectura={lecturaBase("30d", { totales: caido("Sin totales"), online: base.lectura.online, tienda: base.lectura.tienda })} />);
+    expect(hay("Facturado en SAINT")).toBe(false);
+    expect(seccion("Facturado hoy")).toBeInTheDocument();
+  });
+
+  it("si cae la lectura Online, solo caen los rankings de Online", () => {
+    const base = propsBase({ vista: "online" });
+    render(<DashboardView {...base} lectura={{ ...base.lectura, online: caido("Sin online") }} />);
+    expect(hay("Pedidos del CRM por asesor")).toBe(false);
+    expect(screen.getAllByText(/Sin online/).length).toBeGreaterThan(0);
+    expect(seccion("Ticket promedio")).toBeInTheDocument();
+  });
+
+  it("sin pedidos, «Pedidos sin facturar» dice «—», no cero", () => {
+    const base = propsBase();
+    render(<DashboardView {...base} lectura={{ ...base.lectura, pedidos: caido("Sin pedidos") }} />);
+    expect(within(seccion("Pedidos sin facturar")).getByText("—")).toBeInTheDocument();
+  });
+
+  it("sin conversaciones, la conversión degrada sin tumbar lo facturado", () => {
     render(<DashboardView {...propsBase({ conversaciones: { ...caido("Las conversaciones fallaron."), recortado: false } })} />);
-    expect(within(seccion("Enviado a SAINT")).getByText("$1.234,50")).toBeInTheDocument();
+    expect(within(seccion("Facturado hoy")).getByText("$ 520")).toBeInTheDocument();
     expect(screen.getAllByText(/Las conversaciones fallaron/).length).toBeGreaterThan(0);
   });
 });
 
-describe("DashboardView: En tienda", () => {
-  it("no muestra tasa de conversión y explica por qué; en su lugar, envíos por persona", () => {
-    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
-
-    const conversion = seccion("Tasa de conversión");
-    expect(within(conversion).getByText("—", { selector: ".pn-kpi__cifra" })).toBeInTheDocument();
-    expect(within(conversion).getByText(/La caja no registra a quien no compra/)).toBeInTheDocument();
-    expect(conversion).not.toHaveTextContent("%");
-
-    const personas = seccion("Envíos por persona");
-    expect(within(personas).getByText("Caja 1")).toBeInTheDocument();
-    expect(within(personas).getByText("5 envíos")).toBeInTheDocument();
-    expect(screen.queryByRole("region", { name: "Conversión por persona" })).toBeNull();
+describe("DashboardView: V6, el aviso de Online y Tienda sale UNA vez en toda la página", () => {
+  it.each(["resumen", "online", "tienda"] as const)("%s, con un período que arranca antes del 3/12/2026", (vista) => {
+    const base = propsBase({ vista, periodo: "7d" });
+    const lectura = lecturaBase("7d", { online: base.lectura.online, tienda: base.lectura.tienda, pedidos: base.lectura.pedidos });
+    render(<DashboardView {...base} lectura={lectura} ahora={new Date("2026-12-04T12:30:00-04:00")} />);
+    expect(screen.getAllByText(/Online y Tienda se separan bien desde/)).toHaveLength(1);
   });
 
-  it("en el resumen la conversión por persona sale con el promedio del equipo y Seba", () => {
+  it("con un período y un anterior posteriores al 3/12/2026 no sale ninguna vez", () => {
+    // «Hoy» a 20/12: su anterior (jueves pasado, 13/12) también arranca después del 3/12.
+    const ahora = new Date("2026-12-20T12:30:00-04:00");
+    render(<DashboardView {...propsBase({ ahora, lectura: lecturaBase("hoy", {}, ahora) })} />);
+    expect(screen.queryByText(/Online y Tienda se separan bien desde/)).toBeNull();
+  });
+});
+
+describe("DashboardView: lo que sigue en curso", () => {
+  it("la conversión por persona sale con el promedio del equipo y Seba", () => {
     render(<DashboardView {...propsBase()} />);
     const personas = seccion("Conversión por persona");
     expect(within(personas).getByText("Asesor 1")).toBeInTheDocument();
@@ -173,18 +228,34 @@ describe("DashboardView: En tienda", () => {
     render(<DashboardView {...propsBase({ conversaciones: sinSeba })} />);
     expect(within(seccion("Conversión por persona")).getByText(/IA apagada/)).toBeInTheDocument();
   });
+
+  it("la tasa de conversión abre su hoja", async () => {
+    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
+    render(<DashboardView {...propsBase()} />);
+    await user.click(within(seccion("Tasa de conversión")).getByRole("button", { name: /abrir detalle/i }));
+    expect(await screen.findByRole("dialog", { name: /conversi/i })).toBeInTheDocument();
+  });
+
+  it("«Pedidos sin facturar» cuenta los pedidos en espera y lleva a su lista", () => {
+    render(<DashboardView {...propsBase()} />);
+    const t = seccion("Pedidos sin facturar");
+    expect(within(t).getByRole("link", { name: "Ver los pedidos" })).toHaveAttribute("href", "/ventas-saint?periodo=hoy&vista=online");
+  });
+});
+
+describe("DashboardView: un día en que la tienda no abre", () => {
+  it("«Facturado hoy» lo dice y el resto del Dashboard sigue en pie", () => {
+    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO })} />);
+    expect(within(seccion("Facturado hoy")).getByText("Hoy la tienda no abre")).toBeInTheDocument();
+    expect(seccion("Facturado en SAINT")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
 });
 
 describe("DashboardView: ventas activas", () => {
-  it("sigue la vista: en tienda solo cuenta lo de tienda", () => {
-    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
-    const sec = seccion("Ventas activas");
-    expect(within(sec).getByText("$250,00")).toBeInTheDocument();
-    expect(within(sec).queryByText(/sin enviar/)).toBeNull();
-  });
-
   it("marca con un chip lo que está por vencer (más de 24 h sin moverse)", () => {
-    render(<DashboardView {...propsBase()} />);
+    // Los ítems del fixture son del 13/11/2026: la antigüedad se mide contra ese reloj, no contra el del Dashboard facturado.
+    render(<DashboardView {...propsBase({ ahora: AHORA })} />);
     const sec = seccion("Ventas activas");
     // Sin desglose se cuentan los ítems de la vista con más de 24 h: p-viejo, c-medio y p-medio.
     expect(within(sec).getByText("3 por vencer")).toBeInTheDocument();
@@ -236,150 +307,6 @@ describe("DashboardView: ventas activas", () => {
   });
 });
 
-describe("DashboardView: enviado hoy (sin meta, V-T8a)", () => {
-  // 2/12/2026: la meta diaria se mudó a «Ventas SAINT» y se mide contra lo FACTURADO; la tarjeta de /panel
-  // conserva lo enviado hoy, la proyección, el ritmo por hora y, en un día cerrado, la próxima apertura.
-  it("muestra lo enviado hoy y nada de meta: ni anillo, ni lápiz, ni «Faltan», ni racha", () => {
-    render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("$600,00", { selector: ".pd-logrado" })).toBeInTheDocument();
-    // El rótulo del monto: lo ENVIADO a SAINT, no lo «logrado» (el negativo del día cerrado depende de este positivo).
-    expect(within(hero).getByText("enviado hoy")).toBeInTheDocument();
-    expect(within(hero).queryByRole("img", { name: /Avance/ })).toBeNull();
-    expect(within(hero).queryByRole("button")).toBeNull();
-    expect(hero).not.toHaveTextContent(/Faltan|Racha|cumplida|Sin meta/);
-  });
-
-  it("ninguna pantalla de /panel dice «meta» en su texto visible ni en sus etiquetas", () => {
-    // V-T13 (3/12/2026): la sección «Facturado en SAINT» sí trae la meta de hoy (se mide contra lo cobrado);
-    // el resto del Dashboard, que mide lo enviado, sigue sin decir «meta».
-    const { container } = render(<DashboardView {...propsBase()} />);
-    const resto = sinLoFacturado(container);
-    expect(resto).not.toHaveTextContent(/\bmeta/i);
-    expect(resto.querySelector('[aria-label*="meta" i]')).toBeNull();
-    expect(resto.querySelector('[title*="meta" i]')).toBeNull();
-    expect(screen.getByRole("region", { name: "Facturado en SAINT" })).toHaveTextContent(/Meta de hoy/);
-  });
-
-  it("con 10 días de historia proyecta el cierre del día, sin hablar de llegar a una meta", () => {
-    render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText(/hoy enviarías/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("llegarías");
-  });
-
-  it("oculta la proyección sin curva y explica cuándo aparece", () => {
-    render(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("La proyección aparece con 10 días con envíos (van 5)")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("enviarías");
-  });
-
-  it("el ritmo por hora sigue sin meta: solo lo acumulado real, aunque no haya historia para la curva", () => {
-    render(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("Ritmo por hora")).toBeInTheDocument();
-    expect(within(hero).getByText("Acumulado real")).toBeInTheDocument();
-    expect(within(hero).getByRole("img", { name: "Envíos por hora: llevas $600,00 enviados hoy" })).toBeInTheDocument();
-    // Sin meta no hay segunda línea ni segunda entrada en la leyenda.
-    expect(hero.querySelector(".pd-ritmo__meta")).toBeNull();
-    expect(hero.querySelector(".pd-leyenda-ritmo__meta")).toBeNull();
-  });
-
-  it("un día cerrado dice que la tienda no abre y cuándo abre; sin meta que regirá, sin lápiz y sin racha", () => {
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("Hoy la tienda no abre")).toBeInTheDocument();
-    expect(within(hero).getByText("Próxima apertura")).toBeInTheDocument();
-    expect(within(hero).getByText("el lunes a las 8:00 am")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent(/Meta de ese día|Racha/);
-    expect(within(hero).queryByRole("button")).toBeNull();
-    // Lo del día abierto no se pinta: ni «enviado hoy» ni ritmo.
-    expect(hero).not.toHaveTextContent("enviado hoy");
-  });
-
-  it("en un día abierto no aparece nada de la próxima apertura", () => {
-    render(<DashboardView {...propsBase()} />);
-    expect(seccion("Enviado hoy a SAINT")).not.toHaveTextContent("Próxima apertura");
-  });
-});
-
-describe("DashboardView: tablero mensual", () => {
-  const anioDesdeOctubre = () =>
-    ok(
-      ventas({
-        granularidad: "dia",
-        serie: [
-          { t: "2026-10-28T00:00:00-04:00", online: 2000, tienda: 800, envios_online: 20, envios_tienda: 8 },
-          { t: "2026-11-12T00:00:00-04:00", online: 800, tienda: 434.5, envios_online: 8, envios_tienda: 5 },
-        ],
-      })
-    );
-  const mesesDeLaTabla = (tablero: HTMLElement) =>
-    within(tablero)
-      .getAllByRole("rowheader")
-      .map((c) => c.textContent);
-
-  it("agrupa por mes y marca el mes en curso", () => {
-    render(<DashboardView {...propsBase({ ventasAnio: anioDesdeOctubre() })} />);
-    const tablero = seccion("Enviado por mes");
-    expect(within(tablero).getByText(/mes en curso/i)).toBeInTheDocument();
-    // Sin piso no hay nota de inicio, y la del 26/10 ya no existe.
-    expect(within(tablero).queryByText(/26 de octubre|Los paneles cuentan/)).toBeNull();
-  });
-
-  it("parte del primer mes con envíos: de enero a septiembre no hay columnas ni filas (15/11/2026)", () => {
-    render(<DashboardView {...propsBase({ ventasAnio: anioDesdeOctubre() })} />);
-    const tablero = seccion("Enviado por mes");
-    // Octubre, noviembre (en curso) y diciembre (futuro): ningún mes sin registro.
-    expect(mesesDeLaTabla(tablero)).toEqual(["octubre", "noviembre", "diciembre"]);
-    for (const etiqueta of ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep"]) {
-      expect(within(tablero).queryByText(etiqueta)).not.toBeInTheDocument();
-    }
-    expect(within(tablero).getByText("Oct")).toBeInTheDocument();
-    expect(within(tablero).getByText("Nov")).toBeInTheDocument();
-  });
-
-  it("el primer mes sale de todos los canales, no del que filtra la vista", () => {
-    // Septiembre solo tiene tienda; la vista online debe seguir arrancando en septiembre.
-    const anio = ok(
-      ventas({
-        granularidad: "dia",
-        serie: [
-          { t: "2026-09-15T00:00:00-04:00", online: 0, tienda: 300, envios_online: 0, envios_tienda: 3 },
-          { t: "2026-11-12T00:00:00-04:00", online: 800, tienda: 0, envios_online: 8, envios_tienda: 0 },
-        ],
-      })
-    );
-    render(<DashboardView {...propsBase({ vista: "online", ventasAnio: anio })} />);
-    expect(mesesDeLaTabla(seccion("Enviado por mes"))[0]).toBe("septiembre");
-  });
-
-  it("sin envíos en el año muestra un estado vacío honesto, sin columnas ni tabla", () => {
-    render(<DashboardView {...propsBase({ ventasAnio: ok(ventas({ granularidad: "dia", serie: [] })) })} />);
-    const tablero = seccion("Enviado por mes");
-    expect(within(tablero).getByText(/todavía no hay envíos a SAINT este año/i)).toBeInTheDocument();
-    expect(within(tablero).queryByRole("table")).not.toBeInTheDocument();
-    expect(within(tablero).queryByText("Ene")).not.toBeInTheDocument();
-    expect(within(tablero).queryByText(/26 de octubre/)).toBeNull();
-  });
-});
-
-describe("DashboardView: la hoja de Enviado a SAINT", () => {
-  it("lista los repuestos y las personas con lo que enviaron", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    render(<DashboardView {...propsBase()} />);
-
-    await user.click(within(seccion("Enviado a SAINT")).getByRole("button", { name: /abrir detalle/i }));
-    const dialogo = await screen.findByRole("dialog", { name: "Enviado a SAINT" });
-    expect(within(dialogo).getByText("Pastillas de freno SBR")).toBeInTheDocument();
-    expect(within(dialogo).getByText("Asesor 1")).toBeInTheDocument();
-    expect(within(dialogo).getByText("Caja 1")).toBeInTheDocument();
-  });
-});
-
-// ---------------------------------------------------------------------------
 // Ventas activas con el desglose de la base (22/11/2026)
 // ---------------------------------------------------------------------------
 
@@ -397,6 +324,7 @@ const abrirHojaDeActivas = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(within(seccion("Ventas activas")).getByRole("button", { name: /abrir detalle/i }));
   return screen.findByRole("dialog", { name: "Ventas activas" });
 };
+
 
 describe("DashboardView: ventas activas con desglose", () => {
   // 29/11/2026: la hoja trae una cuenta regresiva viva; los fixtures son del 22/11 y,
@@ -666,72 +594,3 @@ describe("DashboardView: «Tienda (caja)» con el canal visible", () => {
 // «Facturado en SAINT» arriba (V-T13, 3/12/2026)
 // ---------------------------------------------------------------------------
 
-describe("DashboardView: «Facturado en SAINT» arriba, lo enviado debajo", () => {
-  it("el título pasó de «Dashboard: enviado a SAINT» a «Dashboard»", () => {
-    render(<DashboardView {...propsBase()} />);
-    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
-  });
-
-  it.each(["resumen", "online"] as const)("en %s la sección va ANTES del bento, con «Enviado a SAINT desde el CRM» entre los dos", (vista) => {
-    const { container } = render(<DashboardView {...propsBase({ vista })} />);
-    const facturado = seccion("Facturado en SAINT");
-    const titulo = screen.getByRole("heading", { level: 2, name: "Enviado a SAINT desde el CRM" });
-    const bento = container.querySelector(".pn-bento.pd")!;
-
-    expect(facturado.compareDocumentPosition(titulo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(titulo.compareDocumentPosition(bento) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(facturado.contains(bento)).toBe(false);
-  });
-
-  it("Resumen pinta el TOTAL facturado y el reparto Online/Tienda", () => {
-    render(<DashboardView {...propsBase({ vista: "resumen" })} />);
-    const facturado = seccion("Facturado en SAINT");
-    expect(within(within(facturado).getByRole("region", { name: "Venta sin IVA" })).getByText("Bs 10.782.500,00")).toBeInTheDocument();
-    expect(within(facturado).getByRole("region", { name: "Reparto Online y Tienda" })).toBeInTheDocument();
-    expect(within(facturado).getByRole("region", { name: "Meta de hoy" })).toHaveAttribute("data-canal", "resumen");
-  });
-
-  it("Online pinta SOLO el módulo online facturado, no el total", () => {
-    render(<DashboardView {...propsBase({ vista: "online" })} />);
-    const facturado = seccion("Facturado en SAINT");
-    expect(within(within(facturado).getByRole("region", { name: "Venta sin IVA" })).getByText("Bs 6.480.000,00")).toBeInTheDocument();
-    expect(within(facturado).queryByText("Bs 10.782.500,00")).toBeNull();
-    expect(within(facturado).getByRole("region", { name: "Meta de hoy" })).toHaveAttribute("data-canal", "online");
-  });
-
-  it("no pinta el calendario de metas: ese vive en «Ventas SAINT»", () => {
-    render(<DashboardView {...propsBase()} />);
-    expect(screen.queryByRole("list", { name: /Cumplimiento de la meta/ })).toBeNull();
-  });
-
-  it("el enlace «Ver todo en Ventas SAINT» lleva el período y la vista", () => {
-    const facturado = facturadoBase({ periodo: resolverPeriodo({ periodo: "30d" }, AHORA) });
-    render(<DashboardView {...propsBase({ vista: "online", periodo: "30d", facturado })} />);
-    expect(within(seccion("Facturado en SAINT")).getByRole("link", { name: "Ver todo en Ventas SAINT" })).toHaveAttribute(
-      "href",
-      "/ventas-saint?periodo=30d&vista=online"
-    );
-  });
-
-  it("lo facturado caído dice «No disponible» SOLO en su sección: el bento de lo enviado sigue", () => {
-    render(<DashboardView {...propsBase({ facturado: facturadoBase({ totales: caido("Falta conectar") }) })} />);
-
-    const facturado = seccion("Facturado en SAINT");
-    expect(within(facturado).getByRole("alert", { name: "Totales facturados en SAINT" })).toHaveTextContent("Falta conectar");
-    // Lo enviado intacto, y ningún otro bloque cayó.
-    expect(within(seccion("Enviado a SAINT")).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(seccion("Ventas activas")).getByText("$600,00")).toBeInTheDocument();
-    expect(screen.queryAllByRole("alert").filter((a) => !facturado.contains(a))).toHaveLength(0);
-  });
-
-  it("si cae lo enviado, la sección facturada sigue en pie", () => {
-    render(<DashboardView {...propsBase({ ventas: caido("No se pudo leer lo enviado") })} />);
-    expect(within(seccion("Facturado en SAINT")).getByRole("region", { name: "Venta sin IVA" })).toBeInTheDocument();
-  });
-
-  it("si recibe «tienda» (la página responde otra vista) no pinta la sección ni su título", () => {
-    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
-    expect(screen.queryByRole("region", { name: "Facturado en SAINT" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Enviado a SAINT desde el CRM" })).toBeNull();
-  });
-});

@@ -123,3 +123,17 @@ describe("RankingPersonas", () => {
     expect(directo).not.toHaveTextContent("Carla Mendoza");
   });
 });
+
+describe("RankingPersonas: la etiqueta de la columna de dinero (V-T15, 3/12/2026)", () => {
+  it("por defecto sigue diciendo «Venta sin IVA» (Ventas SAINT no cambia)", () => {
+    render(<RankingPersonas titulo="Por caja" etiquetaNombre="Caja" filas={[fila("a", "Caja A", 100)]} />);
+    const encabezados = within(screen.getByRole("table")).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(encabezados).toEqual(["Caja", "Facturas", "Venta sin IVA"]);
+  });
+
+  it("el Dashboard la renombra con `etiquetaMonto`", () => {
+    render(<RankingPersonas titulo="Por caja" etiquetaNombre="Caja" etiquetaMonto="Facturado" filas={[fila("a", "Caja A", 100)]} />);
+    const encabezados = within(screen.getByRole("table")).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(encabezados).toEqual(["Caja", "Facturas", "Facturado"]);
+  });
+});

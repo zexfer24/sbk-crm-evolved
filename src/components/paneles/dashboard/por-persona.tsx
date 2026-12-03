@@ -1,10 +1,9 @@
 "use client";
 
 import type { Vista } from "@/lib/paneles/canal";
-import type { PanelConversaciones, PanelVentas } from "@/lib/paneles/parse";
-import { formatoUsd } from "@/components/paneles/panel-marco";
-import { enviosPorPersona, iniciales } from "@/components/paneles/dashboard/calculos";
-import { formatoPorcentaje, plural } from "@/components/paneles/dashboard/cifra";
+import type { PanelConversaciones } from "@/lib/paneles/parse";
+import { iniciales } from "@/components/paneles/dashboard/calculos";
+import { formatoPorcentaje } from "@/components/paneles/dashboard/cifra";
 
 /**
  * Las dos versiones de la tarjeta "por persona" (plan "Paneles", C4,
@@ -101,47 +100,6 @@ export function ConversionPorPersona({
         Un envío cuenta para cada persona que respondió en esa conversación, por eso las barras no suman el total
         {recortado ? " · Últimos 92 días" : ""}.
       </p>
-    </section>
-  );
-}
-
-export function EnviosPorPersona({ ventas }: { ventas: PanelVentas }) {
-  const filas = enviosPorPersona(ventas, "tienda");
-  const maximo = Math.max(...filas.map((f) => f.envios), 1);
-
-  return (
-    <section aria-label="Envíos por persona" className="pn-card pn-card--panel pd-persona">
-      <div className="pn-card__cab">
-        <div>
-          <p className="pn-eyebrow">En tienda</p>
-          <h2 className="pn-card__titulo">Envíos por persona</h2>
-        </div>
-      </div>
-
-      {filas.length === 0 ? (
-        <p className="pn-vacio">Nadie envió nada a SAINT en este período.</p>
-      ) : (
-        <ul className="pd-personas">
-          {filas.map((f) => (
-            <li key={f.agent_id} className="pd-persona-fila">
-              <Avatar nombre={f.nombre} rol={f.rol} />
-              <div className="pd-persona-fila__centro">
-                <div className="pd-persona-fila__linea">
-                  <b>{f.nombre}</b>
-                  <small className="lm-num">{formatoUsd(f.ingresos)}</small>
-                </div>
-                <div className="pd-pista" aria-hidden="true">
-                  <i className="pd-pista__relleno pd-pista__relleno--tienda" style={{ width: `${(f.envios / maximo) * 100}%` }} />
-                </div>
-              </div>
-              <span className="pd-persona-fila__pct lm-num">
-                {f.envios} {plural(f.envios, "envío", "envíos")}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      <p className="pn-kpi__pie">En tienda no hay tasa de conversión: la caja no registra a quien no compra.</p>
     </section>
   );
 }

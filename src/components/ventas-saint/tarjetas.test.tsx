@@ -7,7 +7,10 @@ import { tiendaEjemplo, totalesEjemplo, paginaPedidosEjemplo } from "@/lib/venta
 import type { ResumenModulo } from "@/lib/ventas-saint/tipos";
 import {
   AvisoComparacionPorModulo,
+  ChipVariacion,
   TarjetaCajaTop,
+  TarjetaFacturas,
+  TarjetaTicket,
   TarjetaPedidosEnEspera,
   TarjetaReparto,
   TarjetaVentas,
@@ -254,5 +257,56 @@ describe("TarjetaCajaTop (cuarta de Tienda)", () => {
     expect(within(tarjeta("Caja que más vendió")).getByText("—")).toBeInTheDocument();
     rerender(<TarjetaCajaTop tienda={caido()} />);
     expect(within(tarjeta("Caja que más vendió")).getByText("—")).toBeInTheDocument();
+  });
+});
+
+// V-T15 (3/12/2026): el Dashboard usa las tarjetas de Ticket y Facturas sueltas (y el chip de variación).
+describe("TarjetaTicket y TarjetaFacturas (sueltas, para el Dashboard)", () => {
+  it("TarjetaTicket: el ticket en Bs, la divisa debajo y la variación contra el anterior", () => {
+    render(<TarjetaTicket resumen={resumen} anterior={previo} contra={CONTRA} />);
+    const t = tarjeta("Ticket promedio");
+    expect(within(t).getByText(formatoBs(resumen.ticketBase))).toBeInTheDocument();
+    expect(within(t).getByText(formatoDivisa(resumen.ticketDivisa))).toBeInTheDocument();
+    expect(t.textContent).toContain(CONTRA);
+  });
+
+  it("TarjetaFacturas: las facturas, las devoluciones y la variación", () => {
+    render(<TarjetaFacturas resumen={resumen} anterior={previo} contra={CONTRA} />);
+    const t = tarjeta("Facturas");
+    expect(within(t).getByText("84")).toBeInTheDocument();
+    expect(within(t).getByText("3 devoluciones")).toBeInTheDocument();
+    expect(t.textContent).toContain(CONTRA);
+  });
+
+  it("con `sinVariacion` (V6) las dos callan: ni porcentaje ni «Sin referencia previa»", () => {
+    render(
+      <>
+        <TarjetaTicket resumen={resumen} anterior={previo} contra={CONTRA} sinVariacion />
+        <TarjetaFacturas resumen={resumen} anterior={previo} contra={CONTRA} sinVariacion />
+      </>
+    );
+    expect(document.body.textContent).not.toMatch(/%|Sin referencia previa|vs\./);
+  });
+
+  it("sin anterior dicen «Sin referencia previa»", () => {
+    render(<TarjetaTicket resumen={resumen} anterior={null} contra={CONTRA} />);
+    expect(within(tarjeta("Ticket promedio")).getByText("Sin referencia previa")).toBeInTheDocument();
+  });
+
+  it("la salida de TarjetasVentas no cambió: sigue pintando las dos con su mismo nombre", () => {
+    render(<TarjetasVentas resumen={resumen} anterior={previo} contra={CONTRA} cuarta={null} />);
+    expect(tarjeta("Ticket promedio")).toBeInTheDocument();
+    expect(tarjeta("Facturas")).toBeInTheDocument();
+  });
+});
+
+describe("ChipVariacion exportado", () => {
+  it("sube en verde, baja en rojo y un 0,0 % es neutro", () => {
+    const { container, rerender } = render(<ChipVariacion valor={12.5} contra="vs. antes" />);
+    expect(container.querySelector(".pn-chip--bien")).toHaveTextContent("+12,5 % vs. antes");
+    rerender(<ChipVariacion valor={-3} contra="vs. antes" />);
+    expect(container.querySelector(".pn-chip--critico")).toHaveTextContent("−3,0 % vs. antes");
+    rerender(<ChipVariacion valor={0.01} contra="vs. antes" />);
+    expect(container.querySelector(".pn-chip--neutro")).toHaveTextContent("0,0 % vs. antes");
   });
 });
