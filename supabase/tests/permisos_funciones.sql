@@ -212,9 +212,9 @@ declare
     -- SAINT», V-T3): las pantallas de /ventas-saint las llaman con sesión de
     -- supervisor/admin (las tres de pedidos, también de asesor); security definer
     -- con el rol comprobado UNA vez (quien no puede recibe 42501). Cerradas a
-    -- anon, abiertas a authenticated y service_role. Sus siete auxiliares
-    -- (`facturado_alcance`, `facturado_exigir_vistas`…) NO van aquí: son
-    -- security invoker y la API no las ejecuta.
+    -- anon, abiertas a authenticated y service_role. Sus ocho auxiliares
+    -- (`facturado_alcance`, `facturado_exigir_vistas`, `facturado_divisa_sin_iva`…)
+    -- NO van aquí: son security invoker y la API no las ejecuta.
     'public.facturado_totales(date, date, time)',
     'public.facturado_online(date, date)',
     'public.facturado_tienda(date, date)',

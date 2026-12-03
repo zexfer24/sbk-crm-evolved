@@ -11,12 +11,28 @@
 -- del CI: por eso nada aquí usa SQL dinámico, `%rowtype` ni `language sql` sobre
 -- ellas (plpgsql solo resuelve las tablas al EJECUTAR la sentencia, así que la
 -- migración se aplica igual) y, si faltan, cada función responde con el SQLSTATE
--- propio `SV001` (SV002 si falta solo la vista por módulo) en vez de ceros.
+-- propio `SV001` (SV002 si falta solo la vista por módulo; SV003 si la vista de
+-- productos no cuadra con las ventas) en vez de ceros.
 --
 -- Contrato jsonb: src/lib/ventas-saint/parse.ts y tipos.ts son la ÚNICA fuente de
 -- las formas. Los montos son los NATIVOS de SAINT (sin el 16 % del CRM ni
 -- `usdFromBs`). La columna de margen de `ventas_por_producto` no se lee en ningún
 -- cuerpo: un test de SQL y la autoverificación de abajo lo comprueban.
+--
+-- Nombres REALES de las vistas (confirmados por el VPS el 3/12/2026; la primera
+-- versión de esta migración los suponía distintos y habría fallado en producción):
+--   · `ventas_por_documento` trae los montos YA NETOS como `monto_neto`, `iva_neto`,
+--     `total_neto` y `divisa_neto` (la devolución, tipofac B, viene en negativo);
+--     `venta_base`/`iva`/`venta_total`/`venta_divisa` son de `venta_diaria` y de
+--     `venta_diaria_detalle`, que sí las usan.
+--   · La divisa de SAINT (`divisa_neto`, `venta_divisa`) es `total / 1200` —su tasa
+--     interna, no la BCV— y por lo tanto INCLUYE el IVA. Aquí se quita con
+--     `facturado_divisa_sin_iva` (ver abajo) para que el «$» que acompaña a «venta
+--     sin IVA» sea sin IVA; las sumas de divisa salen a 2 decimales.
+--   · `ventas_por_producto.venta_neta` SUMA las devoluciones en vez de restarlas
+--     (diferencia con `venta_base` = 2 × devoluciones, a veces +150 %): hasta que
+--     LiminalReplicant la corrija, `facturado_productos` lanza `SV003` y no muestra el
+--     ranking en vez de mostrar un número inflado.
 --
 -- Las siete (`security definer`, `set search_path = public`, `set timezone =
 -- 'America/Caracas'`, `set plan_cache_mode = force_custom_plan`; los dos revokes
@@ -35,9 +51,10 @@
 -- Auxiliares (`security invoker`, los dos revokes, SIN grant a la API; no suben
 -- el conteo de funciones definer): facturado_alcance, facturado_exigir_vistas,
 -- facturado_modulo, facturado_inicio_origen, facturado_validar_rango,
--- facturado_documentos y facturado_pedidos_base. Las tres últimas no estaban en la
--- lista del anexo: una sola definición de la validación del rango, del acceso a
--- los documentos y de cómo se traduce el estado de un pedido.
+-- facturado_documentos, facturado_pedidos_base y facturado_divisa_sin_iva. Las
+-- cuatro últimas no estaban en la lista del anexo: una sola definición de la
+-- validación del rango, del acceso a los documentos, de cómo se traduce el estado
+-- de un pedido y de cómo se quita el IVA a la divisa.
 --
 -- LA MIGRACIÓN NO OTORGA GRANTS SOBRE OBJETOS AJENOS. Quien aplica esta migración
 -- es `postgres`, que no es superusuario en Supabase y no puede concederse SELECT
@@ -187,9 +204,33 @@ begin
 end;
 $$;
 
+-- La divisa SIN IVA (3/12/2026). SAINT entrega la divisa (`divisa_neto`, `venta_divisa`)
+-- como `total / 1200` —su tasa interna, no la BCV—, es decir CON IVA, y hay documentos
+-- sin IVA, así que NO vale dividir entre 1,16: sin IVA = `divisa * base / total`. Nulo
+-- sigue siendo nulo (un documento sin divisa no es una divisa 0), y con total 0 —un
+-- grupo del detalle donde las facturas y las devoluciones netean a cero— no hay nada que
+-- prorratear y la divisa queda como viene (también 0). Se aplica UNA vez por valor: aquí
+-- a lo que sale de `ventas_por_documento` (en `facturado_documentos`) y en cada lectura
+-- de `venta_diaria_detalle`; nunca sobre algo que ya pasó por una de las dos. Sin `set`
+-- a propósito: un SET impide que el planificador la integre en la consulta.
+create or replace function public.facturado_divisa_sin_iva(p_divisa numeric, p_base numeric, p_total numeric)
+returns numeric
+language sql
+immutable
+security invoker
+as $$
+  select case
+    when p_divisa is null then null
+    when coalesce(p_total, 0) = 0 then p_divisa
+    else p_divisa * p_base / p_total
+  end
+$$;
+
 -- Los documentos del rango con su hora (hora de Caracas, sin zona) y su módulo ya
 -- resuelto: de aquí salen la serie por hora y el corte. Es una función y no una
--- vista para que la migración compile donde `ventas_por_documento` no existe.
+-- vista para que la migración compile donde `ventas_por_documento` no existe. Lee los
+-- montos NETOS de la vista real (`monto_neto`, `iva_neto`, `total_neto`, `divisa_neto`)
+-- y entrega la divisa ya SIN IVA.
 create or replace function public.facturado_documentos(p_desde date, p_hasta date)
 returns table (
   fecha timestamp,
@@ -216,10 +257,10 @@ begin
          public.facturado_modulo(d.origen::text, d.tipo_facturacion::text),
          d.codesta::text,
          d.codusua::text,
-         d.venta_base::numeric,
-         d.iva::numeric,
-         d.venta_total::numeric,
-         d.venta_divisa::numeric
+         d.monto_neto::numeric,
+         d.iva_neto::numeric,
+         d.total_neto::numeric,
+         public.facturado_divisa_sin_iva(d.divisa_neto::numeric, d.monto_neto::numeric, d.total_neto::numeric)
     from public.ventas_por_documento d
    where d.fechae >= p_desde
      and d.fechae < p_hasta;
@@ -397,7 +438,7 @@ begin
            dd.venta_base::numeric as base,
            dd.iva::numeric as iva,
            dd.venta_total::numeric as total,
-           dd.venta_divisa::numeric as divisa,
+           public.facturado_divisa_sin_iva(dd.venta_divisa::numeric, dd.venta_base::numeric, dd.venta_total::numeric) as divisa,
            dd.codesta::text as estacion,
            dd.codusua::text as usuario,
            dd.nombre_usuario::text as nombre
@@ -469,7 +510,7 @@ begin
              'base', a.base,
              'iva', a.iva,
              'total', a.total,
-             'divisa', case when a.n = 0 then 0::numeric else a.divisa end,
+             'divisa', case when a.n = 0 then 0::numeric else round(a.divisa, 2) end,
              'facturas', a.facturas,
              'devoluciones', a.devoluciones,
              'ticket_base', case when a.facturas > 0 then round(a.base / a.facturas, 2) end,
@@ -503,9 +544,9 @@ begin
           'tienda', coalesce(t.base, 0),
           'por_clasificar', coalesce(p.base, 0),
           'divisa', jsonb_build_object(
-            'online', case when o.clave is null then 0::numeric else o.divisa end,
-            'tienda', case when t.clave is null then 0::numeric else t.divisa end,
-            'por_clasificar', case when p.clave is null then 0::numeric else p.divisa end
+            'online', case when o.clave is null then 0::numeric else round(o.divisa, 2) end,
+            'tienda', case when t.clave is null then 0::numeric else round(t.divisa, 2) end,
+            'por_clasificar', case when p.clave is null then 0::numeric else round(p.divisa, 2) end
           )
         ) order by g.clave
       ), '[]'::jsonb)
@@ -584,7 +625,7 @@ begin
            dd.venta_base::numeric as base,
            dd.iva::numeric as iva,
            dd.venta_total::numeric as total,
-           dd.venta_divisa::numeric as divisa
+           public.facturado_divisa_sin_iva(dd.venta_divisa::numeric, dd.venta_base::numeric, dd.venta_total::numeric) as divisa
       from public.venta_diaria_detalle dd
      where dd.dia >= p_desde and dd.dia < p_hasta
   ),
@@ -659,20 +700,20 @@ begin
     ),
     'directo_por_usuario', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', u.id, 'nombre', u.nombre, 'facturas', u.facturas, 'base', u.base, 'divisa', u.divisa
+               'id', u.id, 'nombre', u.nombre, 'facturas', u.facturas, 'base', u.base, 'divisa', round(u.divisa, 2)
              ) order by u.base desc, u.id), '[]'::jsonb)
         from dpu u
     ),
     'crm', (
       select jsonb_build_object(
                'base', c.base, 'iva', c.iva, 'total', c.total,
-               'divisa', case when c.n = 0 then 0::numeric else c.divisa end)
+               'divisa', case when c.n = 0 then 0::numeric else round(c.divisa, 2) end)
         from tot c where c.clave = 'crm'
     ),
     'directo', (
       select jsonb_build_object(
                'base', c.base, 'iva', c.iva, 'total', c.total,
-               'divisa', case when c.n = 0 then 0::numeric else c.divisa end)
+               'divisa', case when c.n = 0 then 0::numeric else round(c.divisa, 2) end)
         from tot c where c.clave = 'directo'
     )
   ) into v_res;
@@ -709,7 +750,7 @@ begin
            dd.nombre_usuario::text as nombre,
            dd.facturas::bigint as facturas,
            dd.venta_base::numeric as base,
-           dd.venta_divisa::numeric as divisa
+           public.facturado_divisa_sin_iva(dd.venta_divisa::numeric, dd.venta_base::numeric, dd.venta_total::numeric) as divisa
       from public.venta_diaria_detalle dd
      where dd.dia >= p_desde and dd.dia < p_hasta
        and public.facturado_modulo(dd.origen::text, dd.tipo_facturacion::text) = 'tienda'
@@ -740,13 +781,13 @@ begin
   select jsonb_build_object(
     'por_caja', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', c.id, 'nombre', c.id, 'facturas', c.facturas, 'base', c.base, 'divisa', c.divisa
+               'id', c.id, 'nombre', c.id, 'facturas', c.facturas, 'base', c.base, 'divisa', round(c.divisa, 2)
              ) order by c.base desc, c.id), '[]'::jsonb)
         from caja c
     ),
     'por_cajero', (
       select coalesce(jsonb_agg(jsonb_build_object(
-               'id', c.id, 'nombre', c.nombre, 'facturas', c.facturas, 'base', c.base, 'divisa', c.divisa
+               'id', c.id, 'nombre', c.nombre, 'facturas', c.facturas, 'base', c.base, 'divisa', round(c.divisa, 2)
              ) order by c.base desc, c.id), '[]'::jsonb)
         from cajero c
     ),
@@ -780,6 +821,8 @@ set plan_cache_mode = force_custom_plan
 as $$
 declare
   v_limite integer;
+  v_ventas numeric;
+  v_base numeric;
   v_res jsonb;
 begin
   if public.facturado_alcance() <> 'todo' then
@@ -789,7 +832,11 @@ begin
   if p_modulo is not null and p_modulo not in ('online', 'tienda', 'por_clasificar') then
     raise exception 'Módulo inválido: %.', p_modulo using errcode = '22023';
   end if;
-  perform public.facturado_exigir_vistas(array['public.ventas_por_producto']);
+  -- Además de la vista de productos, la que sirve para cuadrarla (SV003, abajo).
+  perform public.facturado_exigir_vistas(array[
+    'public.ventas_por_producto',
+    case when p_modulo is null then 'public.venta_diaria' else 'public.venta_diaria_detalle' end
+  ]);
 
   -- Por módulo hace falta una vista que `ventas_por_producto` no reemplaza (solo
   -- trae el canal): SV002 distingue «falta esa vista» de «faltan las de SAINT».
@@ -803,45 +850,72 @@ begin
 
   v_limite := greatest(1, least(coalesce(p_limite, 15), 100));
 
+  -- SV003 (3/12/2026): la vista real `ventas_por_producto` SUMA las devoluciones en vez de
+  -- restarlas (el VPS midió `venta_neta` contra `venta_base`: 2 × devoluciones de diferencia, a
+  -- veces +150 %; el 1/12/2026 eran 13.184.052 Bs de más). Mostrar ese ranking sería mostrar
+  -- un número inflado con cara de verdad, así que antes de devolver la lista se cuadra la suma
+  -- de `venta_neta` del rango contra la de `venta_base` —sin módulo, contra `venta_diaria`;
+  -- con módulo, contra `venta_diaria_detalle` del mismo módulo— y, si difieren más de
+  -- max(1 Bs, 0,1 % de la base), se lanza SV003. No hay interruptor: se cura sola cuando
+  -- LiminalReplicant corrija la vista (C2) y el cuadre vuelva a dar. Va DESPUÉS de SV002 (si
+  -- falta la vista por módulo, el error es ese).
+  -- La vista de productos se recorre UNA sola vez (a un año tarda 2,8 s en producción y el
+  -- límite de la app es de 8 s): la misma agregación da la suma del cuadre y la lista.
   if p_modulo is null then
-    select coalesce(jsonb_agg(jsonb_build_object(
-             'codigo', x.codigo, 'descripcion', x.descripcion, 'cantidad', x.cantidad, 'base', x.base
-           ) order by x.base desc, x.codigo), '[]'::jsonb)
-      into v_res
-      from (
-        select t.codigo, t.descripcion, t.cantidad, t.base
-          from (
-            select v.coditem::text as codigo,
-                   coalesce(max(v.descripcion::text), v.coditem::text) as descripcion,
-                   coalesce(sum(v.cantidad_neta), 0) as cantidad,
-                   coalesce(sum(v.venta_neta), 0) as base
-              from public.ventas_por_producto v
-             where v.dia >= p_desde and v.dia < p_hasta
-             group by v.coditem
-          ) t
-         order by t.base desc, t.codigo
-         limit v_limite
-      ) x;
+    with t as materialized (
+      select v.coditem::text as codigo,
+             coalesce(max(v.descripcion::text), v.coditem::text) as descripcion,
+             coalesce(sum(v.cantidad_neta), 0) as cantidad,
+             coalesce(sum(v.venta_neta), 0) as base
+        from public.ventas_por_producto v
+       where v.dia >= p_desde and v.dia < p_hasta
+       group by v.coditem
+    ),
+    x as (
+      select t.codigo, t.descripcion, t.cantidad, t.base
+        from t
+       order by t.base desc, t.codigo
+       limit v_limite
+    )
+    select (select coalesce(sum(t.base), 0) from t),
+           (select coalesce(jsonb_agg(jsonb_build_object(
+                     'codigo', x.codigo, 'descripcion', x.descripcion, 'cantidad', x.cantidad, 'base', x.base
+                   ) order by x.base desc, x.codigo), '[]'::jsonb) from x)
+      into v_ventas, v_res;
+    select coalesce(sum(d.venta_base), 0) into v_base
+      from public.venta_diaria d
+     where d.dia >= p_desde and d.dia < p_hasta;
   else
-    select coalesce(jsonb_agg(jsonb_build_object(
-             'codigo', x.codigo, 'descripcion', x.descripcion, 'cantidad', x.cantidad, 'base', x.base
-           ) order by x.base desc, x.codigo), '[]'::jsonb)
-      into v_res
-      from (
-        select t.codigo, t.descripcion, t.cantidad, t.base
-          from (
-            select v.coditem::text as codigo,
-                   coalesce(max(v.descripcion::text), v.coditem::text) as descripcion,
-                   coalesce(sum(v.cantidad_neta), 0) as cantidad,
-                   coalesce(sum(v.venta_neta), 0) as base
-              from public.ventas_por_producto_modulo v
-             where v.dia >= p_desde and v.dia < p_hasta
-               and public.facturado_modulo(v.origen::text, v.tipo_facturacion::text) = p_modulo
-             group by v.coditem
-          ) t
-         order by t.base desc, t.codigo
-         limit v_limite
-      ) x;
+    with t as materialized (
+      select v.coditem::text as codigo,
+             coalesce(max(v.descripcion::text), v.coditem::text) as descripcion,
+             coalesce(sum(v.cantidad_neta), 0) as cantidad,
+             coalesce(sum(v.venta_neta), 0) as base
+        from public.ventas_por_producto_modulo v
+       where v.dia >= p_desde and v.dia < p_hasta
+         and public.facturado_modulo(v.origen::text, v.tipo_facturacion::text) = p_modulo
+       group by v.coditem
+    ),
+    x as (
+      select t.codigo, t.descripcion, t.cantidad, t.base
+        from t
+       order by t.base desc, t.codigo
+       limit v_limite
+    )
+    select (select coalesce(sum(t.base), 0) from t),
+           (select coalesce(jsonb_agg(jsonb_build_object(
+                     'codigo', x.codigo, 'descripcion', x.descripcion, 'cantidad', x.cantidad, 'base', x.base
+                   ) order by x.base desc, x.codigo), '[]'::jsonb) from x)
+      into v_ventas, v_res;
+    select coalesce(sum(d.venta_base), 0) into v_base
+      from public.venta_diaria_detalle d
+     where d.dia >= p_desde and d.dia < p_hasta
+       and public.facturado_modulo(d.origen::text, d.tipo_facturacion::text) = p_modulo;
+  end if;
+  if abs(v_ventas - v_base) > greatest(1, 0.001 * abs(v_base)) then
+    raise exception 'La vista de productos de SAINT suma las devoluciones en vez de restarlas: no cuadra con las ventas del rango (productos %, ventas %).',
+      round(v_ventas, 2), round(v_base, 2)
+      using errcode = 'SV003';
   end if;
 
   return v_res;
@@ -1167,6 +1241,8 @@ revoke execute on function public.facturado_documentos(date, date) from public;
 revoke execute on function public.facturado_documentos(date, date) from anon, authenticated;
 revoke execute on function public.facturado_pedidos_base(text, date, date, uuid) from public;
 revoke execute on function public.facturado_pedidos_base(text, date, date, uuid) from anon, authenticated;
+revoke execute on function public.facturado_divisa_sin_iva(numeric, numeric, numeric) from public;
+revoke execute on function public.facturado_divisa_sin_iva(numeric, numeric, numeric) from anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 10. Autoverificación contra el catálogo real
@@ -1182,7 +1258,7 @@ declare
     'venta_diaria_detalle', jsonb_build_array('dia', 'origen', 'tipo_facturacion', 'codesta', 'codusua', 'nombre_usuario', 'facturas', 'devoluciones', 'venta_base', 'iva', 'venta_total', 'venta_divisa'),
     'venta_diaria', jsonb_build_array('dia', 'canal', 'venta_base'),
     'ventas_por_producto', jsonb_build_array('dia', 'canal', 'coditem', 'descripcion', 'cantidad_neta', 'venta_neta'),
-    'ventas_por_documento', jsonb_build_array('fechae', 'origen', 'tipo_facturacion', 'tipofac', 'codesta', 'codusua', 'venta_base', 'iva', 'venta_total', 'venta_divisa'),
+    'ventas_por_documento', jsonb_build_array('fechae', 'origen', 'tipo_facturacion', 'tipofac', 'codesta', 'codusua', 'monto_neto', 'iva_neto', 'total_neto', 'divisa_neto'),
     'pedidos_crm_estado', jsonb_build_array('borrador_id', 'origen', 'origen_id', 'creado_por', 'creado_en', 'estado_borrador', 'numero_espera', 'estado_espera', 'factura_numero', 'facturada_en', 'facturada_por', 'nombre_facturador', 'factura_monto', 'productos_con_diferencia'),
     'esperas_crm_productos', jsonb_build_array('numero_espera', 'factura_numero', 'coditem', 'descripcion', 'cantidad_pedida', 'cantidad_facturada')
   );
@@ -1223,7 +1299,8 @@ begin
     'public.facturado_inicio_origen()',
     'public.facturado_validar_rango(date,date)',
     'public.facturado_documentos(date,date)',
-    'public.facturado_pedidos_base(text,date,date,uuid)'
+    'public.facturado_pedidos_base(text,date,date,uuid)',
+    'public.facturado_divisa_sin_iva(numeric,numeric,numeric)'
   ]
   loop
     if to_regprocedure(f) is null then

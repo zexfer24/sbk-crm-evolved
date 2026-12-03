@@ -27,11 +27,13 @@ import "./metas.css";
  */
 
 /**
- * ÚNICO sitio donde se elige si la divisa de la serie trae IVA. La base devuelve
- * `venta_divisa` de SAINT tal cual, y falta que el VPS confirme si ese monto lo incluye
- * (riesgo 4 del plan del 2/12/2026). La meta se guarda «en divisa, sin IVA»: con `true`,
- * cada monto de la serie se divide entre `1 + TASA_IVA` antes de compararlo. Mientras el
- * reporte no llegue se supone que NO lo incluye (`false`, el monto se usa tal cual).
+ * ÚNICO sitio donde se elige si la divisa de la serie trae IVA. CONFIRMADO el 3/12/2026 (VPS):
+ * SAINT entrega la divisa (`divisa_neto`, `venta_divisa`) como `total / 1200` —su tasa interna,
+ * no la BCV—, es decir CON IVA; pero la base ya se lo quita antes de entregarla
+ * (`facturado_divisa_sin_iva`, migración 20261203010000: `divisa * base / total`, que también
+ * cubre los documentos sin IVA). Por eso la serie llega SIN IVA y esto se queda en `false`: con
+ * `true` cada monto se dividiría entre `1 + TASA_IVA` DOS veces. La meta se guarda «en divisa,
+ * sin IVA», así que comparar lo recibido tal cual es lo correcto.
  */
 export const DIVISA_DE_LA_SERIE_INCLUYE_IVA: boolean = false;
 const TASA_IVA = 0.16;

@@ -195,8 +195,20 @@ describe("lecturas de «Ventas SAINT»", () => {
       expect(await fetchProductos(sb, RANGO, "online")).toEqual({
         ok: false,
         motivo: "no_disponible",
-        detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene. Míralos en Resumen.",
+        detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene.",
       });
+    });
+
+    it("SV003 (la vista de productos suma las devoluciones) es no_disponible, con y sin módulo", async () => {
+      const esperado = {
+        ok: false,
+        motivo: "no_disponible",
+        detalle: "La vista de productos de SAINT suma las devoluciones en vez de restarlas. Aparecerán cuando LiminalReplicant la corrija.",
+      };
+      const sin = fakeRpc({ data: null, error: { code: "SV003", message: "no cuadra" } });
+      expect(await fetchProductos(sin.sb, RANGO)).toEqual(esperado);
+      const con = fakeRpc({ data: null, error: { code: "SV003", message: "no cuadra" } });
+      expect(await fetchProductos(con.sb, RANGO, "tienda")).toEqual(esperado);
     });
 
     it("la función inexistente (PGRST202 / 42883) es no_disponible y nombra la migración", async () => {

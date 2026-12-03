@@ -34,6 +34,11 @@
 --       asesor recibe 42501 en ambos casos.
 --   17. Rango nulo/invertido/de más de 400 días -> 22023; origen_comparable
 --       falso si empieza el 2/12 y cierto el 3/12.
+--   18. Divisa SIN IVA: `divisa * base / total` (un documento con IVA, uno sin IVA, total 0,
+--       el corte sin aplicarla dos veces) y las sumas de divisa a 2 decimales (3/12/2026).
+--   19. SV003: `facturado_productos` no muestra el ranking mientras `ventas_por_producto`
+--       no cuadre con `venta_diaria` (sin y con módulo), SV002 antes que SV003, tolerancia
+--       max(1, 0,1 %), y se cura sola con la vista corregida.
 --   Y además: estado traducido de los cinco estados de la espera, cursor sin
 --   repetidos ni saltos con creado_en empatado, serie completa de 24/N tramos,
 --   producto de un pedido no facturado desde sus items, y las claves exactas del
@@ -275,9 +280,14 @@ create policy fx_vsf_owner_select on liminal.saint_borradores for select to vsf_
 set local role vsf_owner;
 
 create table public.fx_usuarios (codusua text primary key, nombre text);
+-- `divisa` es lo que trae SAINT en `divisa_neto` (3/12/2026): `total / tasa`, es decir CON IVA y a la
+-- tasa interna de SAINT (1200 en la realidad; aquí 12 por defecto para que las cifras se lean, y 1200
+-- en los documentos 20 a 23). `sin_divisa` deja la divisa en null (un documento sin ese dato).
 create table public.fx_documentos (
   numdoc int primary key, fechae timestamp not null, tipofac text not null, origen text, tipo_facturacion text,
-  codesta text, codusua text, base numeric, iva numeric, total numeric, divisa numeric
+  codesta text, codusua text, base numeric, iva numeric, total numeric,
+  tasa numeric not null default 12, sin_divisa boolean not null default false,
+  divisa numeric generated always as (case when sin_divisa then null else total / tasa end) stored
 );
 create table public.fx_renglones (
   numdoc int not null, coditem text not null, descrip text, cantidad numeric, venta_neta numeric, costo numeric
@@ -296,10 +306,20 @@ create table public.fx_espera_renglones (
   precio_facturado numeric, total_facturado numeric, resultado text
 );
 
+-- Los nombres y tipos de la vista REAL de producción (confirmados por el VPS el 3/12/2026): los montos
+-- ya vienen NETOS (`monto_neto`, `iva_neto`, `total_neto`, `divisa_neto`) y el origen y el tipo de
+-- facturación ya vienen resueltos. NO trae `venta_base/iva/venta_total/venta_divisa` (esos son de
+-- `venta_diaria` y `venta_diaria_detalle`).
 create view public.ventas_por_documento as
-  select d.numdoc, d.fechae, d.tipofac, d.origen, d.tipo_facturacion, d.codesta, d.codusua,
-         d.base as venta_base, d.iva, d.total as venta_total, d.divisa as venta_divisa
-    from public.fx_documentos d;
+  select '00'::text as codsucu, d.tipofac, d.numdoc::text as numerod, d.fechae, d.fechae::date as dia, d.codusua, d.codesta,
+         null::text as codclie,
+         case when d.origen = 'crm' or d.tipo_facturacion = 'asesor' then 'online' else 'tienda' end as canal,
+         null::text as numero_espera, d.codusua as facturada_por,
+         d.base as monto_neto, d.iva as iva_neto, d.total as total_neto, d.divisa as divisa_neto,
+         0::numeric as contado_neto, d.total as credito_neto,
+         d.origen, d.tipo_facturacion, u.nombre as nombre_usuario
+    from public.fx_documentos d
+    left join public.fx_usuarios u on u.codusua = d.codusua;
 
 create view public.venta_diaria_detalle as
   select d.fechae::date as dia, d.origen, d.tipo_facturacion, d.codesta, d.codusua, u.nombre as nombre_usuario,
@@ -374,22 +394,32 @@ reset role;
 -- ---------------------------------------------------------------------------
 insert into public.fx_usuarios values ('U1', 'Ana Asesora SAINT'), ('U2', 'Caja Uno'), ('U3', 'Pedro Cajero');
 
-insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total, divisa) values
-  (1,  '2026-12-03 08:15', 'A', 'crm',     'caja',           'C1', 'U2', 100,  16,   116,   3),
-  (2,  '2026-12-03 09:30', 'A', 'crm',     'asesor',         'W1', 'U1', 200,  32,   232,   6),
-  (3,  '2026-12-03 10:00', 'A', 'directa', 'asesor',         'W1', 'U1', 50,   8,    58,    1.5),
-  (4,  '2026-12-03 10:45', 'A', 'directa', 'caja',           'C1', 'U2', 400,  64,   464,   12),
-  (5,  '2026-12-03 23:30', 'A', 'directa', 'caja',           'C2', 'U3', 80,   12.8, 92.8,  2.4),
-  (6,  '2026-12-03 11:00', 'B', 'directa', 'caja',           'C1', 'U2', -40,  -6.4, -46.4, -1.2),
-  (7,  '2026-12-03 12:00', 'A', 'directa', 'otro',           'C3', 'U9', 30,   4.8,  34.8,  0.9),
-  (8,  '2026-12-03 14:30', 'A', 'directa', 'sin_clasificar', null, null, 20,   3.2,  23.2,  null),
-  (9,  '2026-12-03 13:00', 'A', null,      null,             'C4', 'U3', 10,   1.6,  11.6,  0.3),
-  (10, '2026-12-03 15:30', 'A', 'directa', 'caja',           'C1', 'U2', 70,   11.2, 81.2,  2.1),
-  (15, '2026-12-03 14:00:00', 'A', 'directa', 'caja',        'C2', 'U3', 5,    0,    5,     0.5),
-  (11, '2026-12-04 09:00', 'A', 'crm',     'asesor',         'W1', 'U1', 300,  48,   348,   9),
-  (12, '2026-12-04 10:00', 'A', 'directa', 'caja',           'C1', 'U2', 150,  24,   174,   4.5),
-  (13, '2026-12-02 09:00', 'A', 'directa', 'caja',           'C1', 'U2', 500,  80,   580,   15),
-  (14, '2026-12-02 10:00', 'A', 'crm',     'asesor',         'W1', 'U1', 100,  16,   116,   3);
+insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total, sin_divisa) values
+  (1,  '2026-12-03 08:15', 'A', 'crm',     'caja',           'C1', 'U2', 100,  16,   116,   false),
+  (2,  '2026-12-03 09:30', 'A', 'crm',     'asesor',         'W1', 'U1', 200,  32,   232,   false),
+  (3,  '2026-12-03 10:00', 'A', 'directa', 'asesor',         'W1', 'U1', 50,   8,    58,    false),
+  (4,  '2026-12-03 10:45', 'A', 'directa', 'caja',           'C1', 'U2', 400,  64,   464,   false),
+  (5,  '2026-12-03 23:30', 'A', 'directa', 'caja',           'C2', 'U3', 80,   12.8, 92.8,  false),
+  (6,  '2026-12-03 11:00', 'B', 'directa', 'caja',           'C1', 'U2', -40,  -6.4, -46.4, false),
+  (7,  '2026-12-03 12:00', 'A', 'directa', 'otro',           'C3', 'U9', 30,   4.8,  34.8,  false),
+  (8,  '2026-12-03 14:30', 'A', 'directa', 'sin_clasificar', null, null, 20,   3.2,  23.2,  true),
+  (9,  '2026-12-03 13:00', 'A', null,      null,             'C4', 'U3', 10,   1.6,  11.6,  false),
+  (10, '2026-12-03 15:30', 'A', 'directa', 'caja',           'C1', 'U2', 70,   11.2, 81.2,  false),
+  (15, '2026-12-03 14:00:00', 'A', 'directa', 'caja',        'C2', 'U3', 5,    0,    5,     false),
+  (11, '2026-12-04 09:00', 'A', 'crm',     'asesor',         'W1', 'U1', 300,  48,   348,   false),
+  (12, '2026-12-04 10:00', 'A', 'directa', 'caja',           'C1', 'U2', 150,  24,   174,   false),
+  (13, '2026-12-02 09:00', 'A', 'directa', 'caja',           'C1', 'U2', 500,  80,   580,   false),
+  (14, '2026-12-02 10:00', 'A', 'crm',     'asesor',         'W1', 'U1', 100,  16,   116,   false);
+
+-- La divisa SIN IVA (3/12/2026, a la tasa REAL de SAINT, 1200): SAINT la trae con IVA y la base la
+-- quita con `base / total`. Un documento con IVA (20), uno sin IVA (21: dividir entre 1,16 daría
+-- 43,10 y no 50) y un par factura/devolución que netea a cero en el mismo grupo (22 y 23: el
+-- detalle trae base, total y divisa en 0, y no puede dividir entre cero).
+insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total, tasa) values
+  (20, '2026-11-15 10:00', 'A', 'directa', 'caja', 'C1', 'U2', 120000, 19200, 139200, 1200),
+  (21, '2026-11-15 11:00', 'A', 'directa', 'caja', 'C1', 'U2', 60000,  0,     60000,  1200),
+  (22, '2026-11-16 10:00', 'A', 'directa', 'caja', 'C1', 'U2', 1000,   160,   1160,   1200),
+  (23, '2026-11-16 11:00', 'B', 'directa', 'caja', 'C1', 'U2', -1000,  -160,  -1160,  1200);
 
 -- Renglones (el 987654321 es el centinela del costo: no debe salir en ninguna parte).
 insert into public.fx_renglones (numdoc, coditem, descrip, cantidad, venta_neta, costo) values
@@ -398,8 +428,16 @@ insert into public.fx_renglones (numdoc, coditem, descrip, cantidad, venta_neta,
   (3,  'FXT-P2', 'Producto dos',    1, 50,  987654321),
   (4,  'FXT-P1', 'Producto uno',    4, 200, 987654321),
   (4,  'FXT-P3', 'Producto tres',   1, 200, 987654321),
-  (6,  'FXT-P1', 'Producto uno',   -1, -50, 987654321),
-  (7,  'FXT-P4', 'Producto cuatro', 3, 30,  987654321);
+  (6,  'FXT-P1', 'Producto uno',   -1, -40, 987654321),
+  (7,  'FXT-P4', 'Producto cuatro', 3, 30,  987654321),
+  -- Relleno (3/12/2026): `facturado_productos` exige que los renglones del rango CUADREN con la base
+  -- de `venta_diaria` (la vista real de producto suma las devoluciones en vez de restarlas y por eso
+  -- no se puede mostrar). Los documentos sin renglones propios los llevan en un quinto producto.
+  (5,  'FXT-P5', 'Producto cinco',  1, 80,  987654321),
+  (8,  'FXT-P5', 'Producto cinco',  1, 20,  987654321),
+  (9,  'FXT-P5', 'Producto cinco',  1, 10,  987654321),
+  (10, 'FXT-P5', 'Producto cinco',  1, 70,  987654321),
+  (15, 'FXT-P5', 'Producto cinco',  1, 5,   987654321);
 
 -- Pedidos. Tres grupos: (O) octubre, fijo, para la lista y los estados; (D)
 -- el 3/12, fijo, para por_asesor; (R) relativos a now(), para las alertas.
@@ -482,7 +520,7 @@ select pg_temp.esperar('7 auxiliar sin EXECUTE para anon/authenticated ' || f,
   from unnest(array[
     'public.facturado_alcance()', 'public.facturado_exigir_vistas(text[])', 'public.facturado_modulo(text,text)',
     'public.facturado_inicio_origen()', 'public.facturado_documentos(date,date)', 'public.facturado_pedidos_base(text,date,date,uuid)',
-    'public.facturado_validar_rango(date,date)']) f;
+    'public.facturado_validar_rango(date,date)', 'public.facturado_divisa_sin_iva(numeric,numeric,numeric)']) f;
 
 select pg_temp.como('anon');
 select pg_temp.esperar('7 anon llama totales', pg_temp.llamar(null, $q$select public.facturado_totales('2026-12-03', '2026-12-04')$q$), '^error 42501');
@@ -563,29 +601,29 @@ select pg_temp.esperar('totales D4', pg_temp.llamar('t_d4', $q$select public.fac
 select pg_temp.q('2 online base', 't_d3', '$.modulos.online.base', '350');
 select pg_temp.q('2 online iva', 't_d3', '$.modulos.online.iva', '56');
 select pg_temp.q('2 online total', 't_d3', '$.modulos.online.total', '406');
-select pg_temp.q('2 online divisa', 't_d3', '$.modulos.online.divisa', '10.5');
+select pg_temp.q('2 online divisa (SIN IVA: 350 / 12)', 't_d3', '$.modulos.online.divisa', '29.17');
 select pg_temp.q('2 online facturas', 't_d3', '$.modulos.online.facturas', '3');
 select pg_temp.q('2 online devoluciones', 't_d3', '$.modulos.online.devoluciones', '0');
 select pg_temp.q('2 online ticket_base', 't_d3', '$.modulos.online.ticket_base', '116.67');
-select pg_temp.q('2 online ticket_divisa', 't_d3', '$.modulos.online.ticket_divisa', '3.5');
+select pg_temp.q('2 online ticket_divisa', 't_d3', '$.modulos.online.ticket_divisa', '9.72');
 select pg_temp.q('2 tienda base', 't_d3', '$.modulos.tienda.base', '515');
 select pg_temp.q('2 tienda iva', 't_d3', '$.modulos.tienda.iva', '81.6');
 select pg_temp.q('2 tienda total', 't_d3', '$.modulos.tienda.total', '596.6');
-select pg_temp.q('2 tienda divisa', 't_d3', '$.modulos.tienda.divisa', '15.8');
+select pg_temp.q('2 tienda divisa (515 / 12)', 't_d3', '$.modulos.tienda.divisa', '42.92');
 select pg_temp.q('2 tienda facturas (A)', 't_d3', '$.modulos.tienda.facturas', '4');
 select pg_temp.q('2 tienda devoluciones (B)', 't_d3', '$.modulos.tienda.devoluciones', '1');
 select pg_temp.q('2 tienda ticket_base', 't_d3', '$.modulos.tienda.ticket_base', '128.75');
-select pg_temp.q('2 tienda ticket_divisa', 't_d3', '$.modulos.tienda.ticket_divisa', '3.95');
+select pg_temp.q('2 tienda ticket_divisa', 't_d3', '$.modulos.tienda.ticket_divisa', '10.73');
 select pg_temp.q('1 por_clasificar base (otro, sin_clasificar, nulos)', 't_d3', '$.modulos.por_clasificar.base', '60');
 select pg_temp.q('1 por_clasificar iva', 't_d3', '$.modulos.por_clasificar.iva', '9.6');
 select pg_temp.q('1 por_clasificar total', 't_d3', '$.modulos.por_clasificar.total', '69.6');
-select pg_temp.q('1 por_clasificar divisa (un null no la anula)', 't_d3', '$.modulos.por_clasificar.divisa', '1.2');
+select pg_temp.q('1 por_clasificar divisa (un null no la anula: 40 / 12)', 't_d3', '$.modulos.por_clasificar.divisa', '3.33');
 select pg_temp.q('1 por_clasificar facturas', 't_d3', '$.modulos.por_clasificar.facturas', '3');
 select pg_temp.q('1 por_clasificar ticket_base', 't_d3', '$.modulos.por_clasificar.ticket_base', '20');
 select pg_temp.q('total base', 't_d3', '$.total.base', '925');
 select pg_temp.q('total iva', 't_d3', '$.total.iva', '147.2');
 select pg_temp.q('total total', 't_d3', '$.total.total', '1072.2');
-select pg_temp.q('total divisa', 't_d3', '$.total.divisa', '27.5');
+select pg_temp.q('total divisa (905 / 12: el documento sin divisa no suma)', 't_d3', '$.total.divisa', '75.42');
 select pg_temp.q('total facturas', 't_d3', '$.total.facturas', '10');
 select pg_temp.q('total devoluciones', 't_d3', '$.total.devoluciones', '1');
 select pg_temp.q('total ticket_base', 't_d3', '$.total.ticket_base', '92.5');
@@ -603,8 +641,11 @@ select pg_temp.cmp('1 ' || d || ' iva', (select (j #>> '{total,iva}')::numeric f
 select pg_temp.cmp('1 ' || d || ' total', (select (j #>> '{total,total}')::numeric from _r where clave = 't_' || d),
                    (select sum(venta_total) from public.venta_diaria where dia = case d when 'd2' then date '2026-12-02' when 'd3' then date '2026-12-03' else date '2026-12-04' end))
   from unnest(array['d2', 'd3', 'd4']) d;
-select pg_temp.cmp('1 ' || d || ' divisa', (select (j #>> '{total,divisa}')::numeric from _r where clave = 't_' || d),
-                   (select sum(venta_divisa) from public.venta_diaria where dia = case d when 'd2' then date '2026-12-02' when 'd3' then date '2026-12-03' else date '2026-12-04' end))
+-- La divisa de `venta_diaria` trae IVA (SAINT la entrega así): la función la trae SIN IVA, que en la
+-- fixture es `base / 12` de los documentos que tienen divisa (el 8 no la trae y no suma).
+select pg_temp.cmp('1 ' || d || ' divisa sin IVA', (select (j #>> '{total,divisa}')::numeric from _r where clave = 't_' || d),
+                   (select round(sum(x.base) / 12, 2) from public.fx_documentos x where not x.sin_divisa
+                      and x.fechae::date = case d when 'd2' then date '2026-12-02' when 'd3' then date '2026-12-03' else date '2026-12-04' end))
   from unnest(array['d2', 'd3', 'd4']) d;
 select pg_temp.cmp('1 ' || d || ' facturas', (select (j #>> '{total,facturas}')::numeric from _r where clave = 't_' || d),
                    (select sum(facturas) from public.venta_diaria where dia = case d when 'd2' then date '2026-12-02' when 'd3' then date '2026-12-03' else date '2026-12-04' end))
@@ -673,9 +714,9 @@ select pg_temp.q('10 hora 12 por_clasificar', 't_d3', '$.serie[*] ? (@.clave == 
 select pg_temp.q('10 hora 14 por_clasificar', 't_d3', '$.serie[*] ? (@.clave == "14").por_clasificar', '20');
 select pg_temp.q('10 hora 14 divisa por_clasificar: filas sin valor -> null', 't_d3', '$.serie[*] ? (@.clave == "14").divisa.por_clasificar', 'null');
 select pg_temp.q('10 hora 14 tienda (justo 14:00)', 't_d3', '$.serie[*] ? (@.clave == "14").tienda', '5');
-select pg_temp.q('10 hora 12 divisa por_clasificar', 't_d3', '$.serie[*] ? (@.clave == "12").divisa.por_clasificar', '0.9');
+select pg_temp.q('10 hora 12 divisa por_clasificar (30 / 12)', 't_d3', '$.serie[*] ? (@.clave == "12").divisa.por_clasificar', '2.5');
 select pg_temp.q('10 hora 09 divisa tienda: sin filas -> 0', 't_d3', '$.serie[*] ? (@.clave == "09").divisa.tienda', '0');
-select pg_temp.q('10 hora 08 divisa online', 't_d3', '$.serie[*] ? (@.clave == "08").divisa.online', '3');
+select pg_temp.q('10 hora 08 divisa online (100 / 12)', 't_d3', '$.serie[*] ? (@.clave == "08").divisa.online', '8.33');
 select pg_temp.q('10 hora 03 sin filas: online 0', 't_d3', '$.serie[*] ? (@.clave == "03").online', '0');
 select pg_temp.como(null);
 select pg_temp.cmp('10 suma por hora online = total del día', (select sum((e ->> 'online')::numeric) from _r, jsonb_array_elements(j -> 'serie') e where clave = 't_d3'), 350);
@@ -689,11 +730,17 @@ select pg_temp.q('10 corte online', 't_corte', '$.modulos.online.base', '350');
 select pg_temp.q('10 corte tienda (sin las 14:00, 15:30 ni 23:30)', 't_corte', '$.modulos.tienda.base', '360');
 select pg_temp.q('10 corte tienda facturas', 't_corte', '$.modulos.tienda.facturas', '1');
 select pg_temp.q('10 corte tienda devoluciones', 't_corte', '$.modulos.tienda.devoluciones', '1');
-select pg_temp.q('10 corte tienda divisa', 't_corte', '$.modulos.tienda.divisa', '10.8');
+select pg_temp.q('10 corte tienda divisa (360 / 12, una sola vez)', 't_corte', '$.modulos.tienda.divisa', '30');
 select pg_temp.q('10 corte por_clasificar (sin las 14:30)', 't_corte', '$.modulos.por_clasificar.base', '40');
 select pg_temp.q('10 corte por_clasificar facturas', 't_corte', '$.modulos.por_clasificar.facturas', '2');
 select pg_temp.q('10 corte total', 't_corte', '$.total.base', '750');
 select pg_temp.q('10 corte total facturas', 't_corte', '$.total.facturas', '6');
+-- Con corte el último día sale de `facturado_documentos`: el IVA y el total (NETOS, con la devolución) de
+-- cada documento tienen que ser los suyos, no la base (3/12/2026: `monto_neto`, `iva_neto`, `total_neto`).
+select pg_temp.q('10 corte tienda iva (64 - 6,4)', 't_corte', '$.modulos.tienda.iva', '57.6');
+select pg_temp.q('10 corte tienda total (464 - 46,4)', 't_corte', '$.modulos.tienda.total', '417.6');
+select pg_temp.q('10 corte total iva', 't_corte', '$.total.iva', '120');
+select pg_temp.q('10 corte total total', 't_corte', '$.total.total', '870');
 select pg_temp.q('10 corte: el cuadre no se calcula (diaria)', 't_corte', '$.cuadre.diaria', 'null');
 select pg_temp.q('10 corte: el cuadre no se calcula (detalle)', 't_corte', '$.cuadre.detalle', 'null');
 select pg_temp.q('10 corte: el cuadre no se calcula (diferencia)', 't_corte', '$.cuadre.diferencia', 'null');
@@ -731,7 +778,7 @@ select pg_temp.q('día: D2 tienda', 't_dias', '$.serie[*] ? (@.clave == "2026-12
 select pg_temp.q('día: D3 online', 't_dias', '$.serie[*] ? (@.clave == "2026-12-03").online', '350');
 select pg_temp.q('día: D5 sin filas, en 0', 't_dias', '$.serie[*] ? (@.clave == "2026-12-05").online', '0');
 select pg_temp.q('día: D5 sin filas, divisa 0', 't_dias', '$.serie[*] ? (@.clave == "2026-12-05").divisa.tienda', '0');
-select pg_temp.q('día: D3 divisa por_clasificar', 't_dias', '$.serie[*] ? (@.clave == "2026-12-03").divisa.por_clasificar', '1.2');
+select pg_temp.q('día: D3 divisa por_clasificar', 't_dias', '$.serie[*] ? (@.clave == "2026-12-03").divisa.por_clasificar', '3.33');
 select pg_temp.q('día: origen no comparable (empieza el 2/12)', 't_dias', '$.origen_comparable', 'false');
 select pg_temp.esperar('serie 30 días', pg_temp.llamar('t_30', $q$select public.facturado_totales('2026-12-01', '2026-12-31')$q$), '^ok$');
 select pg_temp.q('30 días: 30 tramos', 't_30', '$.serie.size()', '30');
@@ -759,6 +806,48 @@ select pg_temp.q('pcd: sin estación ni usuario', 't_d3', '$.por_clasificar_deta
 select pg_temp.q('pcd: sin estación ni usuario (usuario)', 't_d3', '$.por_clasificar_detalle[1].usuario', 'null');
 select pg_temp.q('pcd: base del sin estación', 't_d3', '$.por_clasificar_detalle[1].base', '20');
 select pg_temp.q('pcd: usuario con nombre SAINT', 't_d3', '$.por_clasificar_detalle[2].usuario', '"Pedro Cajero"');
+
+-- 18. Divisa SIN IVA (3/12/2026). SAINT trae `divisa_neto` = total / 1200 (CON IVA) y hay documentos
+--     sin IVA: la base la quita con `divisa * base / total`, nunca dividiendo entre 1,16.
+select pg_temp.como(null);
+select pg_temp.cmp('18 divisa con IVA: 116 sobre 139200 -> 100', public.facturado_divisa_sin_iva(116, 120000, 139200), 100);
+select pg_temp.cmp('18 divisa sin IVA: queda igual (no 43,10)', public.facturado_divisa_sin_iva(50, 60000, 60000), 50);
+select pg_temp.cmp('18 devolución (todo negativo): signo conservado', public.facturado_divisa_sin_iva(-116, -120000, -139200), -100);
+select pg_temp.cmp('18 total 0: devuelve la divisa, no divide entre cero', public.facturado_divisa_sin_iva(1.5, 0, 0), 1.5);
+select pg_temp.cmp('18 total nulo: devuelve la divisa', public.facturado_divisa_sin_iva(1.5, 10, null), 1.5);
+select pg_temp.cmp('18 divisa 0 con total 0', public.facturado_divisa_sin_iva(0, 0, 0), 0);
+select pg_temp.esperar('18 divisa nula -> null (nunca 0)', coalesce(public.facturado_divisa_sin_iva(null, 100, 116)::text, 'NULO'), '^NULO$');
+select pg_temp.esperar('18 la auxiliar es invoker, immutable y sin set (se integra a la consulta)',
+  (select (not prosecdef)::text || '/' || provolatile::text || '/' || coalesce(array_length(proconfig, 1), 0)::text
+     from pg_proc where oid = 'public.facturado_divisa_sin_iva(numeric,numeric,numeric)'::regprocedure), '^true/i/0$');
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+-- 15/11: un documento con IVA (100) y uno sin IVA (50) de la misma caja y usuario. El detalle trae
+-- ambos en UNA fila (divisa 166 con IVA, base 180000, total 199200): la fila da 150 = 180000 / 1200.
+select pg_temp.esperar('18 totales 15/11', pg_temp.llamar('t_n15', $q$select public.facturado_totales('2026-11-15', '2026-11-16')$q$), '^ok$');
+select pg_temp.q('18 tienda divisa 150 (100 + 50), no 166', 't_n15', '$.modulos.tienda.divisa', '150');
+select pg_temp.q('18 tienda base', 't_n15', '$.modulos.tienda.base', '180000');
+select pg_temp.q('18 total divisa', 't_n15', '$.total.divisa', '150');
+select pg_temp.q('18 ticket_divisa (150 / 2)', 't_n15', '$.modulos.tienda.ticket_divisa', '75');
+select pg_temp.q('18 serie por hora: las 10 (documento con IVA)', 't_n15', '$.serie[*] ? (@.clave == "10").divisa.tienda', '100');
+select pg_temp.q('18 serie por hora: las 11 (documento sin IVA)', 't_n15', '$.serie[*] ? (@.clave == "11").divisa.tienda', '50');
+-- Con corte el último día sale de los documentos: la función se aplica UNA vez, no dos.
+select pg_temp.esperar('18 corte 12:00', pg_temp.llamar('t_n15c', $q$select public.facturado_totales('2026-11-15', '2026-11-16', '12:00:00')$q$), '^ok$');
+select pg_temp.q('18 con corte: 150, una sola vez', 't_n15c', '$.modulos.tienda.divisa', '150');
+select pg_temp.esperar('18 corte 10:30', pg_temp.llamar('t_n15d', $q$select public.facturado_totales('2026-11-15', '2026-11-16', '10:30:00')$q$), '^ok$');
+select pg_temp.q('18 con corte 10:30: solo el documento de las 10', 't_n15d', '$.modulos.tienda.divisa', '100');
+select pg_temp.esperar('18 tienda 15/11', pg_temp.llamar('ti_n15', $q$select public.facturado_tienda('2026-11-15', '2026-11-16')$q$), '^ok$');
+select pg_temp.q('18 por_caja divisa', 'ti_n15', '$.por_caja[0].divisa', '150');
+select pg_temp.q('18 por_cajero divisa', 'ti_n15', '$.por_cajero[0].divisa', '150');
+-- 16/11: una factura y su devolución netean a cero en el mismo grupo: base, total y divisa 0 en la
+-- fila del detalle (total 0 -> la función no divide) y nada de 20 decimales ni de errores.
+select pg_temp.esperar('18 totales 16/11 (grupo en cero)', pg_temp.llamar('t_n16', $q$select public.facturado_totales('2026-11-16', '2026-11-17')$q$), '^ok$');
+select pg_temp.q('18 grupo en cero: base 0', 't_n16', '$.modulos.tienda.base', '0');
+select pg_temp.q('18 grupo en cero: divisa 0', 't_n16', '$.modulos.tienda.divisa', '0');
+select pg_temp.q('18 grupo en cero: una factura', 't_n16', '$.modulos.tienda.facturas', '1');
+select pg_temp.q('18 grupo en cero: una devolución', 't_n16', '$.modulos.tienda.devoluciones', '1');
+select pg_temp.esperar('18 tienda 16/11 (grupo en cero)', pg_temp.llamar('ti_n16', $q$select public.facturado_tienda('2026-11-16', '2026-11-17')$q$), '^ok$');
+select pg_temp.q('18 tienda grupo en cero: divisa 0', 'ti_n16', '$.por_caja[0].divisa', '0');
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 
 -- 17. Rangos y origen.
 select pg_temp.esperar('17 desde nulo', pg_temp.llamar(null, $q$select public.facturado_totales(null, '2026-12-04')$q$), '^error 22023');
@@ -793,18 +882,18 @@ select pg_temp.esperar('online D3', pg_temp.llamar('o_d3', $q$select public.fact
 select pg_temp.q('crm base', 'o_d3', '$.crm.base', '300');
 select pg_temp.q('crm iva', 'o_d3', '$.crm.iva', '48');
 select pg_temp.q('crm total', 'o_d3', '$.crm.total', '348');
-select pg_temp.q('crm divisa', 'o_d3', '$.crm.divisa', '9');
+select pg_temp.q('crm divisa (300 / 12)', 'o_d3', '$.crm.divisa', '25');
 select pg_temp.q('directo base', 'o_d3', '$.directo.base', '50');
 select pg_temp.q('directo iva', 'o_d3', '$.directo.iva', '8');
 select pg_temp.q('directo total', 'o_d3', '$.directo.total', '58');
-select pg_temp.q('directo divisa', 'o_d3', '$.directo.divisa', '1.5');
+select pg_temp.q('directo divisa (50 / 12)', 'o_d3', '$.directo.divisa', '4.17');
 -- 12. Lo directo nunca entra en por_asesor aunque el nombre coincida (Ana Asesora SAINT).
 select pg_temp.q('12 directo_por_usuario: una persona', 'o_d3', '$.directo_por_usuario.size()', '1');
 select pg_temp.q('12 directo_por_usuario: id', 'o_d3', '$.directo_por_usuario[0].id', '"U1"');
 select pg_temp.q('12 directo_por_usuario: nombre SAINT', 'o_d3', '$.directo_por_usuario[0].nombre', '"Ana Asesora SAINT"');
 select pg_temp.q('12 directo_por_usuario: base', 'o_d3', '$.directo_por_usuario[0].base', '50');
 select pg_temp.q('12 directo_por_usuario: facturas', 'o_d3', '$.directo_por_usuario[0].facturas', '1');
-select pg_temp.q('12 directo_por_usuario: divisa', 'o_d3', '$.directo_por_usuario[0].divisa', '1.5');
+select pg_temp.q('12 directo_por_usuario: divisa', 'o_d3', '$.directo_por_usuario[0].divisa', '4.17');
 -- 11. por_asesor: una factura en dos borradores cuenta UNA vez (la del borrador más reciente).
 select pg_temp.q('11 por_asesor: dos asesores (la de N no tiene fila en agents)', 'o_d3', '$.por_asesor.size()', '2');
 select pg_temp.q('11 por_asesor: el mayor primero', 'o_d3', '$.por_asesor[0].id', '"f7a00000-0000-0000-0000-0000000000a1"');
@@ -839,7 +928,7 @@ select pg_temp.q('tienda: caja mayor', 'ti_d3', '$.por_caja[0].id', '"C1"');
 select pg_temp.q('tienda: caja nombre', 'ti_d3', '$.por_caja[0].nombre', '"C1"');
 select pg_temp.q('tienda: caja facturas (A)', 'ti_d3', '$.por_caja[0].facturas', '2');
 select pg_temp.q('tienda: caja base (con la devolución)', 'ti_d3', '$.por_caja[0].base', '430');
-select pg_temp.q('tienda: caja divisa', 'ti_d3', '$.por_caja[0].divisa', '12.9');
+select pg_temp.q('tienda: caja divisa (430 / 12)', 'ti_d3', '$.por_caja[0].divisa', '35.83');
 select pg_temp.q('tienda: C2 base', 'ti_d3', '$.por_caja[1].base', '85');
 select pg_temp.q('tienda: cajeros', 'ti_d3', '$.por_cajero.size()', '2');
 select pg_temp.q('tienda: cajero mayor id', 'ti_d3', '$.por_cajero[0].id', '"U2"');
@@ -857,8 +946,8 @@ select pg_temp.cmp('10 tienda: suma por_hora = módulo', (select sum(h::numeric)
 select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 -- Sin nombres: los id/nombre nunca son null en tienda (los docs 8 y 9 no son de tienda: se insertan dos que sí).
 select pg_temp.como(null);
-insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total, divisa) values
-  (90, '2026-11-20 09:00', 'A', 'directa', 'caja', null, null, 7, 0, 7, 0.2);
+insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total) values
+  (90, '2026-11-20 09:00', 'A', 'directa', 'caja', null, null, 7, 0, 7);
 select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 select pg_temp.esperar('tienda sin estación ni usuario', pg_temp.llamar('ti_sn', $q$select public.facturado_tienda('2026-11-20', '2026-11-21')$q$), '^ok$');
 select pg_temp.q('tienda: Sin estación', 'ti_sn', '$.por_caja[0].id', '"Sin estación"');
@@ -873,25 +962,61 @@ select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 -- facturado_productos
 -- ---------------------------------------------------------------------------
 select pg_temp.esperar('productos sin módulo', pg_temp.llamar('p_todos', $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^ok$');
-select pg_temp.q('productos: 4 códigos', 'p_todos', '$.size()', '4');
-select pg_temp.q('productos: primero (empate por código)', 'p_todos', '$[0].codigo', '"FXT-P1"');
+select pg_temp.q('productos: 5 códigos', 'p_todos', '$.size()', '5');
+select pg_temp.q('productos: primero (mayor base)', 'p_todos', '$[0].codigo', '"FXT-P1"');
 select pg_temp.q('productos: cantidad neta (con la devolución)', 'p_todos', '$[0].cantidad', '5');
-select pg_temp.q('productos: base neta', 'p_todos', '$[0].base', '250');
+select pg_temp.q('productos: base neta (la devolución resta UNA vez)', 'p_todos', '$[0].base', '260');
 select pg_temp.q('productos: descripción', 'p_todos', '$[0].descripcion', '"Producto uno"');
 select pg_temp.q('productos: segundo', 'p_todos', '$[1].codigo', '"FXT-P2"');
-select pg_temp.q('productos: último', 'p_todos', '$[3].codigo', '"FXT-P4"');
+select pg_temp.q('productos: último', 'p_todos', '$[4].codigo', '"FXT-P4"');
 select pg_temp.esperar('productos con límite 0 se acota a 1', pg_temp.llamar('p_lim0', $q$select public.facturado_productos('2026-12-03', '2026-12-04', null, 0)$q$), '^ok$');
 select pg_temp.q('productos: límite 0 -> 1', 'p_lim0', '$.size()', '1');
 select pg_temp.esperar('productos con límite 2', pg_temp.llamar('p_lim2', $q$select public.facturado_productos('2026-12-03', '2026-12-04', null, 2)$q$), '^ok$');
 select pg_temp.q('productos: límite 2', 'p_lim2', '$.size()', '2');
 select pg_temp.esperar('productos con límite null (15)', pg_temp.llamar('p_limnull', $q$select public.facturado_productos('2026-12-03', '2026-12-04', null, null)$q$), '^ok$');
-select pg_temp.q('productos: límite null da todos (menos de 15)', 'p_limnull', '$.size()', '4');
+select pg_temp.q('productos: límite null da todos (menos de 15)', 'p_limnull', '$.size()', '5');
 select pg_temp.esperar('productos sin filas', pg_temp.llamar('p_vacio', $q$select public.facturado_productos('2026-12-20', '2026-12-21')$q$), '^ok$');
 select pg_temp.q('productos sin filas: arreglo vacío', 'p_vacio', '$.size()', '0');
 select pg_temp.esperar('13 módulo desconocido', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'otro_modulo')$q$), '^error 22023');
 -- 13. Con módulo y sin la vista por módulo: SV002 (no SV001: las demás sí existen).
 select pg_temp.esperar('13 online sin ventas_por_producto_modulo', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'online')$q$), '^error SV002');
 select pg_temp.esperar('13 tienda sin ventas_por_producto_modulo', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'tienda')$q$), '^error SV002');
+
+-- 19. SV003 (3/12/2026): la vista real `ventas_por_producto` SUMA las devoluciones en vez de restarlas
+--     (medido por el VPS: 2 x devoluciones de diferencia con `venta_base`; el 1/12, 13.184.052 Bs
+--     inflados). Hasta que LiminalReplicant la corrija, `facturado_productos` NO muestra el ranking.
+--     Se cura sola: con la vista bien, deja de lanzar. Primero el defecto sin módulo.
+select pg_temp.como(null);
+update public.fx_renglones set cantidad = 1, venta_neta = 40 where numdoc = 6 and coditem = 'FXT-P1';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 SV003 sin módulo (la devolución sumada)', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^error SV003: .*devoluciones');
+-- SV002 va ANTES que SV003: sin la vista por módulo, el error es el de siempre aunque el cuadre esté roto.
+select pg_temp.esperar('19 SV002 antes que SV003 (online)', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'online')$q$), '^error SV002');
+-- Un rango que suma bien (sin renglones ni ventas) sigue funcionando aunque otro día esté roto.
+select pg_temp.esperar('19 el rango vacío no se ve afectado', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-20', '2026-12-21')$q$), '^ok$');
+-- La vista corregida (la devolución resta UNA vez): vuelve a funcionar.
+select pg_temp.como(null);
+update public.fx_renglones set cantidad = -1, venta_neta = -40 where numdoc = 6 and coditem = 'FXT-P1';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 vista corregida: funciona', pg_temp.llamar('p_curada', $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^ok$');
+select pg_temp.q('19 vista corregida: la devolución resta una vez', 'p_curada', '$[0].base', '260');
+-- Tolerancia: max(1, 0,1 % de la base). Con base 925 el margen es 1: medio bolívar de más pasa, uno y medio no.
+select pg_temp.como(null);
+update public.fx_renglones set venta_neta = 80.5 where numdoc = 5 and coditem = 'FXT-P5';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 diferencia de 0,5 Bs: dentro de la tolerancia', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^ok$');
+select pg_temp.como(null);
+update public.fx_renglones set venta_neta = 81.5 where numdoc = 5 and coditem = 'FXT-P5';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 diferencia de 1,5 Bs: SV003', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^error SV003');
+select pg_temp.como(null);
+update public.fx_renglones set venta_neta = 80 where numdoc = 5 and coditem = 'FXT-P5';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+-- La alerta del cuadre también salta con ventas sin renglones (el 4/12 de la fixture no tiene ninguno).
+select pg_temp.esperar('19 un día con ventas y sin renglones: SV003', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-04', '2026-12-05')$q$), '^error SV003');
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000a1');
+select pg_temp.esperar('19 un asesor recibe 42501, no SV003', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-04', '2026-12-05')$q$), '^error 42501');
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 
 -- Se crea la vista por módulo de prueba (la que se le pide a LiminalReplicant).
 select pg_temp.como(null);
@@ -916,15 +1041,28 @@ select pg_temp.q('13 online: P2 base', 'pm_on', '$[0].base', '250');
 select pg_temp.q('13 una factura CRM cobrada en caja sale en Online (P1)', 'pm_on', '$[1].codigo', '"FXT-P1"');
 select pg_temp.q('13 online: P1 base', 'pm_on', '$[1].base', '100');
 select pg_temp.esperar('13 tienda', pg_temp.llamar('pm_ti', $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'tienda')$q$), '^ok$');
-select pg_temp.q('13 tienda: 2 productos', 'pm_ti', '$.size()', '2');
+select pg_temp.q('13 tienda: 3 productos', 'pm_ti', '$.size()', '3');
 select pg_temp.q('13 tienda: primero P3', 'pm_ti', '$[0].codigo', '"FXT-P3"');
 select pg_temp.q('13 tienda: P1 neto de la devolución', 'pm_ti', '$[1].cantidad', '3');
-select pg_temp.q('13 tienda: P1 base', 'pm_ti', '$[1].base', '150');
+select pg_temp.q('13 tienda: P1 base', 'pm_ti', '$[1].base', '160');
 select pg_temp.esperar('13 por_clasificar', pg_temp.llamar('pm_pc', $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'por_clasificar')$q$), '^ok$');
 select pg_temp.q('13 por_clasificar: P4', 'pm_pc', '$[0].codigo', '"FXT-P4"');
-select pg_temp.q('13 por_clasificar: 1 producto', 'pm_pc', '$.size()', '1');
+select pg_temp.q('13 por_clasificar: 2 productos (P4 y el de relleno)', 'pm_pc', '$.size()', '2');
 select pg_temp.esperar('13 online con límite 1', pg_temp.llamar('pm_on1', $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'online', 1)$q$), '^ok$');
 select pg_temp.q('13 online con límite 1', 'pm_on1', '$.size()', '1');
+-- 19. SV003 con módulo: la devolución sumada es de Tienda (el documento 6): ese módulo lanza y Online
+--     no, porque cada módulo se cuadra contra SU parte de `venta_diaria_detalle`.
+select pg_temp.como(null);
+update public.fx_renglones set cantidad = 1, venta_neta = 40 where numdoc = 6 and coditem = 'FXT-P1';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 SV003 en tienda (con módulo)', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'tienda')$q$), '^error SV003: .*devoluciones');
+select pg_temp.esperar('19 online sigue bien con el defecto de tienda', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'online')$q$), '^ok$');
+select pg_temp.esperar('19 por_clasificar sigue bien', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'por_clasificar')$q$), '^ok$');
+select pg_temp.esperar('19 sin módulo también lanza', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04')$q$), '^error SV003');
+select pg_temp.como(null);
+update public.fx_renglones set cantidad = -1, venta_neta = -40 where numdoc = 6 and coditem = 'FXT-P1';
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('19 tienda con la vista corregida', pg_temp.llamar(null, $q$select public.facturado_productos('2026-12-03', '2026-12-04', 'tienda')$q$), '^ok$');
 
 -- ---------------------------------------------------------------------------
 -- facturado_pedidos: lista, estados, filtros, cursor.
@@ -1256,9 +1394,18 @@ select pg_temp.esperar('14 el centinela no sale en ' || clave, (position('987654
 select pg_temp.esperar('14 «costo» no sale en ' || clave, (j::text ~* 'costo')::text, '^false$') from _r;
 select pg_temp.esperar('14 ninguna función facturado_* nombra costo en su cuerpo',
                        coalesce((select string_agg(proname, ',') from pg_proc where pronamespace = 'public'::regnamespace and proname like 'facturado\_%' and prosrc ~* 'costo'), 'ninguna'), '^ninguna$');
-select pg_temp.esperar('14 hay siete definer + siete auxiliares',
+select pg_temp.esperar('14 hay siete definer + ocho auxiliares',
                        (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'facturado\_%' and prosecdef)::text || '/' ||
-                       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'facturado\_%' and not prosecdef)::text, '^7/7$');
+                       (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'facturado\_%' and not prosecdef)::text, '^7/8$');
+
+-- 18. Redondeo: ninguna suma de divisa de NINGUNA respuesta sale con más de 2 decimales.
+select pg_temp.esperar('18 ninguna divisa con más de 2 decimales en ' || r.clave,
+  coalesce((select string_agg(x.v::text, ',')
+              from (select v from jsonb_path_query(r.j, 'lax $.**.divisa') v
+                    union all
+                    select e.value from jsonb_path_query(r.j, 'lax $.serie[*].divisa') v2, jsonb_each(v2) e) x
+             where jsonb_typeof(x.v) = 'number' and scale(x.v::text::numeric) > 2), 'ninguna'), '^ninguna$')
+  from _r r;
 
 -- ---------------------------------------------------------------------------
 -- 16. Sin permisos sobre lo de SAINT: SV001, nunca 42501; un asesor recibe 42501.
@@ -1353,10 +1500,10 @@ select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 select pg_temp.esperar('ultimo_documento_en sin documentos', pg_temp.llamar('ult0', $q$select public.facturado_totales('2026-12-20', '2026-12-21')$q$), '^ok$');
 select pg_temp.q('ultimo_documento_en sin documentos: null', 'ult0', '$.ultimo_documento_en', 'null');
 select pg_temp.como(null);
-insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total, divisa) values
-  (91, (now() - interval '10 seconds') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1, 0),
-  (92, (now() + interval '1 day') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1, 0),
-  (93, (now() - interval '50 days') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1, 0);
+insert into public.fx_documentos (numdoc, fechae, tipofac, origen, tipo_facturacion, codesta, codusua, base, iva, total) values
+  (91, (now() - interval '10 seconds') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1),
+  (92, (now() + interval '1 day') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1),
+  (93, (now() - interval '50 days') at time zone 'America/Caracas', 'A', 'directa', 'caja', 'C1', 'U2', 1, 0, 1);
 select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 select pg_temp.esperar('ultimo_documento_en con documentos', pg_temp.llamar('ult1', $q$select public.facturado_totales('2026-12-20', '2026-12-21')$q$), '^ok$');
 select pg_temp.como(null);

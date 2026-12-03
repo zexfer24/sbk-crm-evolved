@@ -366,6 +366,15 @@ export function ListaPedidos({ periodo, pagina, esGerencia }: ListaPedidosProps)
         {n} {n === 1 ? "pedido" : "pedidos"} en la lista
       </p>
 
+      {/* 3/12/2026: SAINT no deja saber si se facturó un pedido enviado antes del 2/12/2026 (263 en
+          producción), así que caen en «Por confirmar». Se dice a TODOS los roles, con el conteo del
+          período (no el del filtro): sin esta nota, ese número parecería un atraso de la tienda. */}
+      {estado.porEstado.por_confirmar > 0 && (
+        <p className="pe-resumen" data-testid="nota-por-confirmar">
+          Los pedidos enviados antes del 2/12/2026 quedan «Por confirmar»: no hay forma de saber si se facturaron.
+        </p>
+      )}
+
       {estado.hayMas && (
         <div className="pe-mas">
           <button

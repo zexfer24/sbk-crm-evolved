@@ -16,17 +16,20 @@
 --
 --   0. El rol con el que corre (debe ser `postgres`, sin `rolsuper`).
 --   A. Cuadre: online + tienda + por clasificar contra `venta_diaria`, últimos 30 días.
---   B. Los documentos (`ventas_por_documento`) sumados por día contra
---      `venta_diaria_detalle`, en base, total y divisa.
+--   B. Los documentos (`ventas_por_documento`: `monto_neto`, `iva_neto`, `total_neto`,
+--      `divisa_neto`) sumados por día contra `venta_diaria_detalle`, en base, total y
+--      divisa (la divisa de los documentos ya sale SIN IVA; el detalle la trae con IVA).
 --   C. Permisos: ninguna vista ni tabla de SAINT legible por anon/authenticated y
 --      ninguna función `facturado_*` ejecutable por anon.
---   D. Razones venta_base/venta_divisa y venta_total/venta_divisa contra la tasa
---      del día (`exchange_rates.usd_to_ves`): dice si la divisa es con o sin IVA.
+--   D. (Explicación, sin consulta) Lo que el VPS confirmó el 3/12/2026 de la divisa. Antes
+--      era una pregunta abierta («¿con o sin IVA?»): ya tiene respuesta.
 --   E. Facturas ligadas a más de un borrador (el reenvío de un pedido).
 --   F. Tiempo de las funciones de gerencia (`facturado_totales`, `facturado_online`,
 --      `facturado_tienda`, `facturado_productos`, `facturado_pedidos`) a 30 y 365 días y de
 --      `facturado_alertas` (`explain analyze`, como supervisor).
 --   G. Documentos de los últimos 30 días con `divisa` nula.
+--   H. Diferencia por día entre `ventas_por_producto` y `venta_diaria` (la vista de
+--      productos de SAINT suma las devoluciones en vez de restarlas). NO frena la entrega.
 -- ============================================================================
 \set ON_ERROR_STOP on
 \pset null '(null)'
@@ -102,7 +105,10 @@ docs as (
    group by 1
 ),
 det as (
-  select dd.dia, sum(dd.venta_base) as base, sum(dd.venta_total) as total, sum(dd.venta_divisa) as divisa
+  -- La divisa del detalle trae IVA (total/1200): se le quita con la misma función que usa la
+  -- base, sobre el agregado del día (exacto, porque divisa = total/tasa en cada documento).
+  select dd.dia, sum(dd.venta_base) as base, sum(dd.venta_total) as total,
+         public.facturado_divisa_sin_iva(sum(dd.venta_divisa), sum(dd.venta_base), sum(dd.venta_total)) as divisa
     from public.venta_diaria_detalle dd, rango r
    where dd.dia >= r.desde and dd.dia < r.hasta
    group by 1
@@ -114,9 +120,9 @@ select coalesce(docs.dia, det.dia) as dia,
   from docs full join det on det.dia = docs.dia
  where abs(coalesce(docs.base, 0) - coalesce(det.base, 0)) > 0.01
     or abs(coalesce(docs.total, 0) - coalesce(det.total, 0)) > 0.01
-    or abs(coalesce(docs.divisa, 0) - coalesce(det.divisa, 0)) > 0.01
+    or abs(coalesce(docs.divisa, 0) - coalesce(det.divisa, 0)) > 0.05
  order by 1 desc;
-\echo '(sin filas = todo cuadra)'
+\echo '(sin filas = todo cuadra; la divisa admite 5 céntimos por el redondeo por documento)'
 
 \echo
 \echo '== C. Permisos =='
@@ -141,16 +147,13 @@ select p.oid::regprocedure as funcion,
 \echo '(las siete definer: authenticated true; las auxiliares: authenticated false)'
 
 \echo
-\echo '== D. Razón base/divisa y total/divisa contra la tasa del día =='
-\echo 'Leer: la columna cuya `razon / tasa` ronde 1,00 dice qué es la divisa: base/divisa ≈ tasa → divisa SIN IVA; total/divisa ≈ tasa → divisa CON IVA. Es lo que confirma la nota de Montos.divisa en tipos.ts.'
+\echo '== D. La divisa de SAINT: hechos confirmados (3/12/2026) =='
+\echo 'Esto ya NO es una pregunta. El VPS midió que `divisa_neto` (= `venta_divisa`) es `total / 1200`: la tasa INTERNA de SAINT (no la BCV)'
+\echo 'y por lo tanto INCLUYE el IVA. Hay documentos SIN IVA (total = base), así que no sirve dividir entre 1,16: la divisa sin IVA es'
+\echo '`divisa * base / total`, y eso hace `facturado_divisa_sin_iva` en cada lectura (los documentos y el detalle). La razón total/divisa'
+\echo 'de la siguiente fila debe dar 1200 todos los días; si dejara de dar 1200, SAINT cambió su tasa interna y hay que avisar.'
 select dd.dia,
-       round(sum(dd.venta_base) / nullif(sum(dd.venta_divisa), 0), 4) as base_sobre_divisa,
-       round(sum(dd.venta_total) / nullif(sum(dd.venta_divisa), 0), 4) as total_sobre_divisa,
-       (select er.usd_to_ves from public.exchange_rates er where er.rate_date <= dd.dia order by er.rate_date desc limit 1) as tasa_bcv,
-       round(sum(dd.venta_base) / nullif(sum(dd.venta_divisa), 0)
-             / nullif((select er.usd_to_ves from public.exchange_rates er where er.rate_date <= dd.dia order by er.rate_date desc limit 1), 0), 3) as base_entre_tasa,
-       round(sum(dd.venta_total) / nullif(sum(dd.venta_divisa), 0)
-             / nullif((select er.usd_to_ves from public.exchange_rates er where er.rate_date <= dd.dia order by er.rate_date desc limit 1), 0), 3) as total_entre_tasa
+       round(sum(dd.venta_total) / nullif(sum(dd.venta_divisa), 0), 2) as total_sobre_divisa
   from public.venta_diaria_detalle dd
  where dd.dia >= (now() at time zone 'America/Caracas')::date - 6
  group by dd.dia
@@ -219,5 +222,22 @@ select count(*) as documentos,
        count(*) filter (where f.divisa is null) as con_divisa_nula,
        coalesce(sum(f.base) filter (where f.divisa is null), 0) as base_sin_divisa
   from public.facturado_documentos(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1)) f;
+
+\echo
+\echo '== H. Cuadre diario de la vista de productos contra venta_diaria (últimos 30 días) =='
+\echo 'Leer: `diferencia` = ventas_por_producto.venta_neta - venta_diaria.venta_base. Con la vista de productos de SAINT suma las devoluciones'
+\echo 'en vez de restarlas, es DISTINTA de 0 los días con devoluciones (≈ 2 × devoluciones) y `facturado_productos` lanza SV003 («No disponible»).'
+\echo 'Eso NO frena la entrega: se cura cuando LiminalReplicant corrija la vista (C2); entonces todas las diferencias dan 0.'
+select coalesce(p.dia, v.dia) as dia,
+       p.venta_neta as productos,
+       v.venta_base as ventas,
+       coalesce(p.venta_neta, 0) - coalesce(v.venta_base, 0) as diferencia
+  from (select dia, sum(venta_neta) as venta_neta
+          from public.ventas_por_producto
+         where dia >= (now() at time zone 'America/Caracas')::date - 29 group by dia) p
+  full join (select dia, sum(venta_base) as venta_base
+               from public.venta_diaria
+              where dia >= (now() at time zone 'America/Caracas')::date - 29 group by dia) v on v.dia = p.dia
+ order by 1 desc;
 
 rollback;

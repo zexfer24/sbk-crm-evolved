@@ -29,7 +29,20 @@
 --     cédula `DEMOVS…`, y las fotos de `public.ventas_saint` que el trigger les
 --     escribe (se borran por el id del borrador).
 --   NO crea `ventas_por_producto_modulo` a propósito: así se ve el SV002 real
---   («Míralos en Resumen») que hoy ve el VPS.
+--   («Los productos por pestaña necesitan una vista que LiminalReplicant todavía no
+--   tiene») que hoy ve el VPS.
+--
+-- Con los NOMBRES REALES de las vistas (3/12/2026, confirmados por el VPS el 3/12/2026):
+--   · `ventas_por_documento` trae `monto_neto`, `iva_neto`, `total_neto` y `divisa_neto`
+--     (ya netos: la devolución viene en negativo), más `codsucu`, `numerod`, `dia`, `canal`…;
+--     `venta_diaria` y `venta_diaria_detalle` se DERIVAN de ella como en producción y sí usan
+--     `venta_base`, `iva`, `venta_total` y `venta_divisa`.
+--   · la divisa es `total / 1200` (la tasa interna de SAINT, no la BCV): trae IVA, y los
+--     documentos de «otro» y «sin_clasificar» no tienen IVA, para que la prueba sea real.
+--   · los renglones de cada documento SUMAN su base: `ventas_por_producto` cuadra con
+--     `venta_diaria` y el ranking de productos se ve en Resumen. La vista real hoy suma
+--     las devoluciones en vez de restarlas (SV003) y no se puede mostrar; esta demo
+--     representa la vista YA corregida por LiminalReplicant.
 --
 -- Guarda dura: ABORTA si existe el rol `liminal_replicator` (es una base con el
 -- replicador de verdad) o si alguna de esas vistas/funciones ya existe sin la
@@ -106,10 +119,11 @@ create table vsdemo.documentos (
   tipo_facturacion text not null,
   codesta text not null,
   codusua text not null,
-  venta_base numeric(14, 2) not null,
-  iva numeric(14, 2) not null,
-  venta_total numeric(14, 2) not null,
-  venta_divisa numeric(14, 2) not null
+  monto_neto numeric(14, 2) not null,
+  iva_neto numeric(14, 2) not null,
+  total_neto numeric(14, 2) not null,
+  -- `total / 1200` (CON IVA), sin redondear a centavos: así se parece más a `montomex` de SAINT.
+  divisa_neto numeric(18, 8) not null
 );
 create table vsdemo.renglones (
   numdoc int not null,
@@ -154,7 +168,6 @@ do $$
 declare
   v_ahora timestamp := (now() at time zone 'America/Caracas');
   v_hoy date := v_ahora::date;
-  v_tasa numeric := coalesce((select usd_to_ves from public.exchange_rates order by rate_date desc limit 1), 400);
   v_prod text[][] := array[
     ['DEMO-V01', 'ACEITE 20W50 4T 1L'], ['DEMO-V02', 'PASTILLAS DE FRENO DELANTERAS'], ['DEMO-V03', 'CADENA 428H 120L'],
     ['DEMO-V04', 'CASCO INTEGRAL NEGRO MATE'], ['DEMO-V05', 'BATERIA 12V 7AH'], ['DEMO-V06', 'BUJIA NGK'],
@@ -172,6 +185,9 @@ declare
   v_esta text;
   v_user text;
   v_base numeric;
+  v_iva numeric;
+  v_total numeric;
+  v_resto numeric;
   v_sig int;
   v_tipofac text;
   v_i int;
@@ -216,14 +232,19 @@ begin
         v_esta := v_perfiles[v_i][3];
         v_user := v_perfiles[v_i][4];
         v_base := round((800 + random() * 60000)::numeric, 2);
+        -- Los documentos de «otro» y «sin_clasificar» (perfiles 9 y 10) no llevan IVA: la divisa
+        -- sin IVA NO se saca dividiendo entre 1,16.
+        v_iva := case when v_i >= 9 then 0 else round(v_base * 0.16, 2) end;
+        v_total := v_base + v_iva;
         insert into vsdemo.documentos
-        values (v_n, v_fecha, 'A', v_origen, v_tipo, v_esta, v_user,
-                v_base, round(v_base * 0.16, 2), round(v_base * 1.16, 2), round(v_base / v_tasa, 2));
-        -- renglones: 1 a 3 productos que suman la base
+        values (v_n, v_fecha, 'A', v_origen, v_tipo, v_esta, v_user, v_base, v_iva, v_total, v_total / 1200);
+        -- renglones: 1 a 3 productos que suman EXACTAMENTE la base (el último se lleva el resto)
         v_sig := 1 + floor(random() * 3)::int;
+        v_resto := v_base;
         for v_p in 1 .. v_sig loop
           v_cant := 1 + floor(random() * 3);
-          v_prec := round(v_base / v_sig, 2);
+          v_prec := case when v_p = v_sig then v_resto else round(v_base / v_sig, 2) end;
+          v_resto := v_resto - v_prec;
           insert into vsdemo.renglones
           values (v_n, v_prod[1 + floor(random() * 12)::int][1], '', v_cant, v_prec, round(v_prec * 0.6, 2));
         end loop;
@@ -238,7 +259,7 @@ begin
         v_base := round((500 + random() * 8000)::numeric, 2);
         insert into vsdemo.documentos
         values (v_n, v_fecha, 'B', 'directa', 'caja', 'CAJA1', 'CAJ01',
-                -v_base, -round(v_base * 0.16, 2), -round(v_base * 1.16, 2), -round(v_base / v_tasa, 2));
+                -v_base, -round(v_base * 0.16, 2), -round(v_base * 1.16, 2), -round(v_base * 1.16, 2) / 1200);
         insert into vsdemo.renglones values (v_n, 'DEMO-V02', '', -1, -v_base, -round(v_base * 0.6, 2));
       end if;
     end if;
@@ -253,29 +274,34 @@ $$;
 
 -- 5. Las vistas, con la misma forma que las del replicador -----------------------
 create view public.ventas_por_documento as
-  select d.numdoc, d.fechae, d.tipofac, d.origen, d.tipo_facturacion, d.codesta, d.codusua,
-         d.venta_base, d.iva, d.venta_total, d.venta_divisa
-    from vsdemo.documentos d;
-
-create view public.venta_diaria_detalle as
-  select d.fechae::date as dia, d.origen, d.tipo_facturacion, d.codesta, d.codusua, u.nombre as nombre_usuario,
-         count(*) filter (where d.tipofac = 'A') as facturas,
-         count(*) filter (where d.tipofac = 'B') as devoluciones,
-         sum(d.venta_base) as venta_base, sum(d.iva) as iva, sum(d.venta_total) as venta_total,
-         sum(d.venta_divisa) as venta_divisa, 0::numeric as contado, sum(d.venta_total) as credito
+  select '00'::text as codsucu, d.tipofac, d.numdoc::text as numerod, d.fechae, d.fechae::date as dia, d.codusua, d.codesta,
+         null::text as codclie,
+         case when d.origen = 'crm' or d.tipo_facturacion = 'asesor' then 'online' else 'tienda' end as canal,
+         null::text as numero_espera, d.codusua as facturada_por,
+         d.monto_neto, d.iva_neto, d.total_neto, d.divisa_neto,
+         0::numeric as contado_neto, d.total_neto as credito_neto,
+         d.origen, d.tipo_facturacion, u.nombre as nombre_usuario
     from vsdemo.documentos d
-    left join vsdemo.usuarios u on u.codusua = d.codusua
-   group by d.fechae::date, d.origen, d.tipo_facturacion, d.codesta, d.codusua, u.nombre;
+    left join vsdemo.usuarios u on u.codusua = d.codusua;
+
+-- Igual que en producción: las dos vistas diarias se derivan de `ventas_por_documento`.
+create view public.venta_diaria_detalle as
+  select dia, origen, tipo_facturacion, codesta, codusua, nombre_usuario,
+         count(*) filter (where tipofac = 'A') as facturas,
+         count(*) filter (where tipofac = 'B') as devoluciones,
+         sum(monto_neto) as venta_base, sum(iva_neto) as iva, sum(total_neto) as venta_total,
+         sum(divisa_neto) as venta_divisa, sum(contado_neto) as contado, sum(credito_neto) as credito
+    from public.ventas_por_documento
+   group by dia, origen, tipo_facturacion, codesta, codusua, nombre_usuario;
 
 create view public.venta_diaria as
-  select d.fechae::date as dia,
-         case when d.origen = 'crm' or d.tipo_facturacion = 'asesor' then 'online' else 'tienda' end as canal,
-         count(*) filter (where d.tipofac = 'A') as facturas,
-         count(*) filter (where d.tipofac = 'B') as devoluciones,
-         sum(d.venta_base) as venta_base, sum(d.iva) as iva, sum(d.venta_total) as venta_total,
-         sum(d.venta_divisa) as venta_divisa, 0::numeric as contado, sum(d.venta_total) as credito
-    from vsdemo.documentos d
-   group by d.fechae::date, 2;
+  select dia, canal,
+         count(*) filter (where tipofac = 'A') as facturas,
+         count(*) filter (where tipofac = 'B') as devoluciones,
+         sum(monto_neto) as venta_base, sum(iva_neto) as iva, sum(total_neto) as venta_total,
+         sum(divisa_neto) as venta_divisa, sum(contado_neto) as contado, sum(credito_neto) as credito
+    from public.ventas_por_documento
+   group by dia, canal;
 
 -- Trae `costo_neto` a propósito, como la real: ninguna función facturado_* debe leerla.
 create view public.ventas_por_producto as

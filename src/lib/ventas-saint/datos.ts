@@ -33,6 +33,8 @@ import type {
  *
  * Errores:
  * - `SV001` (faltan las vistas de SAINT o un permiso sobre ellas): `no_disponible`.
+ * - `SV002` (falta la vista de productos por módulo) y `SV003` (la vista de productos
+ *   no cuadra con las ventas): `no_disponible`, cada uno con su texto.
  * - función inexistente (`PGRST202`/`42883`): `no_disponible`, nombrando la migración.
  * - `42501`: se RELANZA (lo atrapa `error.tsx`; lo decide `aBloque`).
  * - `P0002` en `facturado_pedido_productos`: el pedido no existe o es de otro
@@ -50,10 +52,20 @@ const OPCIONES: OpcionesBloque = {
   porCodigo: {
     SV001: { motivo: "no_disponible", detalle: "Las ventas de SAINT no están disponibles en esta base." },
     // SV002: `facturado_productos` con módulo exige la vista `ventas_por_producto_modulo`
-    // (V-T3, 3/12/2026), que LiminalReplicant todavía no publica.
+    // (V-T3, 3/12/2026), que LiminalReplicant todavía no publica. Hasta el 3/12/2026 el texto
+    // mandaba a mirarlos en Resumen; ya no: sin esa corrección (SV003, abajo) tampoco hay
+    // ranking allí.
     SV002: {
       motivo: "no_disponible",
-      detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene. Míralos en Resumen.",
+      detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene.",
+    },
+    // SV003 (3/12/2026): la vista real `ventas_por_producto` SUMA las devoluciones en vez de
+    // restarlas (el VPS midió 2 × devoluciones de diferencia con `venta_base`, a veces +150 %), así
+    // que `facturado_productos` no muestra el ranking mientras no cuadre con las ventas. Se cura
+    // sola cuando LiminalReplicant la corrija (C2): no hay interruptor que tocar aquí.
+    SV003: {
+      motivo: "no_disponible",
+      detalle: "La vista de productos de SAINT suma las devoluciones en vez de restarlas. Aparecerán cuando LiminalReplicant la corrija.",
     },
   },
 };

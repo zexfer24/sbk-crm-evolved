@@ -122,7 +122,7 @@ describe("ListaPedidos: lo que dice cada fila", () => {
     const f = within(filaDe("E-f1"));
     expect(f.getByText("Cliente f1")).toBeInTheDocument();
     expect(f.getByText("Carla Mendoza")).toBeInTheDocument();
-    expect(f.getByText("04/12/2026 11:00")).toBeInTheDocument();
+    expect(f.getByText("03/12/2026 11:00")).toBeInTheDocument();
     expect(f.getByText("Facturado")).toBeInTheDocument();
     expect(f.getByText("F-0098213")).toBeInTheDocument();
     expect(f.getByText("Bs 412.500,50")).toBeInTheDocument();
@@ -156,6 +156,28 @@ describe("ListaPedidos: lo que dice cada fila", () => {
     montar(pagina([fila("g1")]));
 
     expect(screen.getByText("Lo envió")).toBeInTheDocument();
+  });
+
+  it("avisa que lo enviado antes del 2/12/2026 queda «Por confirmar», a gerencia y a asesores, solo si hay por_confirmar", () => {
+    const nota = "Los pedidos enviados antes del 2/12/2026 quedan «Por confirmar»: no hay forma de saber si se facturaron.";
+    const { unmount } = montar(pagina([fila("n1")]));
+    expect(screen.getByText(nota)).toBeInTheDocument();
+    unmount();
+
+    // El asesor también la ve: la nota no depende del rol.
+    const asesor = montar(pagina([fila("n2")]), { esGerencia: false });
+    expect(screen.getByText(nota)).toBeInTheDocument();
+    asesor.unmount();
+
+    // Sin ningún por_confirmar en el período no hay nada que explicar.
+    montar(pagina([fila("n3")], { porEstado: { ...POR_ESTADO, por_confirmar: 0 } }));
+    expect(screen.queryByText(nota)).toBeNull();
+  });
+
+  it("la nota de «Por confirmar» cuenta el período, no el filtro: sigue visible con la lista vacía", () => {
+    montar(pagina([], { porEstado: { ...POR_ESTADO, por_confirmar: 4 } }));
+
+    expect(screen.getByText(/quedan «Por confirmar»/)).toBeInTheDocument();
   });
 
   it("una lista vacía lo dice", () => {

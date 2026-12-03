@@ -207,10 +207,11 @@ Responde también, con palabras:
 
 ## Cierre: documentos con divisa nula (agregado el 3/12/2026)
 ```sql
--- Un documento con venta_divisa nula suma su base pero no su divisa: la divisa y la meta en divisa salen más bajas.
+-- Un documento con divisa nula suma su base pero no su divisa: la divisa y la meta en divisa salen más bajas.
+-- (`ventas_por_documento` trae `divisa_neto` y `monto_neto`; `venta_divisa`/`venta_base` son de `venta_diaria`.)
 select count(*) as documentos,
-       count(*) filter (where venta_divisa is null) as con_divisa_nula,
-       coalesce(sum(venta_base) filter (where venta_divisa is null), 0) as base_sin_divisa
+       count(*) filter (where divisa_neto is null) as con_divisa_nula,
+       coalesce(sum(monto_neto) filter (where divisa_neto is null), 0) as base_sin_divisa
 from public.ventas_por_documento
 where fechae >= (now() at time zone 'America/Caracas')::date - 29;
 ```

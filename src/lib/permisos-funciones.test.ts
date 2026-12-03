@@ -64,7 +64,7 @@ const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 // Las 50 funciones `security definer` conocidas (43 + las siete `facturado_*` de
 // «Ventas SAINT», 20261203010000, 3/12/2026: leen las vistas del replicador con
 // el rol comprobado UNA vez en `facturado_alcance()`, los dos revokes y grant a
-// authenticated/service_role; sus siete auxiliares son `security invoker` y no
+// authenticated/service_role; sus ocho auxiliares son `security invoker` y no
 // cuentan). Las 43 anteriores: 42 + ventas_saint_para_reproduccion,
 // 20261130010000, 30/11/2026: lee `liminal.saint_borradores` `creado` para el
 // generador de casos de reproducción; solo service_role, los dos revokes). Las
