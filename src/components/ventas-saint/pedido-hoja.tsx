@@ -1,0 +1,188 @@
+"use client";
+
+import { useEffect, useState, type ReactNode } from "react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
+import { PanelHoja } from "@/components/paneles/panel-hoja";
+import type { Bloque } from "@/lib/paneles-data";
+import { createClient } from "@/lib/supabase/client";
+import { fetchPedidoProductos } from "@/lib/ventas-saint/datos";
+import type { PedidoSaint, ProductoDelPedido } from "@/lib/ventas-saint/tipos";
+import { cantidadTexto, diferenciaProducto, etiquetaEstado, fechaHoraCaracas, marcaCambios } from "./estado-pedido";
+import "./pedidos.css";
+
+const SIN_DATO = "—";
+
+export interface PedidoHojaProps {
+  /** El pedido a mostrar; `null` deja la hoja cerrada. */
+  pedido: PedidoSaint | null;
+  /** Solo gerencia ve quién lo envió: la base ya limita al asesor a lo suyo. */
+  esGerencia: boolean;
+  onCerrar: () => void;
+}
+
+type Lectura = Bloque<ProductoDelPedido[]> | null;
+
+const LECTURA_FALLIDA: Lectura = {
+  ok: false,
+  motivo: "error",
+  detalle: "No se pudieron leer los productos del pedido. Reintenta.",
+};
+
+function Dato({ etiqueta, children }: { etiqueta: string; children: ReactNode }) {
+  return (
+    <div className="pe-dato">
+      <dt>{etiqueta}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function ChipEstado({ pedido }: { pedido: PedidoSaint }) {
+  const { texto, tono } = etiquetaEstado(pedido.estado);
+  const cambios = marcaCambios(pedido.productosConDiferencia);
+  return (
+    <span className="pe-estado">
+      <span className={`pn-chip pn-chip--${tono}`}>{texto}</span>
+      {cambios && <span className="pn-chip pn-chip--alerta">{cambios}</span>}
+    </span>
+  );
+}
+
+function TablaProductos({ productos, conFactura }: { productos: ProductoDelPedido[]; conFactura: boolean }) {
+  return (
+    <div className="pn-tabla-wrap">
+      <table className="pn-tabla pe-productos">
+        <thead>
+          <tr>
+            <th scope="col">Producto</th>
+            <th scope="col" className="pn-der">
+              Pedido
+            </th>
+            {conFactura && (
+              <th scope="col" className="pn-der">
+                Facturado
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {productos.map((p) => {
+            const diferencia = conFactura ? diferenciaProducto(p) : null;
+            return (
+              <tr key={p.codigo}>
+                <td>
+                  <span className="pe-producto">{p.descripcion}</span>
+                  <small className="pe-codigo">{p.codigo}</small>
+                </td>
+                <td className="pn-der">{cantidadTexto(p.pedido)}</td>
+                {conFactura && (
+                  <td className="pn-der">
+                    {cantidadTexto(p.facturado)}
+                    {diferencia && <span className={`pn-chip pn-chip--${diferencia.tono} pe-diferencia`}>{diferencia.texto}</span>}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ContenidoPedido({ pedido, esGerencia }: { pedido: PedidoSaint; esGerencia: boolean }) {
+  const [lectura, setLectura] = useState<Lectura>(null);
+  const [intento, setIntento] = useState(0);
+
+  // Pide los productos al montar (la hoja se monta con `key` por pedido, así que otro pedido
+  // es otro componente) y otra vez con Reintentar. `cancelado` descarta una respuesta que
+  // llega cuando ya se cerró la hoja o se abrió otro pedido: nunca se mezcla un pedido con otro.
+  useEffect(() => {
+    let cancelado = false;
+    fetchPedidoProductos(createClient(), pedido.borradorId).then(
+      (bloque) => {
+        if (!cancelado) setLectura(bloque);
+      },
+      () => {
+        if (!cancelado) setLectura(LECTURA_FALLIDA);
+      }
+    );
+    return () => {
+      cancelado = true;
+    };
+  }, [pedido.borradorId, intento]);
+
+  function reintentar() {
+    setLectura(null);
+    setIntento((n) => n + 1);
+  }
+
+  const facturado = pedido.estado === "facturada";
+
+  return (
+    <div className="pe-hoja">
+      <dl className="pe-datos">
+        <Dato etiqueta="Estado">
+          <ChipEstado pedido={pedido} />
+        </Dato>
+        <Dato etiqueta="Cliente">{pedido.cliente ?? "Sin cliente"}</Dato>
+        {esGerencia && <Dato etiqueta="Lo envió">{pedido.asesor ?? "Sin asignar"}</Dato>}
+        <Dato etiqueta="Enviado">{fechaHoraCaracas(pedido.creadoEn)}</Dato>
+        {pedido.facturaNumero !== null && (
+          <>
+            <Dato etiqueta="Factura">{pedido.facturaNumero}</Dato>
+            <Dato etiqueta="Facturada">{pedido.facturadaEn ? fechaHoraCaracas(pedido.facturadaEn) : SIN_DATO}</Dato>
+            <Dato etiqueta="Lo facturó">{pedido.facturadoPor ?? SIN_DATO}</Dato>
+          </>
+        )}
+      </dl>
+
+      {pedido.errorTexto && (
+        <p className="pe-error">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <span>{pedido.errorTexto}</span>
+        </p>
+      )}
+
+      {!facturado && <p className="pe-nota">Todavía no tiene factura</p>}
+
+      {lectura === null ? (
+        <p className="pe-nota" role="status">
+          Leyendo los productos…
+        </p>
+      ) : !lectura.ok ? (
+        <div className="pn-degradado" role="alert" aria-label="Productos del pedido">
+          <AlertTriangle size={18} aria-hidden="true" />
+          <p className="pn-degradado__txt">
+            <b>No disponible:</b> {lectura.detalle}
+          </p>
+          <button type="button" className="pn-boton" onClick={reintentar}>
+            <RefreshCw size={13} aria-hidden="true" />
+            Reintentar
+          </button>
+        </div>
+      ) : lectura.dato.length === 0 ? (
+        <p className="pe-nota">Este pedido no tiene productos registrados.</p>
+      ) : (
+        <TablaProductos productos={lectura.dato} conFactura={facturado} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * Detalle de un pedido enviado a SAINT (plan del 2/12/2026, V-T7): lo pedido frente a lo
+ * facturado, con cada diferencia dicha en texto además de color. Sin precios ni costos: la
+ * pregunta de esta hoja es «¿salió lo que se pidió?», no «¿a cuánto?».
+ */
+export function PedidoHoja({ pedido, esGerencia, onCerrar }: PedidoHojaProps) {
+  return (
+    <PanelHoja
+      abierta={pedido !== null}
+      titulo={pedido ? `Pedido ${pedido.numeroEspera ?? "sin número"}` : "Pedido"}
+      onCerrar={onCerrar}
+    >
+      {pedido && <ContenidoPedido key={pedido.borradorId} pedido={pedido} esGerencia={esGerencia} />}
+    </PanelHoja>
+  );
+}
