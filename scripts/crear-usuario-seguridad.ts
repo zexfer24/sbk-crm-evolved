@@ -22,12 +22,14 @@
 //   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
 //     --email duena@sbk.com --nombre "Dueña"
 //
-//   # Perdió el teléfono: borra los factores y vuelve a enrolar uno nuevo.
-//   # Pide la contraseña ACTUAL y comprueba que entra antes de borrar nada.
+//   # Perdió el teléfono: pide la contraseña NUEVA (dos veces), cierra la cuenta
+//   # con una clave aleatoria que nadie conoce, borra los factores, enrola uno
+//   # nuevo y SOLO entonces pone la contraseña nueva (ver "Restablecer el 2FA").
 //   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
 //     --restablecer-2fa --email duena@sbk.com
 //
-//   # Perdió la contraseña: pide la nueva (dos veces) y la cambia.
+//   # Perdió la contraseña: pide la nueva (dos veces) y la cambia. Se NIEGA si la
+//   # cuenta no tiene un segundo factor verificado (usa --restablecer-2fa).
 //   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
 //     --restablecer-clave --email duena@sbk.com
 //
@@ -39,6 +41,23 @@
 // `scripts/lib/`) porque Node corre los imports relativos con extensión `.ts` y
 // `tsc` de este proyecto no los admite; el test importa las funciones de aquí.
 //
+// Restablecer el 2FA (T9, 2/12/2026): sin ningún factor verificado, GoTrue deja
+// enrolar un TOTP con una sesión `aal1` (solo contraseña). La primera versión
+// pedía la clave actual, borraba los factores y pedía el código: si algo fallaba
+// o se cortaba a la mitad, la cuenta quedaba con una clave CONOCIDA y sin factor,
+// y cualquiera con esa clave podía enrolar SU autenticador y quedarse con ella
+// (el aviso decía que "la base igual la rechaza", y no era verdad). Ahora el
+// orden es: 1) comprobar la cuenta; 2) pedir la clave nueva y validarla; 3) poner
+// una clave ALEATORIA (`crypto.randomBytes(32)`, nunca se imprime ni se guarda) con
+// el permiso de un minuto; 4) borrar TODOS los factores; 5) entrar con la
+// aleatoria, enrolar y verificar el código; 6) con el factor verificado, pedir
+// otro permiso y poner la clave nueva. Desde el paso 3 la cuenta nunca tiene una
+// clave que alguien conozca sin un factor verificado: si algo falla, queda
+// cerrada (nadie conoce su clave) y se vuelve a correr el mismo comando, que es
+// re-ejecutable desde cualquier punto. Ya no se pide la clave actual: quien corre
+// esto tiene la llave `service_role`, pedirla no protegía nada y dejaba sin salida
+// un reintento tras un corte.
+//
 // Sale con código 0 solo si TODO quedó hecho; con cualquier otro resultado sale
 // con 1 y dice por qué. Si falla un paso posterior a la creación de la cuenta, la
 // BORRA (una cuenta de seguridad sin segundo factor es el hueco que este script
@@ -47,6 +66,7 @@
 // El aviso MODULE_TYPELESS_PACKAGE_JSON de Node es inofensivo (package.json no
 // declara "type").
 
+import { randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import { Writable } from "node:stream";
 import { pathToFileURL } from "node:url";
@@ -61,7 +81,8 @@ const MIGRACION = "20261202010000_acceso_por_equipo.sql";
 
 const USO =
   'Uso: node --env-file=.env.local scripts/crear-usuario-seguridad.ts --email <correo> --nombre "<nombre>"  |  ' +
-  "--restablecer-2fa --email <correo>  |  --restablecer-clave --email <correo>. " +
+  "--restablecer-2fa --email <correo> (pide la clave NUEVA, no la actual)  |  " +
+  "--restablecer-clave --email <correo> (solo si la cuenta ya tiene segundo factor verificado). " +
   "La contraseña y el código se piden por consola, nunca por argumento.";
 
 export type Modo = "alta" | "restablecer-2fa" | "restablecer-clave";
@@ -147,6 +168,18 @@ export function parsearArgumentos(argv: readonly string[]): ResultadoArgumentos 
 /** Error de uso o de entorno que el script explica y convierte en código de salida 1. */
 export class ErrorAlta extends Error {}
 
+/**
+ * El resultado de un cambio de clave no se pudo conocer (sin respuesta de Auth, o
+ * un 5xx): puede haberse aplicado o no. Se distingue de un rechazo claro (4xx),
+ * donde se sabe que NADA cambió.
+ */
+export class ErrorAmbiguo extends ErrorAlta {}
+
+/** Clave que nadie conoce: 32 bytes aleatorios en base64url (43 caracteres, bajo el tope de 72 bytes de bcrypt). */
+export function generarClaveAleatoria(): string {
+  return randomBytes(32).toString("base64url");
+}
+
 function falla(mensaje: string): never {
   throw new ErrorAlta(mensaje);
 }
@@ -166,9 +199,12 @@ export interface Cuentas {
   fijarRolSeguridad(id: string): Promise<void>;
   rolEnAgents(id: string): Promise<string | null>;
   listarFactores(id: string): Promise<string[]>;
+  /** ¿Tiene al menos un factor TOTP en estado `verified`? Uno sin verificar no cuenta. */
+  tieneTotpVerificado(id: string): Promise<boolean>;
   borrarFactor(id: string, factorId: string): Promise<void>;
   /** `acceso_autorizar_cuenta(p_agent_id, p_nombre=false, p_clave=true)`: el permiso de 1 minuto de D15. */
   autorizarClave(id: string): Promise<void>;
+  /** Lanza `ErrorAmbiguo` si no se sabe si Auth aplicó el cambio; `ErrorAlta` si lo rechazó con claridad. */
   cambiarClave(id: string, password: string): Promise<void>;
 }
 
@@ -192,6 +228,8 @@ export interface Dependencias {
   /** Cada llamada devuelve un cliente nuevo: una sesión nunca se reutiliza entre pasos. */
   nuevaSesion: () => Sesion;
   consola: Consola;
+  /** Clave aleatoria de `--restablecer-2fa`; solo los tests la inyectan. */
+  claveAleatoria?: () => string;
 }
 
 function motivoDe(err: unknown): string {
@@ -301,47 +339,68 @@ export async function altaCuenta(deps: Dependencias, datos: { email: string; nom
   consola.decir("Conviene crear una SEGUNDA cuenta de seguridad como respaldo de esta.");
 }
 
-/** `--restablecer-2fa`: verifica la contraseña, borra los factores y repite el alta del factor. */
+/**
+ * `--restablecer-2fa`: la cuenta pasa por una clave aleatoria que nadie conoce
+ * mientras no tenga un factor verificado, y la clave nueva solo se pone DESPUÉS
+ * de verificarlo. Ver la cabecera del archivo.
+ */
 export async function restablecer2fa(deps: Dependencias, datos: { email: string }): Promise<void> {
   const { cuentas, consola } = deps;
   const { email } = datos;
   const id = await resolverCuentaSeguridad(cuentas, email);
 
-  const actual = await consola.pedir(`Contraseña ACTUAL de ${email} (no se ve al escribir): `, true);
+  // Todo lo que no toca la cuenta va ANTES de tocarla: un descuido al teclear no deja nada.
+  const nueva = await pedirPasswordNueva(consola, `Contraseña NUEVA de ${email}`);
+  const aleatoria = (deps.claveAleatoria ?? generarClaveAleatoria)();
 
-  // Antes de borrar NADA se comprueba que quien teclea conoce la contraseña.
-  const verificacion = deps.nuevaSesion();
+  // Paso 3: cerrar la cuenta. Hasta que esto termina bien, NADA ha cambiado.
   try {
-    await verificacion.entrar(email, actual);
-  } finally {
-    await salirSeguro(verificacion);
+    await cuentas.autorizarClave(id);
+    await cuentas.cambiarClave(id, aleatoria);
+  } catch (err) {
+    const base = `${motivoDe(err)} `;
+    if (err instanceof ErrorAmbiguo) {
+      throw new ErrorAlta(
+        `${base}No se pudo confirmar si la cuenta ${email} pasó a una clave que nadie conoce. ` +
+          "No se borró ningún factor. Vuelve a correr --restablecer-2fa --email " + email + ".",
+      );
+    }
+    throw new ErrorAlta(`${base}Nada cambió: la cuenta ${email} sigue como estaba y no se borró ningún factor.`);
   }
 
-  const factores = await cuentas.listarFactores(id);
-  const aviso = (motivo: string) =>
+  // Desde acá la cuenta está CERRADA (nadie conoce su clave): cualquier falla la deja así.
+  const cerrada = (motivo: string) =>
     new ErrorAlta(
-      `${motivo} La cuenta ${email} quedó SIN segundo factor (la base igual la rechaza sin aal2, no puede entrar a /seguridad). ` +
-        `Repite el comando con --restablecer-2fa --email ${email}.`,
+      `${motivo} La cuenta ${email} quedó cerrada (nadie conoce su clave). ` +
+        `Vuelve a correr --restablecer-2fa --email ${email}.`,
     );
   try {
+    const factores = await cuentas.listarFactores(id);
     for (const factorId of factores) {
       await cuentas.borrarFactor(id, factorId);
     }
     consola.decir(`Factores anteriores borrados (${factores.length}).`);
 
-    // Sesión nueva: la anterior quedó atada a los factores que ya no existen.
+    // Sesión nueva: las anteriores se cerraron al cambiar la clave.
     const sesion = deps.nuevaSesion();
     try {
-      await sesion.entrar(email, actual);
+      await sesion.entrar(email, aleatoria);
       await activarSegundoFactor(consola, sesion);
+      // Con el factor ya verificado, la clave que conoce la persona deja de ser un riesgo.
+      await cuentas.autorizarClave(id);
+      await cuentas.cambiarClave(id, nueva);
     } finally {
       await salirSeguro(sesion);
     }
   } catch (err) {
-    throw aviso(motivoDe(err));
+    const ambiguo =
+      err instanceof ErrorAmbiguo
+        ? " (Si el cambio de la clave nueva llegó a aplicarse, igual hace falta el código de la app para entrar.)"
+        : "";
+    throw cerrada(`${motivoDe(err)}${ambiguo}`);
   }
 
-  consola.decir(`Segundo factor restablecido para ${email}.`);
+  consola.decir(`Segundo factor restablecido para ${email}. Su sesión abierta se cerró: entra con la contraseña nueva y el código.`);
 }
 
 /** `--restablecer-clave`: el permiso de D15 va ANTES de cambiar la clave. */
@@ -349,6 +408,15 @@ export async function restablecerClave(deps: Dependencias, datos: { email: strin
   const { cuentas, consola } = deps;
   const { email } = datos;
   const id = await resolverCuentaSeguridad(cuentas, email);
+
+  // Una clave conocida sobre una cuenta sin segundo factor verificado deja que
+  // cualquiera con esa clave enrole SU autenticador (T9): se niega sin tocar nada.
+  if (!(await cuentas.tieneTotpVerificado(id))) {
+    falla(
+      `La cuenta ${email} no tiene ningún segundo factor verificado: ponerle una clave conocida la dejaría abierta a quien la sepa. ` +
+        `Usa --restablecer-2fa --email ${email} (cambia la clave y el factor juntos). No se tocó nada.`,
+    );
+  }
 
   // La clave se pide ANTES del permiso: este vale 1 minuto y un solo uso.
   const nueva = await pedirPasswordNueva(consola, `Contraseña NUEVA de ${email}`);
@@ -466,6 +534,12 @@ export function crearCuentas(supabase: SupabaseClient): Cuentas {
       if (error) falla(`No se pudo borrar el factor ${factorId}: ${textoDe(error)}`);
     },
 
+    async tieneTotpVerificado(id) {
+      const { data, error } = await supabase.auth.admin.mfa.listFactors({ userId: id });
+      if (error) falla(`No se pudieron listar los factores: ${textoDe(error)}`);
+      return data.factors.some((f) => f.factor_type === "totp" && f.status === "verified");
+    },
+
     async autorizarClave(id) {
       const { error } = await supabase.rpc("acceso_autorizar_cuenta", {
         p_agent_id: id,
@@ -482,7 +556,14 @@ export function crearCuentas(supabase: SupabaseClient): Cuentas {
 
     async cambiarClave(id, password) {
       const { error } = await supabase.auth.admin.updateUserById(id, { password });
-      if (error) falla(`No se pudo cambiar la contraseña: ${textoDe(error)}`);
+      if (error) {
+        // Un rechazo 4xx dice que NADA cambió; sin respuesta o un 5xx, no se sabe.
+        const estado = (error as { status?: number }).status;
+        const claro = typeof estado === "number" && estado >= 400 && estado < 500;
+        const mensaje = `No se pudo cambiar la contraseña: ${textoDe(error)}`;
+        if (claro) falla(mensaje);
+        throw new ErrorAmbiguo(mensaje);
+      }
     },
   };
 }
