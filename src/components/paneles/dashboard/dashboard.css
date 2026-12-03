@@ -641,3 +641,27 @@
 .pd-matriz__celda {
   white-space: nowrap;
 }
+
+/* «Facturado en SAINT» (V-T13, 3/12/2026): la sección que abre el Dashboard en Resumen y Online.
+   Las tarjetas y la meta traen su propio estilo (`ventas-saint.css`, `metas.css`); acá solo el
+   carril, la cabecera con el enlace a «Ventas SAINT» y el aire entre bloques. */
+.pd-facturado {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.pd-facturado__cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  min-width: 0;
+}
+.pd-facturado__enlace {
+  font-size: 13px;
+  color: var(--lm-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

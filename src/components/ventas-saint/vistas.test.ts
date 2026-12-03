@@ -4,11 +4,11 @@ import { VISTAS_VENTAS_SAINT, vistaVentasSaintDesdeParam } from "./vistas";
 // Las pestañas de «Ventas SAINT» (2/12/2026). NO son las de `paneles/canal.ts`: la «tienda»
 // de aquel módulo es el flujo Inventario/caja del CRM; esta es lo facturado en el mostrador.
 describe("vistaVentasSaintDesdeParam", () => {
-  it("las pestañas, en orden, son Resumen, Online y Tienda", () => {
+  it("las pestañas, en orden, son Resumen, Online y En tienda", () => {
     expect(VISTAS_VENTAS_SAINT.map((v) => [v.id, v.etiqueta])).toEqual([
       ["resumen", "Resumen"],
       ["online", "Online"],
-      ["tienda", "Tienda"],
+      ["tienda", "En tienda"],
     ]);
   });
 

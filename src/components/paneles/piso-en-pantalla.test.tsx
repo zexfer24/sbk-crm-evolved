@@ -9,6 +9,7 @@ import {
   conversaciones,
   ok,
   propsBase,
+  sinLoFacturado,
   ventas,
   ventasHoy,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
@@ -59,7 +60,9 @@ const VIERNES_27 = new Date("2026-11-27T11:00:00-04:00");
 const LUNES_30 = new Date("2026-11-30T11:00:00-04:00");
 
 const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
-const textoDeLaPagina = () => document.body.textContent ?? "";
+// V-T13 (3/12/2026): sin la sección «Facturado en SAINT» (sus tarjetas dicen «Sin referencia previa» a propósito
+// cuando no hay anterior; las reglas de acá hablan de lo enviado).
+const textoDeLaPagina = () => sinLoFacturado(document.body).textContent ?? "";
 
 // ---------------------------------------------------------------------------
 // Dashboard

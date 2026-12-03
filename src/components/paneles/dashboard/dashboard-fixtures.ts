@@ -9,6 +9,8 @@ import type {
   PanelVentasActivas,
 } from "@/lib/paneles/parse";
 import type { DashboardViewProps } from "@/components/paneles/dashboard-view";
+import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
+import { serieDiariaEjemplo, totalesEjemplo } from "@/lib/ventas-saint/fixtures";
 
 /**
  * Datos de prueba del Dashboard (plan "Paneles", C4, 13/11/2026). Respetan la
@@ -286,6 +288,40 @@ export function conversaciones(extra: Partial<PanelConversaciones> = {}): Bloque
   return { ok: true, dato, recortado: false };
 }
 
+/**
+ * Una copia de `raiz` SIN la sección «Facturado en SAINT» (V-T13, 3/12/2026). Esa sección sí habla
+ * de venta, factura y meta —es lo cobrado en caja—; las reglas de los tests que miran lo ENVIADO
+ * (sin «meta», sin «venta», sin rastro de tienda, sin «Sin referencia previa») la dejan fuera y
+ * nada más.
+ */
+export function sinLoFacturado<T extends Node>(raiz: T): T {
+  const copia = raiz.cloneNode(true) as T;
+  (copia as unknown as ParentNode).querySelectorAll('[aria-label="Facturado en SAINT"]').forEach((n) => n.remove());
+  return copia;
+}
+
+/**
+ * Lo FACTURADO en SAINT que lleva el Dashboard (V-T13, 3/12/2026): los totales de ejemplo de «Ventas
+ * SAINT», sin anterior, las metas de online y tienda y los 45 días que terminan el 13/11/2026.
+ */
+export function facturadoBase(extra: Partial<DashboardViewProps["facturado"]> = {}): DashboardViewProps["facturado"] {
+  return {
+    periodo: resolverPeriodo({ periodo: "hoy" }, AHORA),
+    totales: ok(totalesEjemplo),
+    anterior: null,
+    metas: ok([
+      { canal: "online" as const, vigente_desde: "2026-11-01", monto_usd: 2_600 },
+      { canal: "tienda" as const, vigente_desde: "2026-11-01", monto_usd: 1_800 },
+    ]),
+    recientes: ok({
+      ...structuredClone(totalesEjemplo),
+      grano: "dia" as const,
+      serie: serieDiariaEjemplo("2026-11-13", { "2026-11-13": { online: 1_000, tienda: 500, por_clasificar: 200 } }),
+    }),
+    ...extra,
+  };
+}
+
 export function propsBase(extra: Partial<DashboardViewProps> = {}): DashboardViewProps {
   const rangos = rangosDelDashboard("hoy", AHORA, null);
   const horario: BusinessHours = DEFAULT_BUSINESS_HOURS;
@@ -319,6 +355,7 @@ export function propsBase(extra: Partial<DashboardViewProps> = {}): DashboardVie
     horario,
     conversaciones: conversaciones(),
     tasaBcv: 40,
+    facturado: facturadoBase(),
     ...extra,
   };
 }

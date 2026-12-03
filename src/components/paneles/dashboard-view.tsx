@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type CSSProperties, type ReactNode } from "react";
+import type { FacturadoDelPanel } from "@/app/ventas-saint/leer";
 import type { BusinessHours } from "@/lib/business-hours";
 import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
 import type { Vista } from "@/lib/paneles/canal";
@@ -8,6 +9,7 @@ import type { PeriodoId } from "@/lib/paneles/periodos";
 import type { RangosDelDashboard } from "@/lib/paneles/rangos";
 import type { PanelConversaciones, PanelVentas, PanelVentasActivas } from "@/lib/paneles/parse";
 import { ControlPeriodo, ControlVista, PanelBloque, PanelMarco } from "@/components/paneles/panel-marco";
+import { FacturadoSaint } from "@/components/paneles/dashboard/facturado-saint";
 import { HojaConversion, HojaEnviado, HojaUnidades, HojaVentasActivas } from "@/components/paneles/dashboard/hojas";
 import { KpiConversion, KpiEnviado, KpiUnidades, KpiVentasActivas } from "@/components/paneles/dashboard/kpis";
 import { LoMasViejo } from "@/components/paneles/dashboard/lo-mas-viejo";
@@ -20,6 +22,12 @@ import "@/components/paneles/dashboard/dashboard.css";
  * Dashboard de ventas (`/panel`, plan "Paneles", C4, 13/11/2026): el bento de
  * la propuesta A · Mostrador con datos reales. `page.tsx` lee todo y llega por
  * las props de abajo (contrato que NO cambia); acá solo se arma la pantalla.
+ *
+ * 3/12/2026 (plan «Ventas SAINT», V-T13): en Resumen y Online el Dashboard abre con la sección
+ * «Facturado en SAINT» (lo cobrado en caja y la meta de hoy; `facturado`, leído por `page.tsx` con el
+ * mismo código de «Ventas SAINT») y, debajo, «Enviado a SAINT desde el CRM»: el bento de siempre, que
+ * mide lo enviado y no se llama venta. «En tienda» no llega acá: la página responde con
+ * `TiendaFacturadaView`; si esta vista recibe `tienda` igual, no pinta la sección.
  *
  * Cada tarjeta vive en su propio `PanelBloque`: una lectura caída pinta el
  * degradado con Reintentar en ESE hueco y las demás siguen. Cambiar de vista o
@@ -49,6 +57,8 @@ export interface DashboardViewProps {
   conversaciones: BloqueConTope<PanelConversaciones>;
   /** Bolívares por dólar; 0 = sin tasa (pintar «—»). */
   tasaBcv: number;
+  /** Lo FACTURADO en SAINT (V-T13): totales, anterior con corte, metas y la serie de 45 días. */
+  facturado: FacturadoDelPanel;
 }
 
 type HojaId = "activas" | "enviado" | "unidades" | "conversion";
@@ -76,7 +86,7 @@ export function DashboardView(props: DashboardViewProps) {
   return (
     <PanelMarco
       panel="dashboard"
-      titulo="Dashboard: enviado a SAINT"
+      titulo="Dashboard"
       ahora={ahora}
       controles={
         <>
@@ -85,6 +95,13 @@ export function DashboardView(props: DashboardViewProps) {
         </>
       }
     >
+      {!enTienda && (
+        <>
+          <FacturadoSaint vista={vista} facturado={props.facturado} horario={props.horario} ahora={ahora} />
+          <h2 className="vs-subtitulo">Enviado a SAINT desde el CRM</h2>
+        </>
+      )}
+
       <div className="pn-bento pd">
         <Celda ancho="pn-c3" indice={0} clase="pd-celda--activas">
           <PanelBloque bloque={ventasActivas} nombre="Ventas activas">

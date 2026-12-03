@@ -1,4 +1,5 @@
 import { exigirAccesoPaneles } from "../acceso-servidor";
+import { leerGerencia } from "@/app/ventas-saint/leer";
 import { fetchBusinessHours, fetchLatestBcvRate } from "@/lib/data";
 import {
   bloqueAntesDelInicio,
@@ -7,11 +8,13 @@ import {
   fetchPanelVentas,
   fetchPanelVentasActivas,
 } from "@/lib/paneles-data";
-import { vistaDesdeParam } from "@/lib/paneles/canal";
+import { vistaDelSelector } from "@/lib/paneles/canal";
 import type { PanelConversaciones, PanelVentas } from "@/lib/paneles/parse";
 import { esRangoVacio, periodoDesdeParam } from "@/lib/paneles/periodos";
 import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
 import { AnaliticasView } from "@/components/paneles/analiticas-view";
+import { TiendaFacturadaView } from "@/components/paneles/tienda-facturada-view";
+import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 import { primero, type ParametrosDePagina } from "../params";
 
 /**
@@ -27,14 +30,40 @@ import { primero, type ParametrosDePagina } from "../params";
  * el Dashboard, un rango vacío (todo antes del piso de datos) no llama a su RPC
  * y recibe `bloqueAntesDelInicio()`, y sin período previo comparable
  * (`rangos.previo === null`) la vista recibe `null` en los dos previos.
+ *
+ * 3/12/2026 (plan «Ventas SAINT», V-T13): el selector ofrece SIEMPRE «Resumen · Online · En tienda».
+ * Con `?vista=tienda` NO se llama a ninguna RPC `panel_*`: se lee lo FACTURADO en el mostrador con
+ * `leerGerencia` (la lectura de «Ventas SAINT») y se devuelve `TiendaFacturadaView`, después del candado.
  */
 export default async function PanelAnaliticasPage({ searchParams }: { searchParams: ParametrosDePagina }) {
   const { supabase } = await exigirAccesoPaneles();
   const params = await searchParams;
   const periodo = periodoDesdeParam(primero(params.periodo));
-  const vista = vistaDesdeParam(primero(params.vista));
+  const vista = vistaDelSelector(primero(params.vista));
 
   const ahora = new Date();
+
+  if (vista === "tienda") {
+    // Los ids de período de los paneles son un subconjunto de los de «Ventas SAINT».
+    const periodoVentas = resolverPeriodo({ periodo }, ahora);
+    const lectura = await leerGerencia(supabase, { periodo: periodoVentas, vista: "tienda", ahora });
+    return (
+      <TiendaFacturadaView
+        panel="analiticas"
+        periodo={periodo}
+        rango={periodoVentas}
+        ahora={ahora}
+        totales={lectura.totales}
+        anterior={lectura.anterior}
+        productos={lectura.productos}
+        tienda={lectura.tienda}
+        metas={lectura.metas}
+        recientes={lectura.recientes}
+        horario={lectura.horario}
+      />
+    );
+  }
+
   const rangos = rangosDeAnaliticas(periodo, ahora);
   const leerVentas = (r: { desde: Date; hasta: Date }) =>
     esRangoVacio(r) ? Promise.resolve(bloqueAntesDelInicio<PanelVentas>()) : fetchPanelVentas(supabase, r.desde, r.hasta);

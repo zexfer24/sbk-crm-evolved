@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
-import { VISTAS, vistaDesdeParam } from "@/lib/paneles/canal";
+import { VISTAS, VISTAS_DEL_SELECTOR, vistaDelSelector, vistaDesdeParam } from "@/lib/paneles/canal";
 import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
 import type { MetaVenta } from "@/lib/paneles/parse";
 import { metaDiariaDelDia } from "@/lib/paneles/rendimiento";
@@ -22,6 +22,7 @@ import {
   conversaciones,
   ok,
   propsBase,
+  sinLoFacturado,
   ventas,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 
@@ -32,6 +33,13 @@ import {
  * «Resumen» sigue siendo el total de los dos canales (nada se pierde). Los
  * fixtures TRAEN tienda a propósito: lo que se prueba es que no se pinte.
  * jsdom no calcula layout: la revisión visual va aparte.
+ *
+ * 3/12/2026 (plan «Ventas SAINT», V-T13): «a juro tiene que verse el "en tienda"». Lo que se oculta es el
+ * canal «tienda» de lo ENVIADO desde Inventario (siempre ~$0: `CANAL_TIENDA_VISIBLE` se queda en `false`);
+ * el selector «Resumen · Online · En tienda» ofrece SIEMPRE las tres, y «En tienda» pinta lo FACTURADO en el
+ * mostrador (otra lectura, otra vista). Por eso «sin rastro de tienda» se mide sobre el desglose de lo
+ * enviado, FUERA de la sección «Facturado en SAINT» y del selector. Los chips de envíos de tienda dentro
+ * del total ya no dicen «(el canal está oculto)»: nombran su origen, Inventario.
  */
 
 const replace = vi.fn();
@@ -60,9 +68,12 @@ const TEXTOS_DE_TIENDA = [/En tienda/, /Mostrador/, /tienda juntos/, /Online \/ 
 const CLASES_DE_TIENDA = [".pn-chip--tienda", ".pd-sw-tienda", ".pd-mes__seg--tienda", ".pd-pista__relleno--tienda"];
 
 function sinRastroDeTienda(contenedor: HTMLElement) {
-  const texto = contenedor.textContent ?? "";
+  // Fuera de la sección de lo facturado y del selector de canal (V-T13): ahí «En tienda» SÍ se ve.
+  const desglose = sinLoFacturado(contenedor);
+  desglose.querySelectorAll('[aria-label="Canal"]').forEach((n) => n.remove());
+  const texto = desglose.textContent ?? "";
   for (const patron of TEXTOS_DE_TIENDA) expect(texto, String(patron)).not.toMatch(patron);
-  for (const clase of CLASES_DE_TIENDA) expect(contenedor.querySelector(clase), clase).toBeNull();
+  for (const clase of CLASES_DE_TIENDA) expect(desglose.querySelector(clase), clase).toBeNull();
 }
 
 /** Un PanelVentas con `n` envíos de tienda en el período (y su monto dentro del total). */
@@ -79,16 +90,20 @@ const conEnviosDeTienda = (n: number): PanelVentas =>
 // ---------------------------------------------------------------------------
 
 describe("canal «tienda» oculto: vistas y meta del resumen", () => {
-  it("el control de vista ofrece solo Resumen y Online", () => {
+  it("el control de vista ofrece SIEMPRE Resumen, Online y En tienda (lo facturado), aunque el canal de lo enviado esté oculto", () => {
     render(<ControlVista vista="resumen" />);
     const grupo = screen.getByRole("group", { name: "Canal" });
-    expect(within(grupo).getAllByRole("button").map((b) => b.textContent)).toEqual(["Resumen", "Online"]);
+    expect(within(grupo).getAllByRole("button").map((b) => b.textContent)).toEqual(["Resumen", "Online", "En tienda"]);
+    expect(VISTAS_DEL_SELECTOR.map((v) => v.id)).toEqual(["resumen", "online", "tienda"]);
+    // Lo ENVIADO sigue sin canal «tienda».
     expect(VISTAS.map((v) => v.id)).toEqual(["resumen", "online"]);
   });
 
-  it("?vista=tienda cae en el resumen", () => {
+  it("para lo enviado ?vista=tienda sigue cayendo en el resumen; el selector de las páginas sí la respeta", () => {
     expect(vistaDesdeParam("tienda")).toBe("resumen");
     expect(vistaDesdeParam("online")).toBe("online");
+    expect(vistaDelSelector("tienda")).toBe("tienda");
+    expect(vistaDelSelector("otra")).toBe("resumen");
   });
 
   it("la meta del resumen de «Ventas SAINT» es la SUMA de las dos, aunque la tienda esté oculta en los paneles (V-T8a)", () => {
@@ -125,6 +140,14 @@ describe("canal «tienda» oculto: Dashboard", () => {
     expect(within(hojaActivas).getByRole("columnheader", { name: "Monto" })).toBeInTheDocument();
     expect(within(hojaActivas).queryByRole("columnheader", { name: "Canal" })).toBeNull();
     sinRastroDeTienda(hojaActivas);
+  });
+
+  it("«En tienda» sí se ve: en el selector y en el reparto de la sección «Facturado en SAINT» (la exclusión de arriba es deliberada)", () => {
+    render(<DashboardView {...propsBase()} />);
+    const grupo = screen.getByRole("group", { name: "Canal" });
+    expect(within(grupo).getByRole("button", { name: "En tienda" })).toBeInTheDocument();
+    const facturado = seccion("Facturado en SAINT");
+    expect(within(facturado).getByRole("region", { name: "Reparto Online y Tienda" })).toHaveTextContent("Tienda");
   });
 
   it("ventas activas como están hoy (0 de la caja): ni la tarjeta ni la hoja traen «Tienda (caja)» ni rastro de tienda", async () => {
@@ -190,26 +213,26 @@ describe("canal «tienda» oculto: Dashboard", () => {
     render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(2)) })} />);
     const enviado = seccion("Enviado a SAINT");
     expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(enviado).getByText("2 envíos de tienda incluidos en el total (el canal está oculto)")).toBeInTheDocument();
+    expect(within(enviado).getByText("2 envíos desde Inventario incluidos en el total")).toBeInTheDocument();
   });
 
   it("con un envío de tienda el aviso va en singular", () => {
     render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(1)) })} />);
     expect(
-      within(seccion("Enviado a SAINT")).getByText("1 envío de tienda incluido en el total (el canal está oculto)")
+      within(seccion("Enviado a SAINT")).getByText("1 envío desde Inventario incluido en el total")
     ).toBeInTheDocument();
   });
 
   it("sin envíos de tienda no aparece ningún aviso", () => {
     render(<DashboardView {...propsBase({ ventas: ok(conEnviosDeTienda(0)) })} />);
-    expect(seccion("Enviado a SAINT").textContent).not.toMatch(/canal está oculto/);
+    expect(seccion("Enviado a SAINT").textContent).not.toMatch(/desde Inventario incluid/);
   });
 
   it("en «Online» no se avisa: ese total ya no incluye la tienda", () => {
     render(<DashboardView {...propsBase({ vista: "online", ventas: ok(conEnviosDeTienda(2)) })} />);
     const enviado = seccion("Enviado a SAINT");
     expect(within(enviado).getByText("$800,00")).toBeInTheDocument();
-    expect(enviado.textContent).not.toMatch(/canal está oculto/);
+    expect(enviado.textContent).not.toMatch(/desde Inventario incluid/);
   });
 });
 
@@ -272,16 +295,16 @@ describe("canal «tienda» oculto: Analíticas", () => {
 
   it("avisa los envíos de tienda incluidos en el total solo en el resumen y solo si los hay", () => {
     const { rerender } = render(<AnaliticasView {...propsAnaliticas({ ventas: ok(conEnviosDeTienda(2)) })} />);
-    expect(screen.getByText("2 envíos de tienda incluidos en el total (el canal está oculto)")).toBeInTheDocument();
+    expect(screen.getByText("2 envíos desde Inventario incluidos en el total")).toBeInTheDocument();
 
     rerender(<AnaliticasView {...propsAnaliticas({ ventas: ok(conEnviosDeTienda(1)) })} />);
-    expect(screen.getByText("1 envío de tienda incluido en el total (el canal está oculto)")).toBeInTheDocument();
+    expect(screen.getByText("1 envío desde Inventario incluido en el total")).toBeInTheDocument();
 
     rerender(<AnaliticasView {...propsAnaliticas({ ventas: ok(conEnviosDeTienda(0)) })} />);
-    expect(document.body.textContent).not.toMatch(/canal está oculto/);
+    expect(document.body.textContent).not.toMatch(/desde Inventario incluid/);
 
     rerender(<AnaliticasView {...propsAnaliticas({ vista: "online", ventas: ok(conEnviosDeTienda(2)) })} />);
-    expect(document.body.textContent).not.toMatch(/canal está oculto/);
+    expect(document.body.textContent).not.toMatch(/desde Inventario incluid/);
   });
 });
 
@@ -363,11 +386,11 @@ describe("canal «tienda» oculto: Asesores", () => {
     render(<AsesoresView {...propsAsesores(conEnviosDeTienda(2))} />);
     const enviado = enviadoDelEquipo();
     expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(enviado).getByText("2 envíos de tienda incluidos en el total (el canal está oculto)")).toBeInTheDocument();
+    expect(within(enviado).getByText("2 envíos desde Inventario incluidos en el total")).toBeInTheDocument();
   });
 
   it("sin envíos de tienda no aparece ningún aviso", () => {
     render(<AsesoresView {...propsAsesores(conEnviosDeTienda(0))} />);
-    expect(enviadoDelEquipo().textContent).not.toMatch(/canal está oculto/);
+    expect(enviadoDelEquipo().textContent).not.toMatch(/desde Inventario incluid/);
   });
 });

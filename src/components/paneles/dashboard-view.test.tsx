@@ -4,6 +4,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardView } from "@/components/paneles/dashboard-view";
 import { rangosDelDashboard } from "@/lib/paneles/rangos";
+import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 import {
   AHORA,
   AHORA_ACTIVAS,
@@ -14,9 +15,11 @@ import {
   caido,
   canal,
   conversaciones,
+  facturadoBase,
   historia,
   ok,
   propsBase,
+  sinLoFacturado,
   ventas,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 
@@ -48,6 +51,9 @@ beforeEach(() => {
 });
 
 const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
+
+vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({}) }));
+vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn() }));
 
 describe("DashboardView: las cifras principales", () => {
   it("pinta cada tarjeta con sus cifras formateadas", () => {
@@ -245,10 +251,14 @@ describe("DashboardView: enviado hoy (sin meta, V-T8a)", () => {
   });
 
   it("ninguna pantalla de /panel dice «meta» en su texto visible ni en sus etiquetas", () => {
+    // V-T13 (3/12/2026): la sección «Facturado en SAINT» sí trae la meta de hoy (se mide contra lo cobrado);
+    // el resto del Dashboard, que mide lo enviado, sigue sin decir «meta».
     const { container } = render(<DashboardView {...propsBase()} />);
-    expect(container).not.toHaveTextContent(/\bmeta/i);
-    expect(container.querySelector('[aria-label*="meta" i]')).toBeNull();
-    expect(container.querySelector('[title*="meta" i]')).toBeNull();
+    const resto = sinLoFacturado(container);
+    expect(resto).not.toHaveTextContent(/\bmeta/i);
+    expect(resto.querySelector('[aria-label*="meta" i]')).toBeNull();
+    expect(resto.querySelector('[title*="meta" i]')).toBeNull();
+    expect(screen.getByRole("region", { name: "Facturado en SAINT" })).toHaveTextContent(/Meta de hoy/);
   });
 
   it("con 10 días de historia proyecta el cierre del día, sin hablar de llegar a una meta", () => {
@@ -649,5 +659,79 @@ describe("DashboardView: «Tienda (caja)» con el canal visible", () => {
     const hoja = await screen.findByRole("dialog", { name: "Ventas activas" });
     const matriz = within(hoja).getByRole("table", { name: "De dónde y quién lo armó" });
     expect(within(matriz).getByRole("columnheader", { name: "Tienda (caja)" })).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// «Facturado en SAINT» arriba (V-T13, 3/12/2026)
+// ---------------------------------------------------------------------------
+
+describe("DashboardView: «Facturado en SAINT» arriba, lo enviado debajo", () => {
+  it("el título pasó de «Dashboard: enviado a SAINT» a «Dashboard»", () => {
+    render(<DashboardView {...propsBase()} />);
+    expect(screen.getByRole("heading", { level: 1, name: "Dashboard" })).toBeInTheDocument();
+  });
+
+  it.each(["resumen", "online"] as const)("en %s la sección va ANTES del bento, con «Enviado a SAINT desde el CRM» entre los dos", (vista) => {
+    const { container } = render(<DashboardView {...propsBase({ vista })} />);
+    const facturado = seccion("Facturado en SAINT");
+    const titulo = screen.getByRole("heading", { level: 2, name: "Enviado a SAINT desde el CRM" });
+    const bento = container.querySelector(".pn-bento.pd")!;
+
+    expect(facturado.compareDocumentPosition(titulo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(titulo.compareDocumentPosition(bento) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(facturado.contains(bento)).toBe(false);
+  });
+
+  it("Resumen pinta el TOTAL facturado y el reparto Online/Tienda", () => {
+    render(<DashboardView {...propsBase({ vista: "resumen" })} />);
+    const facturado = seccion("Facturado en SAINT");
+    expect(within(within(facturado).getByRole("region", { name: "Venta sin IVA" })).getByText("Bs 10.782.500,00")).toBeInTheDocument();
+    expect(within(facturado).getByRole("region", { name: "Reparto Online y Tienda" })).toBeInTheDocument();
+    expect(within(facturado).getByRole("region", { name: "Meta de hoy" })).toHaveAttribute("data-canal", "resumen");
+  });
+
+  it("Online pinta SOLO el módulo online facturado, no el total", () => {
+    render(<DashboardView {...propsBase({ vista: "online" })} />);
+    const facturado = seccion("Facturado en SAINT");
+    expect(within(within(facturado).getByRole("region", { name: "Venta sin IVA" })).getByText("Bs 6.480.000,00")).toBeInTheDocument();
+    expect(within(facturado).queryByText("Bs 10.782.500,00")).toBeNull();
+    expect(within(facturado).getByRole("region", { name: "Meta de hoy" })).toHaveAttribute("data-canal", "online");
+  });
+
+  it("no pinta el calendario de metas: ese vive en «Ventas SAINT»", () => {
+    render(<DashboardView {...propsBase()} />);
+    expect(screen.queryByRole("list", { name: /Cumplimiento de la meta/ })).toBeNull();
+  });
+
+  it("el enlace «Ver todo en Ventas SAINT» lleva el período y la vista", () => {
+    const facturado = facturadoBase({ periodo: resolverPeriodo({ periodo: "30d" }, AHORA) });
+    render(<DashboardView {...propsBase({ vista: "online", periodo: "30d", facturado })} />);
+    expect(within(seccion("Facturado en SAINT")).getByRole("link", { name: "Ver todo en Ventas SAINT" })).toHaveAttribute(
+      "href",
+      "/ventas-saint?periodo=30d&vista=online"
+    );
+  });
+
+  it("lo facturado caído dice «No disponible» SOLO en su sección: el bento de lo enviado sigue", () => {
+    render(<DashboardView {...propsBase({ facturado: facturadoBase({ totales: caido("Falta conectar") }) })} />);
+
+    const facturado = seccion("Facturado en SAINT");
+    expect(within(facturado).getByRole("alert", { name: "Totales facturados en SAINT" })).toHaveTextContent("Falta conectar");
+    // Lo enviado intacto, y ningún otro bloque cayó.
+    expect(within(seccion("Enviado a SAINT")).getByText("$1.234,50")).toBeInTheDocument();
+    expect(within(seccion("Ventas activas")).getByText("$600,00")).toBeInTheDocument();
+    expect(screen.queryAllByRole("alert").filter((a) => !facturado.contains(a))).toHaveLength(0);
+  });
+
+  it("si cae lo enviado, la sección facturada sigue en pie", () => {
+    render(<DashboardView {...propsBase({ ventas: caido("No se pudo leer lo enviado") })} />);
+    expect(within(seccion("Facturado en SAINT")).getByRole("region", { name: "Venta sin IVA" })).toBeInTheDocument();
+  });
+
+  it("si recibe «tienda» (la página responde otra vista) no pinta la sección ni su título", () => {
+    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
+    expect(screen.queryByRole("region", { name: "Facturado en SAINT" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Enviado a SAINT desde el CRM" })).toBeNull();
   });
 });

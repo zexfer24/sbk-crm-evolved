@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import {
@@ -44,6 +44,12 @@ import {
  * Las claves y tipos del código (`ingresos`, `PanelVentas`…) no se ven y no cuentan.
  *
  * El menú (`app-rail`) y la barra del marco no se prueban acá: se simulan.
+ *
+ * 3/12/2026 (V-T13): el Dashboard abre ahora con la sección «Facturado en SAINT» (lo cobrado en caja y su
+ * meta de hoy), que SÍ es venta. El barrido la deja fuera —su texto y sus botones— y NADA más: lo ENVIADO
+ * sigue sin llamarse venta, ni siquiera dentro del mismo Dashboard (el título pasó de «Dashboard: enviado a
+ * SAINT» a «Dashboard» y un h2 «Enviado a SAINT desde el CRM» abre su bento). Ver «la sección facturada es la
+ * única excepción» al final.
  */
 
 vi.mock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: true }));
@@ -95,8 +101,11 @@ function infracciones(textos: Iterable<string>): string[] {
 
 const ATRIBUTOS = ["aria-label", "title", "alt", "placeholder", "aria-valuetext", "aria-roledescription"];
 
+/** La ÚNICA sección de /panel que sí habla de venta: lo FACTURADO en SAINT (V-T13). */
+const SECCION_FACTURADA = '[aria-label="Facturado en SAINT"]';
+
 /** Todo lo que un usuario (o un lector de pantalla) recibe: nodos de texto y atributos con texto. */
-function textosDelDocumento(): Set<string> {
+function textosDelDocumento(incluirFacturado = false): Set<string> {
   const textos = new Set<string>();
   const recorrer = (nodo: Node) => {
     if (nodo.nodeType === Node.TEXT_NODE) {
@@ -105,6 +114,7 @@ function textosDelDocumento(): Set<string> {
       return;
     }
     if (nodo instanceof Element) {
+      if (!incluirFacturado && nodo.matches(SECCION_FACTURADA)) return;
       for (const atributo of ATRIBUTOS) {
         const valor = nodo.getAttribute(atributo);
         if (valor?.trim()) textos.add(valor);
@@ -129,6 +139,8 @@ function recorrer(vista: ReactElement): string[] {
   for (const boton of botones) {
     const nombre = `${boton.getAttribute("aria-label") ?? ""} ${boton.textContent ?? ""}`;
     if (!boton.isConnected || boton.disabled || boton.getAttribute("aria-label") === "Cerrar" || /guardar|cancelar/i.test(nombre)) continue;
+    // Los botones de la sección facturada (editar la meta, reintentar) son de venta: fuera del barrido.
+    if (boton.closest(SECCION_FACTURADA)) continue;
     fireEvent.click(boton);
     juntar();
     document.querySelectorAll<HTMLButtonElement>('button[aria-label="Cerrar"]').forEach((x) => fireEvent.click(x));
@@ -436,6 +448,36 @@ describe("Asesores de /panel: ningún texto llama venta a lo enviado", () => {
 // ---------------------------------------------------------------------------
 // El contexto de cada vista, con la tienda visible y oculta
 // ---------------------------------------------------------------------------
+
+describe("el selector de canal (V-T13)", () => {
+  it("«Resumen», «Online» y «En tienda» no dicen venta", async () => {
+    const { VISTAS_DEL_SELECTOR } = await import("@/lib/paneles/canal");
+    expect(VISTAS_DEL_SELECTOR.map((v) => v.etiqueta)).toEqual(["Resumen", "Online", "En tienda"]);
+    expect(infracciones(VISTAS_DEL_SELECTOR.map((v) => v.etiqueta))).toEqual([]);
+  });
+});
+
+describe("la sección facturada es la única excepción (V-T13)", () => {
+  it("el Dashboard sí dice venta/facturado/meta DENTRO de «Facturado en SAINT», y por eso se excluye solo esa sección", () => {
+    render(<DashboardView {...propsBase()} />);
+    const dentro = infracciones(textosDelDocumento(true));
+    const fuera = infracciones(textosDelDocumento(false));
+    expect(dentro.length).toBeGreaterThan(0);
+    expect(dentro.some((t) => /facturad|venta sin iva|meta/i.test(t))).toBe(true);
+    expect(fuera).toEqual([]);
+    // El título y el encabezado de lo enviado no son la excepción: se barren como el resto.
+    expect(document.querySelector("h1")?.textContent).toBe("Dashboard");
+    expect(screen.getByRole("heading", { level: 2, name: "Enviado a SAINT desde el CRM" })).toBeInTheDocument();
+  });
+
+  it("la excepción no se cuela en Analíticas ni en Asesores: ahí no hay sección facturada", () => {
+    render(<AnaliticasView {...propsAnaliticas()} />);
+    expect(document.querySelector(SECCION_FACTURADA)).toBeNull();
+    cleanup();
+    render(<AsesoresView {...propsAsesores()} />);
+    expect(document.querySelector(SECCION_FACTURADA)).toBeNull();
+  });
+});
 
 describe("canal.ts: los contextos de las vistas", () => {
   it("con la tienda visible no dicen venta", async () => {

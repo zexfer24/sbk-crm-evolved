@@ -129,12 +129,12 @@ describe("VentasSaintView: marco", () => {
 });
 
 describe("VentasSaintView: pestañas (gerencia)", () => {
-  it("ofrece Resumen, Online y Tienda con la vista actual seleccionada", () => {
+  it("ofrece Resumen, Online y En tienda con la vista actual seleccionada", () => {
     render(<VentasSaintView {...propsOnline()} />);
 
     const tabs = screen.getByRole("tablist", { name: "Vista" });
     const nombres = within(tabs).getAllByRole("tab").map((t) => t.textContent);
-    expect(nombres).toEqual(["Resumen", "Online", "Tienda"]);
+    expect(nombres).toEqual(["Resumen", "Online", "En tienda"]);
     expect(within(tabs).getByRole("tab", { name: "Online" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -142,7 +142,7 @@ describe("VentasSaintView: pestañas (gerencia)", () => {
     consulta = "periodo=rango&desde=2026-12-01&hasta=2026-12-03";
     render(<VentasSaintView {...propsDe({ periodo: resolverPeriodo({ periodo: "rango", desde: "2026-12-01", hasta: "2026-12-03" }, AHORA) })} />);
 
-    await usuario().click(screen.getByRole("tab", { name: "Tienda" }));
+    await usuario().click(screen.getByRole("tab", { name: "En tienda" }));
 
     expect(replace).toHaveBeenCalledTimes(1);
     const [url, opciones] = replace.mock.calls[0];

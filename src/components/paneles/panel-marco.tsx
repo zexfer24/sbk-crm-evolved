@@ -8,7 +8,7 @@ import { PanelBarraSuperior } from "@/components/paneles/panel-barra-superior";
 import type { PanelActivo } from "@/lib/paneles/panel-activo";
 import { SlidingPills } from "@/components/sliding-pills";
 import { PERIODOS, type PeriodoId } from "@/lib/paneles/periodos";
-import { VISTAS, type Vista } from "@/lib/paneles/canal";
+import { VISTAS_DEL_SELECTOR, type Vista } from "@/lib/paneles/canal";
 import { CRM_TIME_ZONE } from "@/lib/time-zone";
 import { useRefrescoDelPanel } from "@/components/paneles/use-refresco-del-panel";
 import type { Bloque } from "@/lib/paneles-data";
@@ -165,6 +165,8 @@ export function ControlPeriodo({ periodo }: { periodo: PeriodoId }) {
   );
 }
 
+// 3/12/2026 (V-T13): ofrece SIEMPRE Resumen · Online · En tienda (`VISTAS_DEL_SELECTOR`), también con el canal
+// «tienda» de lo enviado oculto: «En tienda» pinta lo facturado en el mostrador.
 export function ControlVista({ vista }: { vista: Vista }) {
   const cambiar = useCambiarParametro();
   return (
@@ -174,7 +176,7 @@ export function ControlVista({ vista }: { vista: Vista }) {
         tone="segmented"
         value={vista}
         onChange={(v) => cambiar("vista", v)}
-        items={VISTAS.map((v) => ({ value: v.id, label: v.etiqueta }))}
+        items={VISTAS_DEL_SELECTOR.map((v) => ({ value: v.id, label: v.etiqueta }))}
       />
     </div>
   );

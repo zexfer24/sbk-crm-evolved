@@ -450,14 +450,16 @@ describe("las entradas de los paneles arrastran período y canal", () => {
     expect(screen.getByText("Dashboard").getAttribute("href")).toBe("/panel?periodo=30d&vista=online");
   });
 
-  // 21/11/2026 (D1): con el canal tienda oculto (`CANAL_TIENDA_VISIBLE = false`)
-  // un enlace viejo con `?vista=tienda` no arrastra un canal que no se pinta.
-  it("con la tienda oculta, ?vista=tienda no se arrastra a los otros paneles", () => {
+  // 21/11/2026 (D1) este test decía que con el canal «tienda» oculto un `?vista=tienda` no se arrastraba. Desde el
+  // 3/12/2026 (V-T13) el selector de los paneles ofrece SIEMPRE «En tienda» (lo facturado en el mostrador), así que
+  // la vista sí viaja entre Dashboard y Analíticas aunque el canal de lo enviado siga oculto.
+  it("con el canal de lo enviado oculto, ?vista=tienda sí se arrastra a Dashboard y Analíticas (no a Asesores)", () => {
     ubicacion.ruta = "/panel/analiticas";
     ubicacion.consulta = "periodo=30d&vista=tienda";
     render(<AppTopNav active="analiticas" verPaneles />);
 
-    expect(screen.getByText("Dashboard").getAttribute("href")).toBe("/panel?periodo=30d");
+    expect(screen.getByText("Dashboard").getAttribute("href")).toBe("/panel?periodo=30d&vista=tienda");
+    expect(screen.getByText("Asesores").getAttribute("href")).toBe("/panel/asesores?periodo=30d");
   });
 
   it("sin verPaneles no lee la URL (un asesor no paga los hooks)", () => {

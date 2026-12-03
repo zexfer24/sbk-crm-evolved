@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactElement } from "react";
 import { rangosDeAnaliticas, rangosDelDashboard } from "@/lib/paneles/rangos";
 import { INICIO_PANELES, rangoDe, rangoPrevio, TEXTO_INICIO_PANELES } from "@/lib/paneles/periodos";
+import { resolverPeriodo } from "@/lib/ventas-saint/periodos";
 
 // Estos tests describen el canal «tienda» visible (D1, 21/11/2026: hoy está oculto); `tienda-oculta.test.tsx` cubre el caso oculto.
 vi.mock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: true }));
@@ -41,6 +42,21 @@ const fetchPanelAsesores = vi.fn();
 const fetchPanelCola = vi.fn();
 const fetchPanelVentasActivas = vi.fn();
 const fetchMetasVenta = vi.fn();
+const fetchTotales = vi.fn();
+const fetchTienda = vi.fn();
+const fetchProductos = vi.fn();
+const fetchOnline = vi.fn();
+const fetchPedidos = vi.fn();
+const fetchAlertas = vi.fn();
+// Lo FACTURADO en SAINT (V-T13): lo lee `leer.ts`, compartido con «Ventas SAINT».
+vi.mock("@/lib/ventas-saint/datos", () => ({
+  fetchTotales: (...a: unknown[]) => fetchTotales(...a),
+  fetchTienda: (...a: unknown[]) => fetchTienda(...a),
+  fetchProductos: (...a: unknown[]) => fetchProductos(...a),
+  fetchOnline: (...a: unknown[]) => fetchOnline(...a),
+  fetchPedidos: (...a: unknown[]) => fetchPedidos(...a),
+  fetchAlertas: (...a: unknown[]) => fetchAlertas(...a),
+}));
 // Los dos helpers de bloque vacío son puros: se usan los de verdad para que el
 // test compruebe el objeto que de verdad le llega a la vista.
 vi.mock("@/lib/paneles-data", async () => {
@@ -86,6 +102,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/components/paneles/dashboard-view", () => ({ DashboardView: () => null }));
 vi.mock("@/components/paneles/analiticas-view", () => ({ AnaliticasView: () => null }));
 vi.mock("@/components/paneles/asesores-view", () => ({ AsesoresView: () => null }));
+vi.mock("@/components/paneles/tienda-facturada-view", () => ({ TiendaFacturadaView: () => null }));
 
 const HORARIO = { __horario: true };
 
@@ -116,6 +133,15 @@ beforeEach(() => {
   fetchPanelCola.mockResolvedValue({ ok: true, dato: { marca: "cola" } });
   fetchPanelVentasActivas.mockResolvedValue({ ok: true, dato: { marca: "activas" } });
   fetchMetasVenta.mockResolvedValue({ ok: true, dato: [{ marca: "metas" }] });
+  fetchTotales.mockImplementation(async (_sb: unknown, rango: { desde: string; hasta: string }, corte?: string) => ({
+    ok: true,
+    dato: { marca: `totales:${rango.desde}:${rango.hasta}:${corte ?? "-"}`, ultimoDocumentoEn: null },
+  }));
+  fetchTienda.mockResolvedValue({ ok: true, dato: { marca: "tienda" } });
+  fetchProductos.mockResolvedValue({ ok: true, dato: [{ marca: "productos" }] });
+  fetchOnline.mockResolvedValue({ ok: true, dato: { marca: "online" } });
+  fetchPedidos.mockResolvedValue({ ok: true, dato: { marca: "pedidos" } });
+  fetchAlertas.mockResolvedValue({ ok: true, dato: [{ marca: "alertas" }] });
   fetchBusinessHours.mockResolvedValue(HORARIO);
   fetchLatestBcvRate.mockResolvedValue(48.5);
 });
@@ -128,14 +154,17 @@ afterEach(() => {
 type Propiedades = Record<string, unknown>;
 
 async function propsDe(ruta: "dashboard" | "analiticas" | "asesores", searchParams: Record<string, string | string[] | undefined>) {
+  return (await elementoDe(ruta, searchParams)).props;
+}
+
+async function elementoDe(ruta: "dashboard" | "analiticas" | "asesores", searchParams: Record<string, string | string[] | undefined>) {
   const modulo =
     ruta === "dashboard"
       ? await import("./page")
       : ruta === "analiticas"
         ? await import("./analiticas/page")
         : await import("./asesores/page");
-  const elemento = (await modulo.default({ searchParams: Promise.resolve(searchParams) })) as ReactElement<Propiedades>;
-  return elemento.props;
+  return (await modulo.default({ searchParams: Promise.resolve(searchParams) })) as ReactElement<Propiedades>;
 }
 
 const marcaDe = (bloque: unknown) => (bloque as { dato: { marca: string } }).dato.marca;
@@ -166,10 +195,11 @@ describe("panel/page.tsx (Dashboard)", () => {
     expect(fetchPanelConversaciones).toHaveBeenCalledTimes(1);
   });
 
-  it("ya no lee ni pasa las metas: la meta diaria se mudó a «Ventas SAINT» (V-T8a, 2/12/2026)", async () => {
+  it("no pasa `metas` como prop propia: la meta diaria vive en «Ventas SAINT» (V-T8a) y llega solo dentro de `facturado` (V-T13)", async () => {
     const p = await propsDe("dashboard", {});
-    expect(fetchMetasVenta).not.toHaveBeenCalled();
     expect(p).not.toHaveProperty("metas");
+    expect(fetchMetasVenta).toHaveBeenCalledTimes(1);
+    expect((p.facturado as { metas: { dato: { marca: string }[] } }).metas.dato[0].marca).toBe("metas");
   });
 
   it("con un previo comparable (30/11, «7 días») lo lee con SU rango: 5 RPC de ventas", async () => {
@@ -241,9 +271,9 @@ describe("panel/page.tsx (Dashboard)", () => {
     expect(desconocidos.periodo).toBe("hoy");
     expect(desconocidos.vista).toBe("resumen");
 
-    const repetido = await propsDe("dashboard", { periodo: ["30d", "7d"], vista: ["tienda", "online"] });
+    const repetido = await propsDe("dashboard", { periodo: ["30d", "7d"], vista: ["online", "tienda"] });
     expect(repetido.periodo).toBe("30d");
-    expect(repetido.vista).toBe("tienda");
+    expect(repetido.vista).toBe("online");
   });
 
   it("un bloque degradado llega tal cual a la vista, sin tumbar a los demás", async () => {
@@ -257,11 +287,11 @@ describe("panel/page.tsx (Dashboard)", () => {
 
 describe("panel/analiticas/page.tsx", () => {
   it("lee período y previo de ventas y conversaciones, y el año", async () => {
-    const p = await propsDe("analiticas", { periodo: "30d", vista: "tienda" });
+    const p = await propsDe("analiticas", { periodo: "30d", vista: "online" });
     const r = rangosDeAnaliticas("30d", AHORA);
 
     expect(p.periodo).toBe("30d");
-    expect(p.vista).toBe("tienda");
+    expect(p.vista).toBe("online");
     expect(marcaDe(p.ventas)).toBe(marca(r.periodo.desde, r.periodo.hasta));
     expect(p.ventasPrevio).toBeNull();
     expect(marcaDe(p.conversaciones)).toBe(marca(r.periodo.desde, r.periodo.hasta));
@@ -403,6 +433,11 @@ describe("el rol se verifica en cada página, antes de leer nada", () => {
       fetchMetasVenta,
       fetchBusinessHours,
       fetchLatestBcvRate,
+      // Lo facturado en SAINT (V-T13): tampoco sale antes del candado.
+      fetchTotales,
+      fetchTienda,
+      fetchProductos,
+      fetchOnline,
     ]) {
       expect(lectura).not.toHaveBeenCalled();
     }
@@ -440,5 +475,136 @@ describe("el rol se verifica en cada página, antes de leer nada", () => {
   it.each(PAGINAS)("%s: las lecturas usan el cliente que devolvió el candado", async (ruta) => {
     await propsDe(ruta, {});
     expect(fetchPanelVentas.mock.calls[0][0]).toBe(SUPABASE);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// «En tienda» (V-T13, 3/12/2026) y lo facturado dentro del Dashboard
+// ---------------------------------------------------------------------------
+
+/** Las RPC `panel_*` (lo ENVIADO a SAINT): ninguna debe salir cuando la vista es «En tienda». */
+function ningunaRpcDePanel() {
+  for (const lectura of [fetchPanelVentas, fetchPanelConversaciones, fetchPanelAsesores, fetchPanelCola, fetchPanelVentasActivas]) {
+    expect(lectura).not.toHaveBeenCalled();
+  }
+  expect(fetchLatestBcvRate).not.toHaveBeenCalled();
+}
+
+describe.each(["dashboard", "analiticas"] as const)("%s con ?vista=tienda: lo facturado en el mostrador", (ruta) => {
+  it("no llama a ninguna RPC panel_* y lee totales, tienda y los productos de la tienda", async () => {
+    await propsDe(ruta, { periodo: "7d", vista: "tienda" });
+
+    ningunaRpcDePanel();
+    expect(fetchTotales).toHaveBeenCalled();
+    expect(fetchTienda).toHaveBeenCalledTimes(1);
+    expect(fetchProductos).toHaveBeenCalledTimes(1);
+    expect(fetchProductos.mock.calls[0][2]).toBe("tienda");
+    expect(fetchOnline).not.toHaveBeenCalled();
+    expect(fetchPedidos).not.toHaveBeenCalled();
+    expect(fetchAlertas).not.toHaveBeenCalled();
+    // La meta de hoy y su horario viajan con la vista (la pestaña «En tienda» las pinta).
+    expect(fetchMetasVenta).toHaveBeenCalledTimes(1);
+    expect(fetchBusinessHours).toHaveBeenCalledWith(SUPABASE);
+  });
+
+  it("devuelve TiendaFacturadaView con el panel, el período normalizado y su rango resuelto", async () => {
+    const elemento = await elementoDe(ruta, { periodo: "30d", vista: "tienda" });
+    const { TiendaFacturadaView } = await import("@/components/paneles/tienda-facturada-view");
+
+    expect(elemento.type).toBe(TiendaFacturadaView);
+    const p = elemento.props;
+    expect(p.panel).toBe(ruta);
+    expect(p.periodo).toBe("30d");
+    expect(p.rango).toEqual(resolverPeriodo({ periodo: "30d" }, AHORA));
+    expect((p.ahora as Date).getTime()).toBe(AHORA.getTime());
+    expect((p.totales as { ok: boolean }).ok).toBe(true);
+    expect((p.tienda as { dato: { marca: string } }).dato.marca).toBe("tienda");
+    expect((p.productos as { dato: unknown[] }).dato).toHaveLength(1);
+    expect((p.metas as { dato: { marca: string }[] }).dato[0].marca).toBe("metas");
+    expect(p.horario).toBe(HORARIO);
+    expect(p).toHaveProperty("recientes");
+    expect(p).toHaveProperty("anterior");
+  });
+
+  it("un período desconocido es hoy: ese es el que se lee y el que se pinta", async () => {
+    const p = await propsDe(ruta, { periodo: "siglo", vista: "tienda" });
+    expect(p.periodo).toBe("hoy");
+    expect(p.rango).toEqual(resolverPeriodo({ periodo: "hoy" }, AHORA));
+  });
+
+  it("«mes» y «año» (que Ventas SAINT también tiene) se leen con su propio rango", async () => {
+    const p = await propsDe(ruta, { periodo: "mes", vista: "tienda" });
+    expect(p.periodo).toBe("mes");
+    expect(p.rango).toEqual(resolverPeriodo({ periodo: "mes" }, AHORA));
+  });
+
+  it("un bloque facturado caído llega tal cual, sin tumbar a los demás", async () => {
+    fetchTienda.mockResolvedValue({ ok: false, motivo: "error", detalle: "se cayó" });
+    const p = await propsDe(ruta, { vista: "tienda" });
+    expect(p.tienda).toEqual({ ok: false, motivo: "error", detalle: "se cayó" });
+    expect((p.totales as { ok: boolean }).ok).toBe(true);
+  });
+
+  it.each(["agent", "caja"])("un %s no dispara ninguna lectura, ni siquiera con ?vista=tienda", async (role) => {
+    fetchCurrentAgent.mockResolvedValue({ id: "a-9", role });
+    await expect(propsDe(ruta, { vista: "tienda" })).rejects.toMatchObject({ destino: "/recorrido" });
+    for (const lectura of [fetchPanelVentas, fetchTotales, fetchTienda, fetchProductos, fetchMetasVenta, fetchBusinessHours]) {
+      expect(lectura).not.toHaveBeenCalled();
+    }
+  });
+
+  it("sin sesión va a /login y no lee nada", async () => {
+    fetchCurrentAgent.mockResolvedValue(null);
+    await expect(propsDe(ruta, { vista: "tienda" })).rejects.toMatchObject({ destino: "/login" });
+    expect(fetchTotales).not.toHaveBeenCalled();
+  });
+});
+
+describe("Dashboard en Resumen y Online: lo facturado arriba", () => {
+  it.each(["resumen", "online"])("?vista=%s lee lo facturado UNA vez, en el mismo Promise.all, y lo pasa en `facturado`", async (vista) => {
+    const p = await propsDe("dashboard", { periodo: "7d", vista });
+    const r = resolverPeriodo({ periodo: "7d" }, AHORA);
+
+    const facturado = p.facturado as {
+      periodo: unknown;
+      totales: { dato: { marca: string } };
+      anterior: unknown;
+      metas: { dato: { marca: string }[] };
+      recientes: { dato: { marca: string } };
+    };
+    expect(facturado.periodo).toEqual(r);
+    expect(facturado.totales.dato.marca).toBe(`totales:${r.desde}:${r.hasta}:-`);
+    expect(facturado.metas.dato[0].marca).toBe("metas");
+    expect(facturado.recientes.dato.marca).toMatch(/^totales:\d{4}-\d{2}-\d{2}:2026-11-21:-$/);
+    expect(facturado.anterior).not.toBeNull();
+    // El total del período se pidió una sola vez; los productos, online y tienda ni se piden.
+    const delPeriodo = fetchTotales.mock.calls.filter((c) => c[1].desde === r.desde && c[1].hasta === r.hasta);
+    expect(delPeriodo).toHaveLength(1);
+    expect(fetchMetasVenta).toHaveBeenCalledTimes(1);
+    for (const f of [fetchTienda, fetchProductos, fetchOnline, fetchPedidos, fetchAlertas]) expect(f).not.toHaveBeenCalled();
+    // Lo enviado sigue leyéndose igual.
+    expect(fetchPanelVentas).toHaveBeenCalled();
+    expect(p.vista).toBe(vista);
+  });
+
+  it("el horario lo lee la página UNA vez y sirve a las dos cosas", async () => {
+    await propsDe("dashboard", { vista: "online" });
+    expect(fetchBusinessHours).toHaveBeenCalledTimes(1);
+  });
+
+  it("si lo facturado cae, solo su sección cae: el resto del Dashboard llega intacto", async () => {
+    fetchTotales.mockResolvedValue({ ok: false, motivo: "no_disponible", detalle: "Falta conectar" });
+    const p = await propsDe("dashboard", {});
+    const facturado = p.facturado as { totales: { ok: boolean }; anterior: unknown };
+    expect(facturado.totales.ok).toBe(false);
+    expect(facturado.anterior).toBeNull();
+    expect(marcaDe(p.ventas)).toContain("|");
+    expect(marcaDe(p.ventasActivas)).toBe("activas");
+  });
+
+  it("Analíticas en Resumen y Online NO lee lo facturado (sin cambios)", async () => {
+    await propsDe("analiticas", { vista: "online" });
+    expect(fetchTotales).not.toHaveBeenCalled();
+    expect(fetchMetasVenta).not.toHaveBeenCalled();
   });
 });
