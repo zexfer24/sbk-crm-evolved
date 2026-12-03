@@ -7,7 +7,6 @@ import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
 import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
 import type {
   CanalVentas,
-  MetaVenta,
   PanelConversaciones,
   PanelVentas,
   PanelVentasActivas,
@@ -126,11 +125,6 @@ const ACTIVAS: PanelVentasActivas = {
   ],
 };
 
-const METAS: MetaVenta[] = [
-  { canal: "online", vigente_desde: "2026-10-01", monto_usd: 250 },
-  { canal: "tienda", vigente_desde: "2026-10-01", monto_usd: 100 },
-];
-
 function ok<T>(dato: T): Bloque<T> {
   return { ok: true, dato };
 }
@@ -158,19 +152,7 @@ function props(parcial: Partial<AnaliticasViewProps> = {}): AnaliticasViewProps 
     conversaciones: conversaciones(),
     conversacionesPrevio: conversaciones(),
     ventasAnio: ok(ventas()),
-    ventasUltimos40: ok(
-      ventas({
-        serie: [
-          { t: "2026-11-09T00:00:00-04:00", online: 300, tienda: 100, envios_online: 3, envios_tienda: 1 },
-          { t: "2026-11-10T00:00:00-04:00", online: 100, tienda: 20, envios_online: 1, envios_tienda: 1 },
-          { t: "2026-11-11T00:00:00-04:00", online: 260, tienda: 120, envios_online: 3, envios_tienda: 2 },
-          { t: "2026-11-12T00:00:00-04:00", online: 280, tienda: 90, envios_online: 3, envios_tienda: 1 },
-          { t: "2026-11-13T00:00:00-04:00", online: 100, tienda: 30, envios_online: 1, envios_tienda: 1 },
-        ],
-      })
-    ),
     ventasActivas: ok(ACTIVAS),
-    metas: ok(METAS),
     horario: DEFAULT_BUSINESS_HOURS,
     tasaBcv: 40,
     ...parcial,
@@ -260,11 +242,22 @@ describe("AnaliticasView · vista En tienda", () => {
 });
 
 describe("AnaliticasView · navegación por secciones", () => {
-  it("tiene las siete secciones con sus ids", () => {
+  it("tiene las seis secciones con sus ids: «Rendimiento» se mudó a «Ventas SAINT» (V-T8a)", () => {
     render(<AnaliticasView {...props()} />);
-    for (const id of ["ingresos", "embudo", "ventas-activas", "unidades", "conversion", "rendimiento", "mensual"]) {
+    for (const id of ["ingresos", "embudo", "ventas-activas", "unidades", "conversion", "mensual"]) {
       expect(document.getElementById(id), id).not.toBeNull();
     }
+    expect(document.getElementById("rendimiento")).toBeNull();
+    const menu = screen.getByRole("group", { name: "Ir a una sección" });
+    expect(within(menu).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Enviado",
+      "Embudo",
+      "Ventas activas",
+      "Unidades",
+      "Conversión",
+      "Mensual",
+    ]);
+    expect(screen.queryByText(/meta diaria|Cumplimiento/i)).toBeNull();
   });
 
   it("al cargar con #id baja a esa sección y la resalta", () => {
@@ -286,9 +279,9 @@ describe("AnaliticasView · navegación por secciones", () => {
     const usuario = userEvent.setup({ delay: null });
     render(<AnaliticasView {...props()} />);
     const menu = screen.getByRole("group", { name: "Ir a una sección" });
-    await usuario.click(within(menu).getByRole("button", { name: "Rendimiento" }));
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(document.getElementById("rendimiento"));
-    expect(window.location.hash).toBe("#rendimiento");
+    await usuario.click(within(menu).getByRole("button", { name: "Mensual" }));
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(document.getElementById("mensual"));
+    expect(window.location.hash).toBe("#mensual");
   });
 });
 
@@ -431,24 +424,6 @@ describe("AnaliticasView · ventas activas con desglose", () => {
     render(<AnaliticasView {...conDesglose({ ventasActivas: ok(activasComoHoy()) })} />);
     const grupo = within(seccionActivas()).getByRole("group", { name: "Equipo de la venta activa" });
     expect(within(grupo).getAllByRole("button").map((b) => b.textContent)).toEqual(["Todos", "Online"]);
-  });
-});
-
-describe("AnaliticasView · rendimiento", () => {
-  it("marca cada día cumplida o no con la meta vigente y calcula la racha", () => {
-    render(<AnaliticasView {...props()} />);
-    const seccion = document.getElementById("rendimiento")!;
-    // Meta del resumen: 350. Lun 400 ✓, mar 120 ✗, mié 380 ✓, jue 370 ✓, vie (hoy es sáb 14 → pasó) 130 ✗.
-    const dias = within(seccion).getAllByRole("listitem");
-    expect(dias.length).toBe(5);
-    expect(within(seccion).getAllByLabelText(/Meta cumplida/).length).toBe(3);
-    expect(within(seccion).getAllByLabelText(/No se cumplió/).length).toBe(2);
-    expect(within(within(seccion).getByLabelText("Racha")).getByText("0")).toBeInTheDocument();
-  });
-
-  it("sin metas explica cómo definirla en vez de pintar un calendario vacío", () => {
-    render(<AnaliticasView {...props({ metas: ok([]) })} />);
-    expect(within(document.getElementById("rendimiento")!).getByText(/Todavía no hay una meta diaria/)).toBeInTheDocument();
   });
 });
 

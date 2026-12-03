@@ -4,7 +4,6 @@ import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
 import { rangosDelDashboard } from "@/lib/paneles/rangos";
 import type {
   CanalVentas,
-  MetaVenta,
   PanelConversaciones,
   PanelVentas,
   PanelVentasActivas,
@@ -287,11 +286,6 @@ export function conversaciones(extra: Partial<PanelConversaciones> = {}): Bloque
   return { ok: true, dato, recortado: false };
 }
 
-export const METAS: MetaVenta[] = [
-  { canal: "online", vigente_desde: "2026-10-01", monto_usd: 2000 },
-  { canal: "tienda", vigente_desde: "2026-10-01", monto_usd: 1000 },
-];
-
 export function propsBase(extra: Partial<DashboardViewProps> = {}): DashboardViewProps {
   const rangos = rangosDelDashboard("hoy", AHORA, null);
   const horario: BusinessHours = DEFAULT_BUSINESS_HOURS;
@@ -322,7 +316,6 @@ export function propsBase(extra: Partial<DashboardViewProps> = {}): DashboardVie
       })
     ),
     ventasActivas: ok(activas()),
-    metas: ok(METAS),
     horario,
     conversaciones: conversaciones(),
     tasaBcv: 40,

@@ -13,7 +13,6 @@ import {
   filasDeDondeTarjeta,
   ingresosPorMes,
   itemsDeVista,
-  metaAcumuladaPorHora,
   origenesConFila,
   origenesDeVista,
   ORIGENES_DE_CANAL,
@@ -180,23 +179,6 @@ describe("acumuladoPorHora", () => {
     expect(acumulado[11]).toBe(350);
     expect(acumulado[12]).toBe(350);
     expect(acumuladoPorHora(ventasHoy(), "tienda", 12)[11]).toBe(50);
-  });
-});
-
-describe("metaAcumuladaPorHora", () => {
-  it("con curva, sigue la forma habitual del día", () => {
-    const curva = Array.from({ length: 24 }, (_, h) => (h < 10 ? 0 : h < 15 ? 0.5 : 1));
-    const meta = metaAcumuladaPorHora(1000, curva, { desde: 8, hasta: 18 });
-    expect(meta[9]).toBe(0);
-    expect(meta[12]).toBe(500);
-    expect(meta[20]).toBe(1000);
-  });
-  it("sin curva, avanza en línea recta durante el horario de atención", () => {
-    const meta = metaAcumuladaPorHora(1000, null, { desde: 8, hasta: 18 });
-    expect(meta[7]).toBe(0);
-    expect(meta[12]).toBe(500);
-    expect(meta[17]).toBe(1000);
-    expect(meta[22]).toBe(1000);
   });
 });
 

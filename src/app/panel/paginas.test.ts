@@ -166,6 +166,12 @@ describe("panel/page.tsx (Dashboard)", () => {
     expect(fetchPanelConversaciones).toHaveBeenCalledTimes(1);
   });
 
+  it("ya no lee ni pasa las metas: la meta diaria se mudó a «Ventas SAINT» (V-T8a, 2/12/2026)", async () => {
+    const p = await propsDe("dashboard", {});
+    expect(fetchMetasVenta).not.toHaveBeenCalled();
+    expect(p).not.toHaveProperty("metas");
+  });
+
   it("con un previo comparable (30/11, «7 días») lo lee con SU rango: 5 RPC de ventas", async () => {
     vi.setSystemTime(AHORA_CON_PREVIO);
     const p = await propsDe("dashboard", { periodo: "7d" });
@@ -250,7 +256,7 @@ describe("panel/page.tsx (Dashboard)", () => {
 });
 
 describe("panel/analiticas/page.tsx", () => {
-  it("lee período y previo de ventas y conversaciones, el año y los últimos 40 días", async () => {
+  it("lee período y previo de ventas y conversaciones, y el año", async () => {
     const p = await propsDe("analiticas", { periodo: "30d", vista: "tienda" });
     const r = rangosDeAnaliticas("30d", AHORA);
 
@@ -261,13 +267,16 @@ describe("panel/analiticas/page.tsx", () => {
     expect(marcaDe(p.conversaciones)).toBe(marca(r.periodo.desde, r.periodo.hasta));
     expect(p.conversacionesPrevio).toBeNull();
     expect(marcaDe(p.ventasAnio)).toBe(marca(r.anio.desde, r.anio.hasta));
-    expect(marcaDe(p.ventasUltimos40)).toBe(marca(r.ultimos40.desde, r.ultimos40.hasta));
+    // El calendario de metas se mudó a «Ventas SAINT» (V-T8a): ni los últimos 40 días ni las metas.
+    expect(p).not.toHaveProperty("ventasUltimos40");
+    expect(p).not.toHaveProperty("metas");
+    expect(fetchMetasVenta).not.toHaveBeenCalled();
     expect(marcaDe(p.ventasActivas)).toBe("activas");
     expect(p.horario).toBe(HORARIO);
     expect(p.tasaBcv).toBe(48.5);
     expect(p.rangos).toEqual(r);
-    // Ventas: período, año y últimos 40 días (el previo no existe). Conversaciones: solo el período.
-    expect(fetchPanelVentas).toHaveBeenCalledTimes(3);
+    // Ventas: período y año (el previo no existe). Conversaciones: solo el período.
+    expect(fetchPanelVentas).toHaveBeenCalledTimes(2);
     expect(fetchPanelConversaciones).toHaveBeenCalledTimes(1);
   });
 
@@ -277,7 +286,7 @@ describe("panel/analiticas/page.tsx", () => {
     const previo = rangoPrevio("7d", AHORA_CON_PREVIO)!;
     expect(marcaDe(p.ventasPrevio)).toBe(marca(previo.desde, previo.hasta));
     expect(marcaDe(p.conversacionesPrevio)).toBe(marca(previo.desde, previo.hasta));
-    expect(fetchPanelVentas).toHaveBeenCalledTimes(4);
+    expect(fetchPanelVentas).toHaveBeenCalledTimes(3);
     expect(fetchPanelConversaciones).toHaveBeenCalledTimes(2);
   });
 
@@ -300,18 +309,10 @@ describe("panel/analiticas/page.tsx", () => {
     const sinDatos = { ok: false, motivo: "no_disponible", detalle: TEXTO_INICIO_PANELES };
     expect(fetchPanelVentas).not.toHaveBeenCalled();
     expect(fetchPanelConversaciones).not.toHaveBeenCalled();
-    for (const bloque of [p.ventas, p.ventasAnio, p.ventasUltimos40]) expect(bloque).toEqual(sinDatos);
+    for (const bloque of [p.ventas, p.ventasAnio]) expect(bloque).toEqual(sinDatos);
     expect(p.conversaciones).toEqual({ ...sinDatos, recortado: false });
     expect(p.ventasPrevio).toBeNull();
     expect(p.conversacionesPrevio).toBeNull();
-  });
-
-  it("los últimos 40 días incluyen hoy y no arrancan antes del piso", async () => {
-    const p = await propsDe("analiticas", {});
-    const r = p.rangos as ReturnType<typeof rangosDeAnaliticas>;
-    expect(r.ultimos40.hasta.getTime()).toBe(AHORA.getTime());
-    expect(r.ultimos40.desde.toISOString()).toBe("2026-11-16T04:00:00.000Z");
-    expect(r.piso).toEqual(INICIO_PANELES);
   });
 
   it("el periodo «Este mes» arranca en el piso (16/11), no el 1/11", async () => {

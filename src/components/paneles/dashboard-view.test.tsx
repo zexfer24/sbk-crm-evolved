@@ -1,10 +1,9 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DashboardView } from "@/components/paneles/dashboard-view";
 import { rangosDelDashboard } from "@/lib/paneles/rangos";
-import { ConfigWriteDeniedError } from "@/lib/config-write";
 import {
   AHORA,
   AHORA_ACTIVAS,
@@ -19,7 +18,6 @@ import {
   ok,
   propsBase,
   ventas,
-  ventasHoy,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 
 // Estos tests describen el canal «tienda» visible (D1, 21/11/2026: hoy está oculto); `tienda-oculta.test.tsx` cubre el caso oculto.
@@ -44,24 +42,9 @@ vi.mock("@/components/app-rail", () => ({
   AppTopNav: () => <nav data-testid="topnav" />,
 }));
 
-const clienteFalso = { __cliente: true };
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => clienteFalso }));
-
-const guardarMetaVenta = vi.fn();
-vi.mock("@/lib/mutations", () => ({
-  guardarMetaVenta: (...args: unknown[]) => guardarMetaVenta(...args),
-}));
-
-vi.mock("@heroui/react", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@heroui/react")>();
-  return { ...real, toast: { success: vi.fn(), danger: vi.fn() } };
-});
-
 beforeEach(() => {
   replace.mockClear();
   refresh.mockClear();
-  guardarMetaVenta.mockReset();
-  guardarMetaVenta.mockResolvedValue(undefined);
 });
 
 const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
@@ -247,31 +230,32 @@ describe("DashboardView: ventas activas", () => {
   });
 });
 
-describe("DashboardView: rendimiento de ventas", () => {
-  it("muestra meta, logrado, porcentaje y faltante", () => {
+describe("DashboardView: enviado hoy (sin meta, V-T8a)", () => {
+  // 2/12/2026: la meta diaria se mudó a «Ventas SAINT» y se mide contra lo FACTURADO; la tarjeta de /panel
+  // conserva lo enviado hoy, la proyección, el ritmo por hora y, en un día cerrado, la próxima apertura.
+  it("muestra lo enviado hoy y nada de meta: ni anillo, ni lápiz, ni «Faltan», ni racha", () => {
     render(<DashboardView {...propsBase()} />);
     const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("$3.000,00")).toBeInTheDocument();
     expect(within(hero).getByText("$600,00", { selector: ".pd-logrado" })).toBeInTheDocument();
-    expect(within(hero).getByText("Faltan $2.400,00")).toBeInTheDocument();
     // El rótulo del monto: lo ENVIADO a SAINT, no lo «logrado» (el negativo del día cerrado depende de este positivo).
     expect(within(hero).getByText("enviado hoy")).toBeInTheDocument();
-    expect(within(hero).getAllByText("20 %").length).toBeGreaterThan(0);
+    expect(within(hero).queryByRole("img", { name: /Avance/ })).toBeNull();
+    expect(within(hero).queryByRole("button")).toBeNull();
+    expect(hero).not.toHaveTextContent(/Faltan|Racha|cumplida|Sin meta/);
   });
 
-  it("dice «Meta cumplida» cuando lo logrado alcanza la meta", () => {
-    const cumplida = ventasHoy({
-      canales: { online: canal({ ingresos: 2500, envios: 3 }), tienda: canal({ ingresos: 600, envios: 2 }) },
-    });
-    render(<DashboardView {...propsBase({ ventasHoy: ok(cumplida) })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("Meta cumplida")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("Faltan");
+  it("ninguna pantalla de /panel dice «meta» en su texto visible ni en sus etiquetas", () => {
+    const { container } = render(<DashboardView {...propsBase()} />);
+    expect(container).not.toHaveTextContent(/\bmeta/i);
+    expect(container.querySelector('[aria-label*="meta" i]')).toBeNull();
+    expect(container.querySelector('[title*="meta" i]')).toBeNull();
   });
 
-  it("con 10 días de historia proyecta el cierre del día", () => {
+  it("con 10 días de historia proyecta el cierre del día, sin hablar de llegar a una meta", () => {
     render(<DashboardView {...propsBase()} />);
-    expect(within(seccion("Enviado hoy a SAINT")).getByText(/hoy enviarías/)).toBeInTheDocument();
+    const hero = seccion("Enviado hoy a SAINT");
+    expect(within(hero).getByText(/hoy enviarías/)).toBeInTheDocument();
+    expect(hero).not.toHaveTextContent("llegarías");
   });
 
   it("oculta la proyección sin curva y explica cuándo aparece", () => {
@@ -281,174 +265,33 @@ describe("DashboardView: rendimiento de ventas", () => {
     expect(hero).not.toHaveTextContent("enviarías");
   });
 
-  it("un día cerrado dice que la tienda no abre y sí deja editar la meta", () => {
-    // 15/11/2026: la fila nueva rige desde hoy, así que en un día cerrado fija la meta del próximo día hábil.
+  it("el ritmo por hora sigue sin meta: solo lo acumulado real, aunque no haya historia para la curva", () => {
+    render(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />);
+    const hero = seccion("Enviado hoy a SAINT");
+    expect(within(hero).getByText("Ritmo por hora")).toBeInTheDocument();
+    expect(within(hero).getByText("Acumulado real")).toBeInTheDocument();
+    expect(within(hero).getByRole("img", { name: "Envíos por hora: llevas $600,00 enviados hoy" })).toBeInTheDocument();
+    // Sin meta no hay segunda línea ni segunda entrada en la leyenda.
+    expect(hero.querySelector(".pd-ritmo__meta")).toBeNull();
+    expect(hero.querySelector(".pd-leyenda-ritmo__meta")).toBeNull();
+  });
+
+  it("un día cerrado dice que la tienda no abre y cuándo abre; sin meta que regirá, sin lápiz y sin racha", () => {
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("Hoy la tienda no abre")).toBeInTheDocument();
-    expect(within(hero).getByRole("button", { name: "Editar la meta diaria" })).toBeInTheDocument();
-  });
-
-  it("en un día cerrado, editar la meta de un canal llama a guardarMetaVenta con el día de hoy y refresca", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    expect(rangos.hoyClave).toBe("2026-11-15");
-    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, vista: "online" })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    const campo = within(hero).getByLabelText("Meta del día (USD)");
-    await user.clear(campo);
-    await user.type(campo, "2500");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    await waitFor(() => expect(guardarMetaVenta).toHaveBeenCalledTimes(1));
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "online", 2500, "2026-11-15");
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-  });
-
-  it("en un día cerrado, el lápiz del resumen abre los dos campos (online y tienda)", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    expect(within(hero).getByLabelText("Meta online (USD)")).toHaveValue(2000);
-    expect(within(hero).getByLabelText("Meta en tienda (USD)")).toHaveValue(1000);
-    expect(within(hero).getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
-
-    const tienda = within(hero).getByLabelText("Meta en tienda (USD)");
-    await user.clear(tienda);
-    await user.type(tienda, "1200");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-    await waitFor(() => expect(guardarMetaVenta).toHaveBeenCalledTimes(1));
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "tienda", 1200, "2026-11-15");
-  });
-
-  it("en un día cerrado la tarjeta sigue siendo útil: próxima apertura, la meta que regirá y la racha", () => {
-    // Domingo 15/11/2026: tres días hábiles seguidos (mié a vie) por encima de la meta de 3.000 → racha de 3.
-    const dia = (n: number) => ({
-      t: `2026-11-${n}T00:00:00-04:00`,
-      online: 2000,
-      tienda: 1000,
-      envios_online: 4,
-      envios_tienda: 2,
-    });
-    const conRacha = { ...historia(12), serie: [dia(11), dia(12), dia(13)] };
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, ventasHistoria: ok(conRacha) })} />);
     const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("Hoy la tienda no abre")).toBeInTheDocument();
     expect(within(hero).getByText("Próxima apertura")).toBeInTheDocument();
     expect(within(hero).getByText("el lunes a las 8:00 am")).toBeInTheDocument();
-    // La meta del lunes 16/11 (resumen: 2.000 + 1.000), no la de hoy.
-    expect(within(hero).getByText("Meta de ese día")).toBeInTheDocument();
-    expect(within(hero).getByText("$3.000,00")).toBeInTheDocument();
-    expect(within(hero).getByText(/Racha: 3 días/)).toBeInTheDocument();
-    // Lo del día abierto no se pinta: ni anillo, ni «enviado hoy», ni ritmo.
+    expect(hero).not.toHaveTextContent(/Meta de ese día|Racha/);
+    expect(within(hero).queryByRole("button")).toBeNull();
+    // Lo del día abierto no se pinta: ni «enviado hoy» ni ritmo.
     expect(hero).not.toHaveTextContent("enviado hoy");
-    expect(within(hero).getByRole("button", { name: "Editar la meta diaria" })).toBeInTheDocument();
-  });
-
-  it("en un día cerrado, lo que no se puede calcular es «—»: sin metas leídas no hay meta del lunes", () => {
-    const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
-    render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, metas: caido("No se pudo leer las metas.") })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("el lunes a las 8:00 am")).toBeInTheDocument();
-    expect(within(hero).getByText("Meta de ese día").parentElement).toHaveTextContent("—");
-    expect(hero).not.toHaveTextContent("Racha");
-    // Sin metas leídas tampoco hay lápiz: igual que en un día abierto, solo con la lista.
-    expect(within(hero).queryByRole("button", { name: /Editar la meta/ })).toBeNull();
   });
 
   it("en un día abierto no aparece nada de la próxima apertura", () => {
     render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(hero).not.toHaveTextContent("Próxima apertura");
-    expect(hero).not.toHaveTextContent("Meta de ese día");
-  });
-
-  it("sin meta definida el porcentaje es «—», no 0 %", () => {
-    render(<DashboardView {...propsBase({ metas: ok([]) })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-    expect(within(hero).getByText("Sin meta definida")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("0 %");
-  });
-
-  it("editar la meta de un canal llama a guardarMetaVenta con canal, monto y el día de hoy", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    render(<DashboardView {...propsBase({ vista: "online" })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    const campo = within(hero).getByLabelText("Meta del día (USD)");
-    await user.clear(campo);
-    await user.type(campo, "2500");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    await waitFor(() => expect(guardarMetaVenta).toHaveBeenCalledTimes(1));
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "online", 2500, "2026-11-13");
-    await waitFor(() => expect(refresh).toHaveBeenCalled());
-    const { toast } = await import("@heroui/react");
-    expect(toast.success).toHaveBeenCalled();
-  });
-
-  it("en el resumen se editan las dos metas y solo se guarda la que cambió", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    const tienda = within(hero).getByLabelText("Meta en tienda (USD)");
-    await user.clear(tienda);
-    await user.type(tienda, "1200");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    await waitFor(() => expect(guardarMetaVenta).toHaveBeenCalledTimes(1));
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "tienda", 1200, "2026-11-13");
-  });
-
-  it("si no se puede guardar, avisa con el motivo y no refresca", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    guardarMetaVenta.mockRejectedValue(new ConfigWriteDeniedError());
-    render(<DashboardView {...propsBase({ vista: "tienda" })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    const { toast } = await import("@heroui/react");
-    await waitFor(() => expect(toast.danger).toHaveBeenCalled());
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "tienda", 1000, "2026-11-13");
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it("rechaza una meta que no es un monto positivo antes de llamar a la base", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    render(<DashboardView {...propsBase({ vista: "online" })} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    const campo = within(hero).getByLabelText("Meta del día (USD)");
-    await user.clear(campo);
-    await user.type(campo, "0");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    expect(guardarMetaVenta).not.toHaveBeenCalled();
-    expect(within(hero).getByRole("alert")).toHaveTextContent(/mayor que cero/);
-  });
-
-  it("cuenta la racha de días con la meta cumplida", () => {
-    // Historia de 2 días (11 y 12/11, jueves y miércoles... con meta online 2000) cumplidos.
-    const hist = historia(12);
-    hist.serie = [
-      { t: "2026-11-11T00:00:00-04:00", online: 2500, tienda: 0, envios_online: 3, envios_tienda: 0 },
-      { t: "2026-11-12T00:00:00-04:00", online: 2200, tienda: 0, envios_online: 3, envios_tienda: 0 },
-    ];
-    render(<DashboardView {...propsBase({ vista: "online", ventasHistoria: ok(hist) })} />);
-    expect(within(seccion("Enviado hoy a SAINT")).getByText(/Racha: 2 días/)).toBeInTheDocument();
+    expect(seccion("Enviado hoy a SAINT")).not.toHaveTextContent("Próxima apertura");
   });
 });
 

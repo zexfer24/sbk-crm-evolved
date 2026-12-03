@@ -219,7 +219,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   Rendimiento de ventas (tarjeta oscura)
+   Enviado hoy (tarjeta oscura)
    -------------------------------------------------------------------------- */
 .pd-hero {
   display: flex;
@@ -234,12 +234,6 @@
   align-items: center;
   gap: 22px;
   flex-wrap: wrap;
-}
-.pd-hero .pn-anillo {
-  flex-shrink: 0;
-}
-.pd-hero .pn-anillo__cifra {
-  font-size: 26px;
 }
 .pd-hero__datos {
   flex: 1 1 200px;
@@ -262,85 +256,6 @@
   font-size: 12.5px;
   color: var(--pn-hero-soft);
 }
-.pd-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--pn-hero-soft);
-}
-.pd-meta__valor {
-  font-weight: 600;
-  font-size: 15px;
-  color: var(--pn-hero-fg);
-}
-.pd-lapiz {
-  display: inline-grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--pn-hero-chip);
-  color: var(--pn-hero-fg);
-  cursor: pointer;
-  transition: background-color 0.2s;
-}
-.pd-lapiz:hover {
-  background: var(--pn-hero-pista);
-}
-
-/* Edición de la meta */
-.pd-meta-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.pd-meta-form__campo {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12.5px;
-  color: var(--pn-hero-soft);
-}
-.pd-meta-form__input {
-  width: 100%;
-  max-width: 200px;
-  padding: 8px 10px;
-  border: 1px solid var(--pn-hero-linea);
-  border-radius: 10px;
-  background: var(--pn-hero-chip);
-  color: var(--pn-hero-fg);
-  font-family: var(--font-mono);
-  font-size: 15px;
-}
-.pd-meta-form__input:focus-visible {
-  outline: 2px solid var(--pn-hero-fg);
-  outline-offset: 2px;
-}
-.pd-meta-form__error {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--pn-hero-critico);
-}
-.pd-meta-form__acciones {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.pn-card--hero .pd-boton-hero {
-  background: var(--pn-hero-chip);
-  color: var(--pn-hero-fg);
-}
-.pn-card--hero .pd-boton-hero:hover:not(:disabled) {
-  background: var(--pn-hero-pista);
-}
-.pd-boton-hero:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
 .pd-cerrado {
   display: flex;
   flex-direction: column;
@@ -355,7 +270,7 @@
   font-size: 26px;
   letter-spacing: -0.02em;
 }
-/* Día cerrado (15/11/2026): próxima apertura y meta que regirá, en dos columnas que pasan a una en pantallas angostas. */
+/* Día cerrado (15/11/2026): sus datos (hoy, la próxima apertura) en columnas que pasan a una en pantallas angostas. */
 .pd-cerrado__datos {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -372,19 +287,6 @@
   font-weight: 600;
   color: var(--pn-hero-fg);
 }
-/* El lápiz de la meta (15/11/2026) queda pegado al valor, alineado al centro de su línea; si no cabe, baja. */
-.pd-cerrado__meta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-/* Editando en un día cerrado el formulario ocupa el lugar de «Meta de ese día», sin pasarse del ancho de la tarjeta. */
-.pd-cerrado > .pd-meta-form {
-  margin-top: 12px;
-  min-width: 0;
-}
-
 .pd-proyeccion {
   margin: 0;
   font-size: 13px;
@@ -424,9 +326,6 @@
   margin-right: 6px;
   vertical-align: middle;
   border-top: 2.5px solid var(--pn-hero-bien);
-}
-.pd-leyenda-ritmo > .pd-leyenda-ritmo__meta::before {
-  border-top: 2px dashed var(--pn-hero-fg);
 }
 .pd-ritmo {
   position: relative;
@@ -471,37 +370,6 @@
   font-size: 12px;
   font-family: var(--font-mono);
   color: var(--pn-hero-soft);
-}
-
-.pd-racha {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding-top: 12px;
-  border-top: 1px solid var(--pn-hero-linea);
-}
-.pd-racha__txt {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 600;
-}
-.pd-puntos {
-  display: inline-flex;
-  gap: 5px;
-}
-.pd-punto {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid var(--pn-hero-soft);
-}
-.pd-punto--si {
-  border-color: var(--pn-hero-bien);
-  background: var(--pn-hero-bien);
 }
 
 /* --------------------------------------------------------------------------

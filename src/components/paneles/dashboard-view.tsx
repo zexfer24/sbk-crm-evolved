@@ -6,7 +6,7 @@ import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
 import type { Vista } from "@/lib/paneles/canal";
 import type { PeriodoId } from "@/lib/paneles/periodos";
 import type { RangosDelDashboard } from "@/lib/paneles/rangos";
-import type { MetaVenta, PanelConversaciones, PanelVentas, PanelVentasActivas } from "@/lib/paneles/parse";
+import type { PanelConversaciones, PanelVentas, PanelVentasActivas } from "@/lib/paneles/parse";
 import { ControlPeriodo, ControlVista, PanelBloque, PanelMarco } from "@/components/paneles/panel-marco";
 import { HojaConversion, HojaEnviado, HojaUnidades, HojaVentasActivas } from "@/components/paneles/dashboard/hojas";
 import { KpiConversion, KpiEnviado, KpiUnidades, KpiVentasActivas } from "@/components/paneles/dashboard/kpis";
@@ -38,13 +38,12 @@ export interface DashboardViewProps {
   ventasPrevio: Bloque<PanelVentas> | null;
   /** Ventas de hoy, granularidad por hora (avance del día). */
   ventasHoy: Bloque<PanelVentas>;
-  /** Los 40 días anteriores a hoy, por día: su `perfil_horario` alimenta la curva y su `serie`, la racha. */
+  /** Los 40 días anteriores a hoy, por día: su `perfil_horario` alimenta la curva de la proyección. */
   ventasHistoria: Bloque<PanelVentas>;
   /** Del 1/1 a ahora, por mes: el tablero mensual. */
   ventasAnio: Bloque<PanelVentas>;
   /** Presupuestos y carritos sin enviar a SAINT, al precio de hoy. */
   ventasActivas: Bloque<PanelVentasActivas>;
-  metas: Bloque<MetaVenta[]>;
   horario: BusinessHours;
   /** Conversaciones del período (conversión por persona). `recortado` = el rango pasó el tope de 92 días. */
   conversaciones: BloqueConTope<PanelConversaciones>;
@@ -148,11 +147,9 @@ export function DashboardView(props: DashboardViewProps) {
               <TarjetaRendimiento
                 hoy={dato}
                 historia={props.ventasHistoria}
-                metas={props.metas}
                 horario={props.horario}
                 vista={vista}
                 ahora={ahora}
-                hoyClave={rangos.hoyClave}
                 piso={rangos.piso}
               />
             )}

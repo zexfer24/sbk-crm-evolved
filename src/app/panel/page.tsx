@@ -3,7 +3,6 @@ import { fetchBusinessHours, fetchLatestBcvRate } from "@/lib/data";
 import {
   bloqueAntesDelInicio,
   bloqueConTopeAntesDelInicio,
-  fetchMetasVenta,
   fetchPanelConversaciones,
   fetchPanelVentas,
   fetchPanelVentasActivas,
@@ -18,9 +17,10 @@ import { primero, type ParametrosDePagina } from "./params";
 /**
  * Dashboard de ventas (plan "Paneles", 13/11/2026). Lee de una vez TODO lo que
  * el panel va a necesitar (período y previo, hoy por hora, la historia de 40
- * días para la curva horaria y la racha, el año para el tablero mensual, ventas
- * en curso, metas, horario, conversaciones y tasa BCV) para que la vista final
- * no tenga que tocar esta página. Cada lectura degrada por su cuenta
+ * días para la curva horaria, el año para el tablero mensual, ventas en curso,
+ * horario, conversaciones y tasa BCV) para que la vista final no tenga que tocar
+ * esta página. Desde el 2/12/2026 (V-T8a) ya no lee las metas diarias: se mudaron
+ * a «Ventas SAINT» y se miden contra lo facturado. Cada lectura degrada por su cuenta
  * (`paneles-data.ts`): una que falle pinta "No disponible" solo en su bloque.
  *
  * Antes de leer nada verifica el rol (`exigirAccesoPaneles`, 15/11/2026): el
@@ -56,7 +56,6 @@ export default async function PanelDashboardPage({ searchParams }: { searchParam
     ventasHistoria,
     ventasAnio,
     ventasActivas,
-    metas,
     horario,
     conversaciones,
     tasaBcv,
@@ -67,7 +66,6 @@ export default async function PanelDashboardPage({ searchParams }: { searchParam
     leerVentas(rangos.historia),
     mismoRango(rangos.periodo, rangos.anio) ? ventasDelPeriodo : leerVentas(rangos.anio),
     fetchPanelVentasActivas(supabase),
-    fetchMetasVenta(supabase),
     fetchBusinessHours(supabase),
     esRangoVacio(rangos.periodo)
       ? Promise.resolve(bloqueConTopeAntesDelInicio<PanelConversaciones>())
@@ -87,7 +85,6 @@ export default async function PanelDashboardPage({ searchParams }: { searchParam
       ventasHistoria={ventasHistoria}
       ventasAnio={ventasAnio}
       ventasActivas={ventasActivas}
-      metas={metas}
       horario={horario}
       conversaciones={conversaciones}
       tasaBcv={tasaBcv}

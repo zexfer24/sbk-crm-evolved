@@ -396,9 +396,10 @@ export function ventanaDeHoy(horario: BusinessHours, ahora: Date): { desde: numb
  * La próxima apertura de la tienda (15/11/2026, para la tarjeta de rendimiento
  * en un día cerrado): el día `YYYY-MM-DD` de Caracas en que abre y cómo decirlo
  * («el lunes», «8:00 am»). El texto sale de `businessStatus` —que ya sabe leer el
- * horario y no se duplica—; acá solo se le añade la fecha, que la tarjeta
- * necesita para preguntarle a `metaDelDia` qué meta regirá ese día. `null` si la
- * tienda está abierta ahora o si no abre ningún día de la semana.
+ * horario y no se duplica—; acá solo se le añade la fecha. Hasta el 2/12/2026
+ * (V-T8a) la tarjeta la usaba para preguntar qué meta regía ese día; la meta se
+ * mudó y hoy solo se pinta la etiqueta y la hora. `null` si la tienda está
+ * abierta ahora o si no abre ningún día de la semana.
  */
 export function proximaApertura(
   horario: BusinessHours,
@@ -419,17 +420,6 @@ export function proximaApertura(
   return null;
 }
 
-/** Un horario que abre todos los días: para leer la meta vigente de HOY aunque hoy sea cerrado. */
-export const HORARIO_SIEMPRE_ABIERTO: BusinessHours = {
-  mon: [["00:00", "23:59"]],
-  tue: [["00:00", "23:59"]],
-  wed: [["00:00", "23:59"]],
-  thu: [["00:00", "23:59"]],
-  fri: [["00:00", "23:59"]],
-  sat: [["00:00", "23:59"]],
-  sun: [["00:00", "23:59"]],
-};
-
 /** La hora de Caracas de un instante, entera (0–23). */
 export function horaEnteraDeCaracas(instante: Date): number {
   return Math.floor(crmMinuteOfDay(instante) / 60);
@@ -447,24 +437,6 @@ export function acumuladoPorHora(v: PanelVentas, vista: Vista, hastaHora: number
   return porHora.map((monto) => {
     suma += monto;
     return centavos(suma);
-  });
-}
-
-/**
- * La meta acumulada al cierre de cada hora (24 valores). Con curva horaria es
- * la forma habitual del día; sin ella, una recta de 0 a la meta durante el
- * horario de atención. Sin ninguna de las dos (día cerrado), ceros.
- */
-export function metaAcumuladaPorHora(
-  meta: number,
-  curva: number[] | null,
-  ventana: { desde: number; hasta: number } | null
-): number[] {
-  return Array.from({ length: 24 }, (_, h) => {
-    if (curva) return centavos(meta * curva[h]);
-    if (!ventana) return 0;
-    const fraccion = Math.min(1, Math.max(0, (h + 1 - ventana.desde) / (ventana.hasta - ventana.desde)));
-    return centavos(meta * fraccion);
   });
 }
 

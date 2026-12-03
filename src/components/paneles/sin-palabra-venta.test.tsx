@@ -4,7 +4,6 @@ import { cleanup, fireEvent, render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import {
-  fetchMetasVenta,
   fetchPanelAsesores,
   fetchPanelCola,
   fetchPanelConversaciones,
@@ -21,7 +20,6 @@ import {
   AHORA,
   AHORA_ACTIVAS,
   AHORA_DOMINGO,
-  METAS,
   activas,
   activasConDesglose,
   canal,
@@ -41,7 +39,7 @@ import {
  *
  * Este test recorre las tres vistas con la tienda visible, abre cada hoja de
  * detalle y pulsa cada botón, y exige que NINGÚN texto visible, `aria-label` ni
- * `title` diga venta(s), vendid*, ingreso(s) ni facturad*. Única excepción
+ * `title` diga venta(s), vendid*, ingreso(s), facturad* ni meta(s) (V-T8a). Única excepción
  * escrita: «Ventas activas» (decisión del operador: es lo que todavía NO se envió).
  * Las claves y tipos del código (`ingresos`, `PanelVentas`…) no se ven y no cuentan.
  *
@@ -62,7 +60,6 @@ vi.mock("@/components/app-rail", () => ({
   AppTopNav: () => <nav data-testid="topnav" />,
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ __cliente: true }) }));
-vi.mock("@/lib/mutations", () => ({ guardarMetaVenta: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@heroui/react", async (importOriginal) => {
   const real = await importOriginal<typeof import("@heroui/react")>();
   return { ...real, toast: { success: vi.fn(), danger: vi.fn() } };
@@ -83,7 +80,8 @@ afterEach(() => {
 // La regla
 // ---------------------------------------------------------------------------
 
-const PROHIBIDO = /\bventas?\b|\bvend[ií]d[oa]s?\b|\bingresos?\b|\bfacturad[oa]s?\b/i;
+// «meta» se suma el 2/12/2026 (V-T8a): la meta diaria se mudó a «Ventas SAINT» y ningún texto de /panel la nombra.
+const PROHIBIDO = /\bventas?\b|\bvend[ií]d[oa]s?\b|\bingresos?\b|\bfacturad[oa]s?\b|\bmetas?\b/i;
 /** La única excepción: «Ventas activas» y sus derivados («Tipo de venta activa», «3 ventas activas»). */
 const EXCEPCION = /\bventas?\s+activas?\b/gi;
 
@@ -194,8 +192,8 @@ describe("Dashboard de /panel: ningún texto llama venta a lo enviado", () => {
     ).toEqual([]);
   });
 
-  it("con la proyección calculada y con la meta sin definir", () => {
-    expect(recorrer(<DashboardView {...propsBase({ metas: ok([]) })} />)).toEqual([]);
+  it("con la proyección calculada y con una historia corta que la oculta", () => {
+    expect(recorrer(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />)).toEqual([]);
   });
 
   it("un día en que la tienda no abre", () => {
@@ -216,7 +214,6 @@ describe("Dashboard de /panel: ningún texto llama venta a lo enviado", () => {
     ["un formato inesperado", clienteFormatoRaro],
   ])("con los bloques degradados por %s", async (_nombre, cliente) => {
     const c = await caidos(cliente);
-    const metas = await fetchMetasVenta(cliente);
     expect(
       recorrer(
         <DashboardView
@@ -227,7 +224,6 @@ describe("Dashboard de /panel: ningún texto llama venta a lo enviado", () => {
             ventasHistoria: c.ventas,
             ventasAnio: c.ventas,
             ventasActivas: c.activas,
-            metas,
             conversaciones: c.conversaciones as BloqueConTope<PanelConversaciones>,
           })}
         />
@@ -258,9 +254,7 @@ function propsAnaliticas(parcial: Partial<AnaliticasViewProps> = {}): Analiticas
     conversaciones: conversaciones(),
     conversacionesPrevio: conversaciones(),
     ventasAnio: ok(ventas({ granularidad: "dia", serie })),
-    ventasUltimos40: ok(ventas({ granularidad: "dia", serie })),
     ventasActivas: ok(activasConDesglose()),
-    metas: ok(METAS),
     horario: DEFAULT_BUSINESS_HOURS,
     tasaBcv: 40,
     ...parcial,
@@ -283,7 +277,7 @@ describe("Analíticas de /panel: ningún texto llama venta a lo enviado", () => 
     expect(
       recorrer(
         <AnaliticasView
-          {...propsAnaliticas({ rangos: { ...rangos, previo: null }, ventasPrevio: null, ventas: ok(sinMonto), ventasUltimos40: ok(ventas({ serie: [] })) })}
+          {...propsAnaliticas({ rangos: { ...rangos, previo: null }, ventasPrevio: null, ventas: ok(sinMonto) })}
         />
       )
     ).toEqual([]);
@@ -294,7 +288,7 @@ describe("Analíticas de /panel: ningún texto llama venta a lo enviado", () => 
     expect(
       recorrer(
         <AnaliticasView
-          {...propsAnaliticas({ ventas: ok(vacia), ventasUltimos40: ok(vacia), ventasAnio: ok(vacia), ventasActivas: ok(activas()) })}
+          {...propsAnaliticas({ ventas: ok(vacia), ventasAnio: ok(vacia), ventasActivas: ok(activas()) })}
         />
       )
     ).toEqual([]);
@@ -306,7 +300,6 @@ describe("Analíticas de /panel: ningún texto llama venta a lo enviado", () => 
     ["un formato inesperado", clienteFormatoRaro],
   ])("con los bloques degradados por %s", async (_nombre, cliente) => {
     const c = await caidos(cliente);
-    const metas = await fetchMetasVenta(cliente);
     const conv = c.conversaciones as BloqueConTope<PanelConversaciones>;
     expect(
       recorrer(
@@ -317,9 +310,7 @@ describe("Analíticas de /panel: ningún texto llama venta a lo enviado", () => 
             conversaciones: conv,
             conversacionesPrevio: conv,
             ventasAnio: c.ventas,
-            ventasUltimos40: c.ventas,
             ventasActivas: c.activas,
-            metas,
           })}
         />
       )

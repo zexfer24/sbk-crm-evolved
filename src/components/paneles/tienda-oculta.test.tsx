@@ -1,11 +1,12 @@
 /** @vitest-environment jsdom */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import { VISTAS, vistaDesdeParam } from "@/lib/paneles/canal";
 import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
-import { metaDelDia } from "@/lib/paneles/rendimiento";
+import type { MetaVenta } from "@/lib/paneles/parse";
+import { metaDiariaDelDia } from "@/lib/paneles/rendimiento";
 import type { PanelAsesores, PanelCola, PanelVentas, PersonaAsesores } from "@/lib/paneles/parse";
 import { AnaliticasView, type AnaliticasViewProps } from "@/components/paneles/analiticas-view";
 import { AsesoresView, type AsesoresViewProps } from "@/components/paneles/asesores-view";
@@ -14,7 +15,6 @@ import { ControlVista } from "@/components/paneles/panel-marco";
 import {
   AHORA,
   AHORA_ACTIVAS,
-  METAS,
   activas,
   activasComoHoy,
   activasConDesglose,
@@ -47,31 +47,16 @@ vi.mock("@/components/app-rail", () => ({
   AppTopNav: () => <nav data-testid="topnav" />,
 }));
 
-const clienteFalso = { __cliente: true };
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => clienteFalso }));
-
-const guardarMetaVenta = vi.fn();
-vi.mock("@/lib/mutations", () => ({
-  guardarMetaVenta: (...args: unknown[]) => guardarMetaVenta(...args),
-}));
-
-vi.mock("@heroui/react", async (importOriginal) => {
-  const real = await importOriginal<typeof import("@heroui/react")>();
-  return { ...real, toast: { success: vi.fn(), danger: vi.fn() } };
-});
-
 beforeEach(() => {
   replace.mockClear();
   refresh.mockClear();
-  guardarMetaVenta.mockReset();
-  guardarMetaVenta.mockResolvedValue(undefined);
   Element.prototype.scrollIntoView = vi.fn();
 });
 
 const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
 
 /** Lo que de ninguna manera puede quedar en pantalla con la tienda oculta. */
-const TEXTOS_DE_TIENDA = [/En tienda/, /Mostrador/, /Meta en tienda/, /tienda juntos/, /Online \/ tienda/, /\d+ tienda\b/];
+const TEXTOS_DE_TIENDA = [/En tienda/, /Mostrador/, /tienda juntos/, /Online \/ tienda/, /\d+ tienda\b/];
 const CLASES_DE_TIENDA = [".pn-chip--tienda", ".pd-sw-tienda", ".pd-mes__seg--tienda", ".pd-pista__relleno--tienda"];
 
 function sinRastroDeTienda(contenedor: HTMLElement) {
@@ -93,7 +78,7 @@ const conEnviosDeTienda = (n: number): PanelVentas =>
 // Las vistas y las metas
 // ---------------------------------------------------------------------------
 
-describe("canal «tienda» oculto: vistas y metas", () => {
+describe("canal «tienda» oculto: vistas y meta del resumen", () => {
   it("el control de vista ofrece solo Resumen y Online", () => {
     render(<ControlVista vista="resumen" />);
     const grupo = screen.getByRole("group", { name: "Canal" });
@@ -106,30 +91,14 @@ describe("canal «tienda» oculto: vistas y metas", () => {
     expect(vistaDesdeParam("online")).toBe("online");
   });
 
-  it("la meta del resumen es la online sola, aunque haya una de tienda; sin meta online es null", () => {
-    expect(metaDelDia(METAS, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(2000);
-    expect(
-      metaDelDia([{ canal: "tienda", vigente_desde: "2026-10-01", monto_usd: 1000 }], "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)
-    ).toBeNull();
-  });
-
-  it("el lápiz del resumen ofrece un solo campo, «Meta del día (USD)», y guarda online", async () => {
-    const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
-    render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Enviado hoy a SAINT");
-
-    await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
-    expect(within(hero).queryByLabelText("Meta online (USD)")).toBeNull();
-    expect(within(hero).queryByLabelText("Meta en tienda (USD)")).toBeNull();
-    const campo = within(hero).getByLabelText("Meta del día (USD)");
-    expect(campo).toHaveValue(2000);
-
-    await user.clear(campo);
-    await user.type(campo, "2500");
-    await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
-
-    await waitFor(() => expect(guardarMetaVenta).toHaveBeenCalledTimes(1));
-    expect(guardarMetaVenta).toHaveBeenCalledWith(clienteFalso, "online", 2500, "2026-11-13");
+  it("la meta del resumen de «Ventas SAINT» es la SUMA de las dos, aunque la tienda esté oculta en los paneles (V-T8a)", () => {
+    // Antes (21/11/2026) con la tienda oculta el resumen era solo la online; ahora la meta se mide contra lo facturado de toda la tienda.
+    const metas: MetaVenta[] = [
+      { canal: "online", vigente_desde: "2026-10-01", monto_usd: 2000 },
+      { canal: "tienda", vigente_desde: "2026-10-01", monto_usd: 1000 },
+    ];
+    expect(metaDiariaDelDia(metas, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(3000);
+    expect(metaDiariaDelDia(metas.slice(1), "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(1000);
   });
 });
 
@@ -260,9 +229,7 @@ function propsAnaliticas(parcial: Partial<AnaliticasViewProps> = {}): Analiticas
     conversaciones: conversaciones(),
     conversacionesPrevio: conversaciones(),
     ventasAnio: ok(ventas()),
-    ventasUltimos40: ok(ventas()),
     ventasActivas: ok(activas()),
-    metas: ok(METAS),
     horario: DEFAULT_BUSINESS_HOURS,
     tasaBcv: 40,
     ...parcial,

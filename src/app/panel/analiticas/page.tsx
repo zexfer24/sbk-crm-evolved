@@ -3,7 +3,6 @@ import { fetchBusinessHours, fetchLatestBcvRate } from "@/lib/data";
 import {
   bloqueAntesDelInicio,
   bloqueConTopeAntesDelInicio,
-  fetchMetasVenta,
   fetchPanelConversaciones,
   fetchPanelVentas,
   fetchPanelVentasActivas,
@@ -17,8 +16,9 @@ import { primero, type ParametrosDePagina } from "../params";
 
 /**
  * Analíticas (plan "Paneles", 13/11/2026). Ventas y conversaciones del período
- * y del previo (para comparar), el año (tablero mensual), los últimos 40 días
- * (calendario de rendimiento), ventas en curso, metas, horario y tasa BCV.
+ * y del previo (para comparar), el año (tablero mensual), ventas en curso,
+ * horario y tasa BCV. Desde el 2/12/2026 (V-T8a) ya no lee los últimos 40 días
+ * ni las metas: el calendario de rendimiento se mudó a «Ventas SAINT».
  * Misma regla que el Dashboard: todo se lee acá, la vista no toca esta página,
  * y el rol se verifica antes de leer (`exigirAccesoPaneles`, 15/11/2026) además
  * de en el layout y en las RPC.
@@ -48,9 +48,7 @@ export default async function PanelAnaliticasPage({ searchParams }: { searchPara
     conversaciones,
     conversacionesPrevio,
     ventasAnio,
-    ventasUltimos40,
     ventasActivas,
-    metas,
     horario,
     tasaBcv,
   ] = await Promise.all([
@@ -59,9 +57,7 @@ export default async function PanelAnaliticasPage({ searchParams }: { searchPara
     leerConversaciones(rangos.periodo),
     rangos.previo === null ? Promise.resolve(null) : leerConversaciones(rangos.previo),
     leerVentas(rangos.anio),
-    leerVentas(rangos.ultimos40),
     fetchPanelVentasActivas(supabase),
-    fetchMetasVenta(supabase),
     fetchBusinessHours(supabase),
     fetchLatestBcvRate(supabase),
   ]);
@@ -77,9 +73,7 @@ export default async function PanelAnaliticasPage({ searchParams }: { searchPara
       conversaciones={conversaciones}
       conversacionesPrevio={conversacionesPrevio}
       ventasAnio={ventasAnio}
-      ventasUltimos40={ventasUltimos40}
       ventasActivas={ventasActivas}
-      metas={metas}
       horario={horario}
       tasaBcv={tasaBcv}
     />

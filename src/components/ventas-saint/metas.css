@@ -1,0 +1,206 @@
+/* ==========================================================================
+   Metas diarias de «Ventas SAINT» (V-T8a, 2/12/2026). Prefijo `vm-`.
+   El editor del lápiz y el calendario de cumplimiento se mudaron de los paneles
+   (`pd-meta*` del Dashboard y `an-cal`/`an-dia`/`an-stat` de Analíticas) y se
+   rehicieron sobre superficies CLARAS: ya no viven dentro de la tarjeta oscura.
+   Colores solo con tokens `--lm-*`/`--pn-*`: cambian solos con el tema.
+   ========================================================================== */
+
+/* Editor: el rótulo, la meta vigente y el lápiz en una línea que, si no cabe, baja. */
+.vm-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--lm-muted);
+}
+.vm-meta__valor {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--lm-ink);
+}
+.vm-meta__lapiz {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lm-sunken);
+  color: var(--lm-ink);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+.vm-meta__lapiz:hover {
+  background: var(--lm-line);
+}
+
+.vm-meta-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.vm-meta-form__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--lm-muted);
+}
+.vm-meta-form__input {
+  width: 100%;
+  max-width: 200px;
+  padding: 8px 10px;
+  border: 1px solid var(--lm-line);
+  border-radius: 10px;
+  background: var(--lm-sunken);
+  color: var(--lm-ink);
+  font-family: var(--font-mono);
+  font-size: 15px;
+}
+.vm-meta-form__input:focus-visible {
+  outline: 2px solid var(--lm-ink);
+  outline-offset: 2px;
+}
+.vm-meta-form__error {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--pn-alerta);
+}
+.vm-meta-form__acciones {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.vm-meta-form__acciones .pn-boton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Calendario: a la izquierda los días, a la derecha las cuatro cifras; una columna en pantallas angostas. */
+.vm-cumpl {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 22px;
+}
+@media (max-width: 1100px) {
+  .vm-cumpl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.vm-cal {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vm-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: var(--lm-sunken);
+  font-size: 11px;
+  color: var(--lm-ink-soft);
+  text-align: center;
+}
+.vm-dia b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--lm-ink);
+}
+.vm-dia svg {
+  flex-shrink: 0;
+}
+.vm-dia--si {
+  background: rgb(var(--lm-good-rgb) / 0.14);
+}
+.vm-dia--si svg {
+  color: var(--lm-good-ink);
+}
+.vm-dia--no {
+  background: rgb(var(--lm-hot-rgb) / 0.12);
+}
+.vm-dia--no svg {
+  color: var(--lm-hot-ink);
+}
+.vm-dia--curso {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--lm-line);
+}
+/* Un día sin dato (la base no dio su facturado): atenuado, con «—» y sin ícono de cumplido ni de fallado. */
+.vm-dia--sin-dato {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--lm-line);
+  opacity: 0.7;
+  justify-content: center;
+}
+.vm-dia--sin-dato small {
+  color: var(--lm-ink-soft);
+  font-size: 10px;
+}
+
+.vm-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--lm-ink-soft);
+}
+.vm-leyenda > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.vm-leyenda__sin-dato {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--lm-line);
+  flex-shrink: 0;
+}
+
+.vm-lado {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+.vm-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--lm-sunken);
+}
+.vm-stat > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lm-muted);
+}
+.vm-stat b {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 600;
+}
+.vm-stat small {
+  font-size: 12px;
+  color: var(--lm-muted);
+}
