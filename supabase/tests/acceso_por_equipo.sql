@@ -105,7 +105,11 @@ create or replace function pg_temp.como(
   p_sid text default null,
   p_aal text default 'aal1',
   p_amr jsonb default null,
-  p_olvidar boolean default true
+  p_olvidar boolean default true,
+  -- 2/12/2026: el `iat` del token. 'ahora' = el segundo de esta transacción (un
+  -- token recién emitido); 'ninguno' = sin la clave; un número de segundos
+  -- desde 1970; cualquier otro texto viaja como texto (un iat ilegible).
+  p_iat text default 'ahora'
 ) returns void
 language plpgsql as $$
 declare
@@ -113,6 +117,13 @@ declare
 begin
   execute 'reset role';
   v_claims := jsonb_build_object('sub', p_sub, 'role', 'authenticated', 'aal', p_aal);
+  if p_iat = 'ahora' then
+    v_claims := v_claims || jsonb_build_object('iat', floor(extract(epoch from now()))::bigint);
+  elsif p_iat ~ '^[0-9]+$' then
+    v_claims := v_claims || jsonb_build_object('iat', p_iat::bigint);
+  elsif p_iat <> 'ninguno' then
+    v_claims := v_claims || jsonb_build_object('iat', p_iat);
+  end if;
   if p_sid is not null then v_claims := v_claims || jsonb_build_object('session_id', p_sid); end if;
   if p_amr is not null then v_claims := v_claims || jsonb_build_object('amr', p_amr); end if;
   perform set_config('request.jwt.claims', v_claims::text, true);
@@ -122,7 +133,7 @@ begin
 end $$;
 
 -- Sesión de seguridad: aal2 y un `totp` en `amr` de hace `p_horas` horas.
-create or replace function pg_temp.como_seg(p_sub uuid, p_horas numeric default 1) returns void
+create or replace function pg_temp.como_seg(p_sub uuid, p_horas numeric default 1, p_iat text default 'ahora') returns void
 language plpgsql as $$
 begin
   perform pg_temp.como(
@@ -130,7 +141,8 @@ begin
     jsonb_build_array(
       jsonb_build_object('method', 'password', 'timestamp', (extract(epoch from now()) - 7200)::bigint),
       jsonb_build_object('method', 'totp', 'timestamp', (extract(epoch from now()) - p_horas * 3600)::bigint)
-    )
+    ),
+    p_iat => p_iat
   );
 end $$;
 
@@ -689,12 +701,16 @@ select pg_temp.esperar_escalar('(7) aprobarlo = 22023',
   $q$select public.acceso_aprobar_equipo(current_setting('t.movil')::uuid, 'Mi teléfono')::text$q$, '^error 22023: Un teléfono o tableta no se puede aprobar');
 select pg_temp.como_postgres();
 -- hv-ok está aprobado (la computadora del equipo 1 es 'h-ok'); se presenta como móvil.
+-- 2/12/2026 (T8, hueco 9): ya NO deja de estar aprobado. Una PC aprobada que un
+-- navegador declara móvil un rato (DevTools en modo teléfono, «ver como móvil»)
+-- dejaba a todo el negocio sin su computadora; ahora no cambia ni tipo ni estado,
+-- solo corta esa sesión (sección 14).
 select pg_temp.como_service();
 select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000e2', 'ac000000-0000-0000-0000-00000000000b', 'h-ok', '{"kty":"EC"}'::jsonb, 'movil', null, null, null);
 select pg_temp.como_postgres();
-select pg_temp.esperar_escalar('(7) un aprobado que se presenta como móvil deja de estar aprobado',
-  $q$select tipo || ',' || estado from public.acceso_equipos where huella = 'h-ok'$q$, '^movil,pendiente$');
--- Se restaura para lo que sigue.
+select pg_temp.esperar_escalar('(7) un aprobado que se presenta como móvil NO cambia de tipo ni de estado',
+  $q$select tipo || ',' || estado from public.acceso_equipos where huella = 'h-ok'$q$, '^computadora,aprobado$');
+-- Se restaura para lo que sigue (por si algo lo cambiara).
 update public.acceso_equipos set tipo = 'computadora', estado = 'aprobado' where huella = 'h-ok';
 
 -- Entradas inválidas.
@@ -985,7 +1001,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos'] loop
+  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos', 'acceso_claves_cambiadas'] loop
     perform pg_temp.esperar('(11) authenticated no lee public.' || t, format('select 1 from public.%I', t), '^error 42501: permission denied for table');
     perform pg_temp.esperar('(11) authenticated no escribe public.' || t, format('delete from public.%I', t), '^error 42501: permission denied for table');
   end loop;
@@ -998,7 +1014,7 @@ do $$
 declare
   t text;
 begin
-  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos'] loop
+  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos', 'acceso_claves_cambiadas'] loop
     if not (select relrowsecurity from pg_class where oid = ('public.' || t)::regclass) then
       insert into _errores(msg) values (format('(11) public.%s no tiene RLS activa.', t));
     end if;
@@ -1020,6 +1036,9 @@ declare
     ['public.acceso_ok()', 'anon,authenticated,service_role'],
     ['public.acceso_rol()', 'anon,authenticated,service_role'],
     ['public.acceso_bloqueada_no_reparto()', 'service_role'],  -- trigger: solo conserva el EXECUTE de fábrica de service_role
+    ['public.acceso_registrar_clave_cambiada()', 'service_role'],  -- trigger sobre auth.users, igual
+    -- La evalúa `agents_select_self` (TO authenticated) con los privilegios de quien consulta; anon no la necesita.
+    ['public.acceso_token_cerrado()', 'authenticated,service_role'],
     ['public.es_seguridad()', 'authenticated,service_role'],
     ['public.estado_de_acceso()', 'authenticated,service_role'],
     ['public.acceso_estado_de(uuid, uuid)', 'service_role'],
@@ -1108,6 +1127,400 @@ select pg_temp.esperar_escalar('(11) borrar una cuenta borra sus sesiones y deja
   $q$select ((select count(*) from public.acceso_sesiones where agent_id = 'ac000000-0000-0000-0000-0000000000b1')
            || ',' || (select count(*) from public.acceso_eventos where agent_id = 'ac000000-0000-0000-0000-0000000000b1'))::text$q$,
   '^0,[1-9]');
+
+-- ===========================================================================
+-- 12. Cambiar la clave corta las sesiones ya emitidas (T8, hueco 2, 2/12/2026)
+-- ===========================================================================
+-- Medido en navegador el 2/12/2026: tras cambiar la clave desde /seguridad,
+-- GoTrue borra las sesiones, pero el access token ya emitido sigue valiendo
+-- hasta vencer (1 h) y la pantalla abierta siguió leyendo 75 s: `acceso_ok()`
+-- solo miraba `acceso_sesiones` y `vincular_equipo` la renueva. Ahora un
+-- trigger anota cuándo cambió la clave y `acceso_token_cerrado()` compara el
+-- `iat` del token contra esa fecha.
+select pg_temp.como_postgres();
+select set_config('sbk.acceso_guardia_estricta', 'on', true);
+
+-- Las contraseñas de A y B que cambiaron (con permiso) en las secciones 2 y 9
+-- dejaron su fila; V, que nunca cambió la suya, no tiene.
+select pg_temp.esperar_escalar('(12) un cambio de contraseña autorizado deja su fila (A y B)',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id in ('ac000000-0000-0000-0000-00000000000a', 'ac000000-0000-0000-0000-00000000000b')$q$, '^2$');
+select pg_temp.esperar_escalar('(12) quien no cambió su contraseña no tiene fila (V)',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id = 'ac000000-0000-0000-0000-00000000000f'$q$, '^0$');
+
+-- Un cambio que la guardia RECHAZÓ no deja fila.
+select pg_temp.esperar('(12) V sin permiso: cambiar la contraseña = 42501 del trigger',
+  $q$update auth.users set encrypted_password = 'clave-v-rechazada' where id = 'ac000000-0000-0000-0000-00000000000f'$q$,
+  '^error 42501: La contraseña de una cuenta solo la cambia la cuenta de seguridad');
+select pg_temp.esperar_escalar('(12) el cambio rechazado por la guardia no registró nada',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id = 'ac000000-0000-0000-0000-00000000000f'$q$, '^0$');
+-- Escribir la MISMA contraseña no es un cambio.
+select pg_temp.esperar('(12) escribir la misma contraseña pasa',
+  $q$update auth.users set encrypted_password = encrypted_password where id = 'ac000000-0000-0000-0000-00000000000f'$q$, '^filas=1$');
+select pg_temp.esperar_escalar('(12) ... y tampoco registra nada',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id = 'ac000000-0000-0000-0000-00000000000f'$q$, '^0$');
+
+-- Crear un usuario (INSERT) no registra nada. Estas cuentas las usan las
+-- secciones 13 y 14.
+insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values
+  ('ac000000-0000-0000-0000-0000000000e1', 'acc-e1@sbk.test', jsonb_build_object('display_name', 'E1 (bloqueada)'), '{}'::jsonb),
+  ('ac000000-0000-0000-0000-0000000000e2', 'acc-e2@sbk.test', jsonb_build_object('display_name', 'E2 (tope)'),       '{}'::jsonb),
+  ('ac000000-0000-0000-0000-0000000000e3', 'acc-e3@sbk.test', jsonb_build_object('display_name', 'E3 (móvil)'),      '{}'::jsonb);
+select pg_temp.esperar_escalar('(12) crear un usuario no registra un cambio de clave',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id in ('ac000000-0000-0000-0000-0000000000e1', 'ac000000-0000-0000-0000-0000000000e2', 'ac000000-0000-0000-0000-0000000000e3')$q$, '^0$');
+update _base set n = (select count(*) from public.agents) where tabla = 'agents';
+
+-- Un usuario de auth sin fila en agents no puede registrarse (la fila depende
+-- de agents): el cambio de su clave pasa igual y no deja nada.
+insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values
+  ('ac000000-0000-0000-0000-0000000000e9', 'acc-e9@sbk.test', jsonb_build_object('display_name', 'E9 (sin perfil)'), '{}'::jsonb);
+delete from public.agents where id = 'ac000000-0000-0000-0000-0000000000e9';
+select pg_temp.esperar('(12) usuario sin fila en agents: cambiar su contraseña no falla',
+  $q$update auth.users set encrypted_password = 'clave-e9' where id = 'ac000000-0000-0000-0000-0000000000e9'$q$,
+  '^error 42501: La contraseña de una cuenta solo la cambia la cuenta de seguridad');
+-- (Sin fila en agents no hay permiso que dar: la guardia lo rechaza. Con el
+-- gancho apagado —como hace postgres en producción— pasa y no deja fila.)
+select set_config('sbk.acceso_guardia_estricta', 'off', true);
+select pg_temp.esperar('(12) ... y sin la guardia estricta pasa',
+  $q$update auth.users set encrypted_password = 'clave-e9' where id = 'ac000000-0000-0000-0000-0000000000e9'$q$, '^filas=1$');
+select pg_temp.esperar_escalar('(12) ... y no deja fila de clave cambiada (no hay agents a quien atarla)',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id = 'ac000000-0000-0000-0000-0000000000e9'$q$, '^0$');
+select set_config('sbk.acceso_guardia_estricta', 'on', true);
+
+-- La cuenta de seguridad cambia la suya (con su permiso) y queda registrada.
+select pg_temp.como_seg('ac000000-0000-0000-0000-00000000005e', 1);
+select pg_temp.esperar_escalar('(12) seguridad autoriza su propia clave',
+  $q$select (public.acceso_autorizar_cuenta('ac000000-0000-0000-0000-00000000005e', false, true) ->> 'campos')$q$, '^\["clave"\]$');
+select pg_temp.como_postgres();
+select pg_temp.esperar('(12) ... y la cambia',
+  $q$update auth.users set encrypted_password = 'clave-sg-nueva' where id = 'ac000000-0000-0000-0000-00000000005e'$q$, '^filas=1$');
+select pg_temp.esperar_escalar('(12) la cuenta de seguridad también queda registrada',
+  $q$select count(*)::text from public.acceso_claves_cambiadas where agent_id = 'ac000000-0000-0000-0000-00000000005e'$q$, '^1$');
+
+-- A: la fila de la clave de las secciones 2 y 9, con una fracción de segundo
+-- exacta. El truncado a segundo existe para que un inicio de sesión hecho en el
+-- MISMO segundo del cambio (el que hace la persona justo después) no nazca muerto.
+update public.acceso_claves_cambiadas set cambiada_en = date_trunc('second', now()) + interval '500 milliseconds'
+ where agent_id = 'ac000000-0000-0000-0000-00000000000a';
+select pg_temp.esperar_escalar('(12) la exigencia sigue encendida para estas pruebas', 'select exigir::text from public.acceso_config where id = 1', '^true$');
+
+create or replace function pg_temp.iat_hace(segundos int) returns text
+language sql as $$ select (floor(extract(epoch from now()))::bigint - segundos)::text $$;
+
+-- Token EMITIDO ANTES del cambio (hace 1 h), con exigencia encendida.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(3600));
+select pg_temp.ver('(12) exigir on: A con el token viejo no lee nada aunque su equipo siga aprobado', 'nada');
+select pg_temp.esperar_escalar('(12) acceso_token_cerrado() = true', 'select public.acceso_token_cerrado()::text', '^true$');
+select pg_temp.esperar_escalar('(12) acceso_ok() = false', 'select public.acceso_ok()::text', '^false$');
+select pg_temp.esperar_escalar('(12) estado_de_acceso(): sesion_cerrada, sin permiso ni código, con su rol y su sesión',
+  $q$select (e ->> 'permitido') || ',' || (e ->> 'motivo') || ',' || coalesce(e ->> 'codigo', 'sin-codigo') || ',' || (e ->> 'rol') || ',' || (e ->> 'session_id') || ',' || (e ->> 'exigir')
+       from (select public.estado_de_acceso() e) x$q$,
+  '^false,sesion_cerrada,sin-codigo,agent,ac5e0000-0000-0000-0000-000000000001,true$');
+select pg_temp.esperar('(12) agents_update_self afecta 0 filas con el token viejo',
+  $q$update public.agents set is_active = true where id = 'ac000000-0000-0000-0000-00000000000a'$q$, '^filas=0$');
+
+-- Con la exigencia APAGADA el cierre rige igual (como el bloqueo).
+select pg_temp.como_postgres();
+update public.acceso_config set exigir = false where id = 1;
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(3600));
+select pg_temp.ver('(12) exigir off: A con el token viejo tampoco lee nada', 'nada');
+select pg_temp.esperar_escalar('(12) exigir off: estado sesion_cerrada, permitido false',
+  $q$select (public.estado_de_acceso() ->> 'permitido') || ',' || (public.estado_de_acceso() ->> 'motivo') || ',' || (public.estado_de_acceso() ->> 'exigir')$q$,
+  '^false,sesion_cerrada,false$');
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001');
+select pg_temp.ver('(12) exigir off: el token nuevo entra', 'todo');
+select pg_temp.como_postgres();
+update public.acceso_config set exigir = true where id = 1;
+
+-- El token NUEVO (de un inicio de sesión posterior) entra.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(0));
+select pg_temp.ver('(12) un token emitido en el MISMO segundo del cambio entra (el truncado)', 'todo');
+select pg_temp.esperar_escalar('(12) ... y no está cerrado', 'select public.acceso_token_cerrado()::text', '^false$');
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(-5));
+select pg_temp.ver('(12) un token posterior entra', 'todo');
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(1));
+select pg_temp.ver('(12) un token emitido UN segundo antes del cambio ya está cerrado', 'nada');
+
+-- iat ausente o ilegible, CON fila: falla cerrado.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => 'ninguno');
+select pg_temp.ver('(12) sin iat y con fila de cambio: cerrado', 'nada');
+select pg_temp.esperar_escalar('(12) sin iat: acceso_token_cerrado() = true', 'select public.acceso_token_cerrado()::text', '^true$');
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => 'no-es-un-numero');
+select pg_temp.ver('(12) iat ilegible y con fila: cerrado (sin excepción)', 'nada');
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => '12abc');
+select pg_temp.ver('(12) iat mezclado con letras y con fila: cerrado', 'nada');
+
+-- SIN fila de cambio nada cambia, tenga el iat que tenga (o ninguno).
+select pg_temp.como('ac000000-0000-0000-0000-000000000051', 'ac5e0000-0000-0000-0000-000000000007', p_iat => '1000');
+select pg_temp.ver('(12) S sin fila de cambio y con un iat antiquísimo: entra', 'todo');
+select pg_temp.como('ac000000-0000-0000-0000-000000000051', 'ac5e0000-0000-0000-0000-000000000007', p_iat => 'ninguno');
+select pg_temp.ver('(12) S sin fila de cambio y sin iat: entra', 'todo');
+select pg_temp.como_anon();
+select pg_temp.esperar_escalar('(12) anon: acceso_ok() es false (sin excepción)', 'select public.acceso_ok()::text', '^false$');
+
+-- La forma VIEJA de los ajustes (request.jwt.claim.*) se lee igual.
+create or replace function pg_temp.como_viejo(p_sub uuid, p_sid text, p_iat text) returns void
+language plpgsql as $$
+begin
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  perform set_config('request.jwt.claim', '', true);
+  perform set_config('request.jwt.claim.sub', p_sub::text, true);
+  perform set_config('request.jwt.claim.session_id', p_sid, true);
+  perform set_config('request.jwt.claim.iat', p_iat, true);
+  perform pg_temp.olvidar();
+  execute 'set local role authenticated';
+end $$;
+select pg_temp.como_viejo('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', pg_temp.iat_hace(3600));
+select pg_temp.esperar_escalar('(12) ajustes viejos (request.jwt.claim.iat): token viejo cerrado', 'select public.acceso_token_cerrado()::text', '^true$');
+select pg_temp.ver('(12) ajustes viejos: token viejo no lee nada', 'nada');
+select pg_temp.como_viejo('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', pg_temp.iat_hace(0));
+select pg_temp.esperar_escalar('(12) ajustes viejos: token nuevo abierto', 'select public.acceso_token_cerrado()::text', '^false$');
+select pg_temp.ver('(12) ajustes viejos: token nuevo lee todo', 'todo');
+select pg_temp.como_postgres();
+select set_config('request.jwt.claim.session_id', '', true), set_config('request.jwt.claim.iat', '', true);
+
+-- es_seguridad() y la excepción de agents_select_self.
+select pg_temp.como_seg('ac000000-0000-0000-0000-00000000005e', 1, pg_temp.iat_hace(3600));
+select pg_temp.esperar_escalar('(12) seguridad con el token viejo: es_seguridad() = false', 'select public.es_seguridad()::text', '^false$');
+select pg_temp.esperar_escalar('(12) seguridad con el token viejo: acceso_panel() = 42501',
+  'select public.acceso_panel()::text', '^error 42501: Solo la cuenta de seguridad, con su segundo factor vigente, puede ver este panel');
+select pg_temp.esperar_escalar('(12) seguridad con el token viejo: ni su propia fila lee (la excepción de agents_select_self no vale)',
+  'select count(*)::text from public.agents', '^0$');
+select pg_temp.esperar_escalar('(12) seguridad con el token viejo: estado sesion_cerrada',
+  $q$select (public.estado_de_acceso() ->> 'permitido') || ',' || (public.estado_de_acceso() ->> 'motivo') || ',' || (public.estado_de_acceso() ->> 'rol')$q$,
+  '^false,sesion_cerrada,seguridad$');
+select pg_temp.como_seg('ac000000-0000-0000-0000-00000000005e', 1);
+select pg_temp.esperar_escalar('(12) seguridad con el token nuevo: es_seguridad() = true', 'select public.es_seguridad()::text', '^true$');
+select pg_temp.esperar_escalar('(12) seguridad con el token nuevo: lee su propia fila', 'select count(*)::text from public.agents', '^1$');
+
+-- ===========================================================================
+-- 13. vincular_equipo: cuenta bloqueada, tope de pedidos y aprobado «móvil»
+--     (T8, huecos 3, 4 y 9, 2/12/2026)
+-- ===========================================================================
+-- 13a. Una cuenta bloqueada no registra nada: ni equipo, ni sesión, ni evento.
+select pg_temp.como_postgres();
+insert into public.acceso_cuentas_bloqueadas (agent_id) values ('ac000000-0000-0000-0000-0000000000e1');
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) cuenta bloqueada: vincular devuelve cuenta_bloqueada, sin permiso ni código',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido') || ',' || coalesce(r ->> 'codigo', 'sin-codigo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f1', 'ac000000-0000-0000-0000-0000000000e1', 'hb-1', '{"kty":"EC"}'::jsonb, 'computadora', 'Chrome', 'Windows', '10.0.0.5') r) x$q$,
+  '^cuenta_bloqueada,false,sin-codigo$');
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) cuenta bloqueada: no se creó equipo, sesión ni evento',
+  $q$select ((select count(*) from public.acceso_equipos where huella = 'hb-1')
+           + (select count(*) from public.acceso_sesiones where session_id = 'ac5e0000-0000-0000-0000-0000000000f1')
+           + (select count(*) from public.acceso_eventos where agent_id = 'ac000000-0000-0000-0000-0000000000e1'))::text$q$, '^0$');
+
+-- 13b. Tope de 10 pedidos de equipo nuevo por persona en 24 h (con la exigencia ENCENDIDA).
+select pg_temp.como_postgres();
+insert into public.acceso_eventos (accion, agent_id, en)
+select 'equipo_nuevo', 'ac000000-0000-0000-0000-0000000000e2', now() - interval '2 hours' from generate_series(1, 10);
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) tope: el equipo 11 en 24 h = demasiados_pendientes, sin código y sin permiso (exigir on)',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido') || ',' || coalesce(r ->> 'codigo', 'sin-codigo') || ',' || (r ->> 'exigir')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f2', 'ac000000-0000-0000-0000-0000000000e2', 'ht-1', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^demasiados_pendientes,false,sin-codigo,true$');
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) tope: no creó equipo, sesión ni un evento más (siguen 10)',
+  $q$select ((select count(*) from public.acceso_equipos where huella = 'ht-1')
+           || ',' || (select count(*) from public.acceso_sesiones where session_id = 'ac5e0000-0000-0000-0000-0000000000f2')
+           || ',' || (select count(*) from public.acceso_eventos where accion = 'equipo_nuevo' and agent_id = 'ac000000-0000-0000-0000-0000000000e2'))::text$q$,
+  '^0,0,10$');
+
+-- Con la exigencia APAGADA nadie se queda fuera: `permitido` se conserva.
+update public.acceso_config set exigir = false where id = 1;
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) tope con la exigencia apagada: motivo demasiados_pendientes pero permitido true',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido') || ',' || coalesce(r ->> 'codigo', 'sin-codigo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f2', 'ac000000-0000-0000-0000-0000000000e2', 'ht-1', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^demasiados_pendientes,true,sin-codigo$');
+select pg_temp.como_postgres();
+update public.acceso_config set exigir = true where id = 1;
+
+-- Con 9 pedidos todavía entra (queda en 10); el siguiente ya no.
+delete from public.acceso_eventos where id = (select min(id) from public.acceso_eventos where accion = 'equipo_nuevo' and agent_id = 'ac000000-0000-0000-0000-0000000000e2');
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) con 9 pedidos en 24 h el décimo sí se crea',
+  $q$select (r ->> 'motivo') || ',' || ((r ->> 'codigo') is not null)::text
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f3', 'ac000000-0000-0000-0000-0000000000e2', 'ht-2', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^pendiente,true$');
+select pg_temp.esperar_escalar('(13) ... y el siguiente ya no',
+  $q$select (r ->> 'motivo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f4', 'ac000000-0000-0000-0000-0000000000e2', 'ht-3', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^demasiados_pendientes$');
+-- Los pedidos de hace más de 24 h no cuentan.
+select pg_temp.como_postgres();
+update public.acceso_eventos set en = now() - interval '25 hours' where accion = 'equipo_nuevo' and agent_id = 'ac000000-0000-0000-0000-0000000000e2';
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) los pedidos de hace 25 h no cuentan',
+  $q$select (r ->> 'motivo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f4', 'ac000000-0000-0000-0000-0000000000e2', 'ht-3', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^pendiente$');
+-- Una huella que YA existe no es un pedido nuevo: pasa aunque el tope esté lleno.
+select pg_temp.como_postgres();
+insert into public.acceso_eventos (accion, agent_id, en)
+select 'equipo_nuevo', 'ac000000-0000-0000-0000-0000000000e2', now() - interval '1 hour' from generate_series(1, 10);
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) un equipo que ya existe se sigue renovando con el tope lleno',
+  $q$select (r ->> 'motivo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f3', 'ac000000-0000-0000-0000-0000000000e2', 'ht-2', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^pendiente$');
+
+-- 13c. Un equipo APROBADO que se presenta como móvil: no cambia, y su sesión se corta.
+select pg_temp.como_postgres();
+insert into public.acceso_equipos (id, huella, llave_publica, codigo, estado, tipo, nombre, aprobado_en, pedido_por) values
+  ('ac0e0000-0000-0000-0000-0000000000b3', 'hm-1', '{}'::jsonb, 'FFFFFF', 'aprobado', 'computadora', 'PC Taller 2', now(), 'ac000000-0000-0000-0000-0000000000e3');
+insert into public.acceso_sesiones (session_id, equipo_id, agent_id, valido_hasta) values
+  ('ac5e0000-0000-0000-0000-0000000000f5', 'ac0e0000-0000-0000-0000-0000000000b3', 'ac000000-0000-0000-0000-0000000000e3', now() + interval '12 hours');
+select pg_temp.como('ac000000-0000-0000-0000-0000000000e3', 'ac5e0000-0000-0000-0000-0000000000f5');
+select pg_temp.ver('(13) E3 con su equipo aprobado entra', 'todo');
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) aprobado que se presenta como móvil: motivo movil, sin código y sin permiso (exigir on)',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido') || ',' || coalesce(r ->> 'codigo', 'sin-codigo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f5', 'ac000000-0000-0000-0000-0000000000e3', 'hm-1', '{"kty":"EC"}'::jsonb, 'movil', 'Chrome', 'Android', '10.0.0.7') r) x$q$,
+  '^movil,false,sin-codigo$');
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) el equipo sigue computadora y aprobado',
+  $q$select tipo || ',' || estado from public.acceso_equipos where huella = 'hm-1'$q$, '^computadora,aprobado$');
+select pg_temp.esperar_escalar('(13) su sesión quedó cortada (valido_hasta no pasa de ahora)',
+  $q$select (valido_hasta <= now())::text from public.acceso_sesiones where session_id = 'ac5e0000-0000-0000-0000-0000000000f5'$q$, '^true$');
+select pg_temp.esperar_escalar('(13) y quedó UN evento equipo_movil_detectado',
+  $q$select count(*)::text from public.acceso_eventos where accion = 'equipo_movil_detectado' and equipo_id = 'ac0e0000-0000-0000-0000-0000000000b3'$q$, '^1$');
+select pg_temp.como('ac000000-0000-0000-0000-0000000000e3', 'ac5e0000-0000-0000-0000-0000000000f5');
+select pg_temp.ver('(13) E3 ya no lee nada con esa sesión', 'nada');
+-- Otra vez el mismo día: sigue habiendo UN evento.
+select pg_temp.como_service();
+select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f5', 'ac000000-0000-0000-0000-0000000000e3', 'hm-1', '{"kty":"EC"}'::jsonb, 'movil', null, null, null);
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) el mismo día no repite el evento',
+  $q$select count(*)::text from public.acceso_eventos where accion = 'equipo_movil_detectado' and equipo_id = 'ac0e0000-0000-0000-0000-0000000000b3'$q$, '^1$');
+-- Al día siguiente sí deja otro.
+update public.acceso_eventos set en = now() - interval '2 days' where accion = 'equipo_movil_detectado' and equipo_id = 'ac0e0000-0000-0000-0000-0000000000b3';
+select pg_temp.como_service();
+select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f5', 'ac000000-0000-0000-0000-0000000000e3', 'hm-1', '{"kty":"EC"}'::jsonb, 'movil', null, null, null);
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) pasado un día deja otro evento',
+  $q$select count(*)::text from public.acceso_eventos where accion = 'equipo_movil_detectado' and equipo_id = 'ac0e0000-0000-0000-0000-0000000000b3'$q$, '^2$');
+-- Con la exigencia apagada, permitido.
+update public.acceso_config set exigir = false where id = 1;
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) aprobado como móvil con la exigencia apagada: motivo movil, permitido true',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f5', 'ac000000-0000-0000-0000-0000000000e3', 'hm-1', '{"kty":"EC"}'::jsonb, 'movil', null, null, null) r) x$q$,
+  '^movil,true$');
+select pg_temp.como_postgres();
+update public.acceso_config set exigir = true where id = 1;
+-- Al volver a presentarse como computadora entra sin intervención.
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) vuelve a presentarse como computadora: ok y permitido',
+  $q$select (r ->> 'motivo') || ',' || (r ->> 'permitido')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f5', 'ac000000-0000-0000-0000-0000000000e3', 'hm-1', '{"kty":"EC"}'::jsonb, 'computadora', null, null, null) r) x$q$,
+  '^ok,true$');
+select pg_temp.como('ac000000-0000-0000-0000-0000000000e3', 'ac5e0000-0000-0000-0000-0000000000f5');
+select pg_temp.ver('(13) ... y E3 lee todo otra vez', 'todo');
+-- Un equipo PENDIENTE que se presenta como móvil sigue quedando móvil (como hasta hoy).
+select pg_temp.como_postgres();
+insert into public.acceso_equipos (id, huella, llave_publica, codigo, estado, tipo, pedido_por) values
+  ('ac0e0000-0000-0000-0000-0000000000b4', 'hm-2', '{}'::jsonb, 'GGGGGG', 'pendiente', 'computadora', 'ac000000-0000-0000-0000-0000000000e3');
+select pg_temp.como_service();
+select pg_temp.esperar_escalar('(13) un pendiente que se presenta como móvil: motivo movil con su código',
+  $q$select (r ->> 'motivo') || ',' || coalesce(r ->> 'codigo', 'sin-codigo')
+       from (select public.vincular_equipo('ac5e0000-0000-0000-0000-0000000000f6', 'ac000000-0000-0000-0000-0000000000e3', 'hm-2', '{"kty":"EC"}'::jsonb, 'movil', null, null, null) r) x$q$,
+  '^movil,GGGGGG$');
+select pg_temp.como_postgres();
+select pg_temp.esperar_escalar('(13) ... y el equipo pendiente quedó tipo movil',
+  $q$select tipo || ',' || estado from public.acceso_equipos where huella = 'hm-2'$q$, '^movil,pendiente$');
+
+-- ===========================================================================
+-- 14. El historial del panel: 100 eventos que no son equipo_nuevo + 20 que sí
+--     (T8, hueco 10, 2/12/2026)
+-- ===========================================================================
+-- Un equipo nuevo por persona se puede repetir 10 veces al día: sin separarlos,
+-- quien lo provoque empuja fuera de las 100 filas las acciones que importan
+-- (aprobar, revocar, bloquear).
+select pg_temp.como_postgres();
+insert into public.acceso_eventos (accion, agent_id, en)
+select 'prueba_historial', 'ac000000-0000-0000-0000-00000000000a', now() - (i * interval '1 second') from generate_series(1, 150) i;
+-- Los equipo_nuevo, MÁS VIEJOS que todo lo demás: igual tienen que aparecer.
+insert into public.acceso_eventos (accion, agent_id, en)
+select 'equipo_nuevo', 'ac000000-0000-0000-0000-00000000000b', now() - interval '10 days' - (i * interval '1 minute') from generate_series(1, 40) i;
+select pg_temp.como_seg('ac000000-0000-0000-0000-00000000005e', 1);
+select pg_temp.esperar_escalar('(14) eventos: 120 en total (100 + 20)',
+  $q$select jsonb_array_length(public.acceso_panel() -> 'eventos')::text$q$, '^120$');
+select pg_temp.esperar_escalar('(14) eventos: 20 son equipo_nuevo y 100 no',
+  $q$select (count(*) filter (where e ->> 'accion' = 'equipo_nuevo'))::text || ',' || (count(*) filter (where e ->> 'accion' <> 'equipo_nuevo'))::text
+       from jsonb_array_elements(public.acceso_panel() -> 'eventos') e$q$,
+  '^20,100$');
+select pg_temp.esperar_escalar('(14) eventos: mezclados por fecha, el más nuevo primero',
+  $q$select (string_agg(e ->> 'id', ',' order by o) = string_agg(e ->> 'id', ',' order by (e ->> 'en')::timestamptz desc, (e ->> 'id')::bigint desc))::text
+       from jsonb_array_elements(public.acceso_panel() -> 'eventos') with ordinality t(e, o)$q$,
+  '^true$');
+
+-- ===========================================================================
+-- 15. D17 también cubre agents.full_name (T8, hueco 6, 2/12/2026)
+-- ===========================================================================
+-- `presupuestos-data.ts` mostraba `full_name` antes que `display_name`: quien
+-- pudiera cambiar su `full_name` (la RLS lo permitía) cambiaba cómo lo ve el
+-- resto sin pasar por /seguridad.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001');
+select pg_temp.esperar('(15) A: su propio full_name = 42501 del trigger',
+  $q$update public.agents set full_name = 'A editado' where id = 'ac000000-0000-0000-0000-00000000000a'$q$,
+  '^error 42501: El nombre visible de una cuenta no se cambia desde el CRM');
+select pg_temp.esperar('(15) A: re-escribir el MISMO full_name no es un cambio',
+  $q$update public.agents set full_name = full_name where id = 'ac000000-0000-0000-0000-00000000000a'$q$, '^filas=1$');
+select pg_temp.como('ac000000-0000-0000-0000-0000000000ad', 'ac5e0000-0000-0000-0000-000000000008');
+select pg_temp.esperar('(15) AD: el full_name de B = 42501 del trigger',
+  $q$update public.agents set full_name = 'B editado' where id = 'ac000000-0000-0000-0000-00000000000b'$q$,
+  '^error 42501: El nombre visible de una cuenta no se cambia desde el CRM');
+select pg_temp.como_service();
+select pg_temp.esperar('(15) service_role cambia un full_name',
+  $q$update public.agents set full_name = 'B desde seguridad' where id = 'ac000000-0000-0000-0000-00000000000b'$q$, '^filas=1$');
+select pg_temp.como_postgres();
+select pg_temp.esperar('(15) postgres cambia un full_name',
+  $q$update public.agents set full_name = 'B' where id = 'ac000000-0000-0000-0000-00000000000b'$q$, '^filas=1$');
+
+-- ===========================================================================
+-- 16. Las cinco políticas que dejaban a una sesión sin equipo tocar lo suyo
+--     (T8, hueco 11, 2/12/2026)
+-- ===========================================================================
+-- `notes_update/delete`, `ai_lessons_update/delete` y `stickers_delete` tenían
+-- una rama `agent_id = auth.uid()` (o `created_by`) sin pasar por is_agent():
+-- con la exigencia encendida y sin equipo, una sesión podía editar y borrar lo
+-- que había creado. Ahora todas exigen is_agent().
+select pg_temp.como_postgres();
+insert into public.notes (id, contact_id, agent_id, content) values
+  ('ac0a0000-0000-0000-0000-000000000001', 'ac0b0000-0000-0000-0000-000000000001', 'ac000000-0000-0000-0000-00000000000a', 'nota de A');
+insert into public.ai_lessons (id, scope, kind, content, created_by) values
+  ('ac0a0000-0000-0000-0000-000000000002', 'global', 'nota', 'lección de A', 'ac000000-0000-0000-0000-00000000000a');
+insert into public.stickers (id, storage_path, created_by) values
+  ('ac0a0000-0000-0000-0000-000000000003', 'stickers/acceso-por-equipo-prueba.webp', 'ac000000-0000-0000-0000-00000000000a');
+-- A con una sesión SIN equipo aprobado (la del equipo pendiente): nada de lo suyo.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000003');
+select pg_temp.esperar('(16) sin equipo: no edita sus notas (sin filtro de fila)', $q$update public.notes set content = 'editada' where id is not null$q$, '^filas=0$');
+select pg_temp.esperar('(16) sin equipo: no borra sus notas', $q$delete from public.notes where id is not null$q$, '^filas=0$');
+select pg_temp.esperar('(16) sin equipo: no edita sus lecciones', $q$update public.ai_lessons set content = 'editada' where id is not null$q$, '^filas=0$');
+select pg_temp.esperar('(16) sin equipo: no borra sus lecciones', $q$delete from public.ai_lessons where id is not null$q$, '^filas=0$');
+select pg_temp.esperar('(16) sin equipo: no borra sus stickers', $q$delete from public.stickers where id is not null$q$, '^filas=0$');
+-- Con el token cerrado por un cambio de clave tampoco.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001', p_iat => pg_temp.iat_hace(3600));
+select pg_temp.esperar('(16) token cerrado: no edita sus notas', $q$update public.notes set content = 'editada' where id is not null$q$, '^filas=0$');
+select pg_temp.esperar('(16) token cerrado: no borra sus stickers', $q$delete from public.stickers where id is not null$q$, '^filas=0$');
+-- Con su equipo aprobado sí toca lo SUYO.
+select pg_temp.como('ac000000-0000-0000-0000-00000000000a', 'ac5e0000-0000-0000-0000-000000000001');
+select pg_temp.esperar('(16) con equipo: edita su nota', $q$update public.notes set content = 'editada' where id = 'ac0a0000-0000-0000-0000-000000000001'$q$, '^filas=1$');
+select pg_temp.esperar('(16) con equipo: edita su lección', $q$update public.ai_lessons set content = 'editada' where id = 'ac0a0000-0000-0000-0000-000000000002'$q$, '^filas=1$');
+select pg_temp.esperar('(16) con equipo: borra su sticker', $q$delete from public.stickers where id = 'ac0a0000-0000-0000-0000-000000000003'$q$, '^filas=1$');
+select pg_temp.esperar('(16) con equipo: borra su lección', $q$delete from public.ai_lessons where id = 'ac0a0000-0000-0000-0000-000000000002'$q$, '^filas=1$');
+select pg_temp.esperar('(16) con equipo: borra su nota', $q$delete from public.notes where id = 'ac0a0000-0000-0000-0000-000000000001'$q$, '^filas=1$');
+-- La rama de supervisor/admin sigue: S edita y borra lo ajeno.
+select pg_temp.como_postgres();
+insert into public.notes (id, contact_id, agent_id, content) values
+  ('ac0a0000-0000-0000-0000-000000000004', 'ac0b0000-0000-0000-0000-000000000001', 'ac000000-0000-0000-0000-00000000000a', 'otra nota de A');
+select pg_temp.como('ac000000-0000-0000-0000-000000000051', 'ac5e0000-0000-0000-0000-000000000007');
+select pg_temp.esperar('(16) supervisor con equipo: edita la nota ajena', $q$update public.notes set content = 'de S' where id = 'ac0a0000-0000-0000-0000-000000000004'$q$, '^filas=1$');
+select pg_temp.esperar('(16) supervisor con equipo: borra la nota ajena', $q$delete from public.notes where id = 'ac0a0000-0000-0000-0000-000000000004'$q$, '^filas=1$');
+
+select pg_temp.como_postgres();
 
 -- ---------------------------------------------------------------------------
 -- Resultado

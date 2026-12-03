@@ -61,13 +61,14 @@ import { describe, expect, it } from "vitest";
 
 const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 
-// Las 58 funciones `security definer` conocidas (43 + las 15 de 20261202010000,
+// Las 60 funciones `security definer` conocidas (43 + las 17 de 20261202010000,
 // 2/12/2026, «El CRM solo abre en las computadoras del negocio»: acceso_ok,
 // acceso_rol, acceso_bloqueada_no_reparto (trigger sobre agents: nadie lo ejecuta),
 // es_seguridad, estado_de_acceso, acceso_estado_de, vincular_equipo,
 // acceso_panel, acceso_aprobar_equipo, acceso_renombrar_equipo,
 // acceso_revocar_equipo, acceso_exigir, acceso_bloquear_cuenta,
-// acceso_autorizar_cuenta y acceso_guardia_clave; todas con los dos revokes y su
+// acceso_autorizar_cuenta, acceso_guardia_clave y, por T8, acceso_token_cerrado y
+// acceso_registrar_clave_cambiada; todas con los dos revokes y su
 // grant explícito. `acceso_ok` y `acceso_rol` SÍ quedan ejecutable por anon, como is_agent():
 // la llaman desde políticas TO public. A diferencia de ellas NO entra a
 // LISTA_BLANCA de este guardián —que mira los revokes escritos— porque sí los
@@ -317,6 +318,13 @@ const FUNCIONES_SECURITY_DEFINER_CONOCIDAS = [
   "acceso_bloquear_cuenta",
   "acceso_autorizar_cuenta",
   "acceso_guardia_clave",
+  // T8 (2/12/2026, misma migración editada in situ): un token emitido antes de
+  // un cambio de contraseña deja de valer. `acceso_token_cerrado` la llaman
+  // `acceso_ok`/`es_seguridad`/`estado_de_acceso` y la política de `agents`
+  // (authenticated y service_role); `acceso_registrar_clave_cambiada` es trigger
+  // sobre auth.users y no la ejecuta nadie.
+  "acceso_token_cerrado",
+  "acceso_registrar_clave_cambiada",
 ].sort();
 
 const DIR_MIGRACIONES = path.resolve(__dirname, "../../supabase/migrations");

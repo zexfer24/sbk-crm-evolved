@@ -62,8 +62,9 @@
 --     `session_id` ya verificado por PostgREST. jsonb:
 --       {agent_id, session_id, rol, exigir, permitido, motivo, codigo, valido_hasta}
 --     `motivo` en: ok | sin_equipo | pendiente | revocado | movil | vencido |
---     cuenta_bloqueada | sesion_de_otro_equipo | demasiados_pendientes. Con la
---     exigencia apagada `permitido` es true pero `motivo` y `codigo` dicen la
+--     cuenta_bloqueada | sesion_de_otro_equipo | demasiados_pendientes |
+--     sesion_cerrada (T8: la contraseña cambió después de emitirse el token).
+--     Con la exigencia apagada `permitido` es true pero `motivo` y `codigo` dicen la
 --     situación REAL del equipo. `codigo` solo si el equipo no está aprobado
 --     (6 caracteres sin guion; el guion lo pone la interfaz). El rol
 --     `seguridad` da ok/permitido (no necesita equipo), salvo cuenta
@@ -81,7 +82,8 @@
 --                    aprobado_en, revocado_en; estado aprobado o revocado],
 --       cuentas     [{id, nombre, rol, en_reparto, bloqueada, chats_abiertos}],
 --       eventos     [{id, en, actor, actor_nombre, accion, equipo_id,
---                     equipo_nombre, agent_id, agent_nombre, detalle}] (100)
+--                     equipo_nombre, agent_id, agent_nombre, detalle}] (los 100 más
+--                     nuevos que NO son equipo_nuevo + los 20 más nuevos que sí)
 --   acceso_aprobar_equipo(p_equipo_id uuid, p_nombre text) -> jsonb (la fila
 --     del equipo sin la llave pública)
 --   acceso_renombrar_equipo(p_equipo_id uuid, p_nombre text) -> jsonb
@@ -93,6 +95,25 @@
 --     -> jsonb {agent_id, campos, vence_en}
 --   Errores de permiso: errcode 42501 y mensaje en español; destino
 --   inexistente P0002; entrada inválida 22023; D11 (exigir sin equipos) P0001.
+--
+--   7. Cierres de la revisión de seguridad y del recorrido en navegador (T8,
+--      2/12/2026; la migración no estaba aplicada en ningún servidor, así que se
+--      editó aquí y no en una migración nueva):
+--        · `acceso_claves_cambiadas` + `acceso_token_cerrado()`: cambiar una
+--          contraseña corta TAMBIÉN el token ya emitido (antes seguía leyendo
+--          hasta 1 h y `vincular_equipo` lo renovaba). Cierra `acceso_ok()`,
+--          `es_seguridad()`, la excepción de `agents_select_self` y deja el
+--          motivo `sesion_cerrada` en `estado_de_acceso()`.
+--        · `vincular_equipo`: una cuenta bloqueada no registra nada; tope de 10
+--          equipos nuevos por persona cada 24 h; un equipo APROBADO que se
+--          presenta como móvil ya no pierde su aprobación (solo se corta esa
+--          sesión).
+--        · `acceso_panel`: el historial no deja que `equipo_nuevo` empuje fuera
+--          las acciones que importan.
+--        · D17 cubre también `agents.full_name`.
+--        · `notes_update/delete`, `ai_lessons_update/delete` y `stickers_delete`
+--          exigen `is_agent()`: su rama «lo creé yo» ya no abre una sesión sin
+--          equipo.
 --
 -- ESTA MIGRACIÓN SE APLICA DENTRO DE UNA SOLA TRANSACCIÓN --
 -- `psql -1 -v ON_ERROR_STOP=1` -- mismo motivo que las anteriores: `set local
@@ -123,7 +144,7 @@ alter table public.agents
   check (role in ('agent', 'supervisor', 'admin', 'caja', 'seguridad'));
 
 -- ---------------------------------------------------------------------------
--- 2. Las seis tablas. RLS activa SIN políticas; solo service_role las toca
+-- 2. Las siete tablas. RLS activa SIN políticas; solo service_role las toca
 --    directo, el resto pasa por las RPC `security definer` de abajo.
 -- ---------------------------------------------------------------------------
 create table if not exists public.acceso_config (
@@ -227,6 +248,17 @@ create table if not exists public.acceso_eventos (
 
 create index if not exists acceso_eventos_en_idx on public.acceso_eventos (en desc, id desc);
 
+-- T8 (2/12/2026): cuándo cambió por última vez la contraseña de cada cuenta. La
+-- llena un trigger sobre `auth.users` (sección 12) y la lee `acceso_token_cerrado()`.
+-- Medido en navegador: tras cambiar la clave desde /seguridad, GoTrue borra las
+-- sesiones pero el access token ya emitido seguía valiendo hasta 1 h, y la
+-- pantalla abierta siguió leyendo 75 s. Una fila por cuenta (el último cambio);
+-- se borra con la cuenta.
+create table if not exists public.acceso_claves_cambiadas (
+  agent_id uuid primary key references public.agents (id) on delete cascade,
+  cambiada_en timestamptz not null
+);
+
 -- RLS activa y sin ninguna política; `revoke all` EXPLÍCITO (el `alter default
 -- privileges` de Supabase en `public` le da ALL a anon/authenticated/service_role
 -- a toda tabla nueva); grant solo a service_role.
@@ -236,6 +268,7 @@ alter table public.acceso_sesiones enable row level security;
 alter table public.acceso_cuentas_bloqueadas enable row level security;
 alter table public.acceso_permisos_clave enable row level security;
 alter table public.acceso_eventos enable row level security;
+alter table public.acceso_claves_cambiadas enable row level security;
 
 revoke all on table public.acceso_config from public, anon, authenticated;
 revoke all on table public.acceso_equipos from public, anon, authenticated;
@@ -243,6 +276,7 @@ revoke all on table public.acceso_sesiones from public, anon, authenticated;
 revoke all on table public.acceso_cuentas_bloqueadas from public, anon, authenticated;
 revoke all on table public.acceso_permisos_clave from public, anon, authenticated;
 revoke all on table public.acceso_eventos from public, anon, authenticated;
+revoke all on table public.acceso_claves_cambiadas from public, anon, authenticated;
 revoke all on sequence public.acceso_eventos_id_seq from public, anon, authenticated;
 
 grant select, insert, update, delete on table public.acceso_config to service_role;
@@ -251,6 +285,7 @@ grant select, insert, update, delete on table public.acceso_sesiones to service_
 grant select, insert, update, delete on table public.acceso_cuentas_bloqueadas to service_role;
 grant select, insert, update, delete on table public.acceso_permisos_clave to service_role;
 grant select, insert, update, delete on table public.acceso_eventos to service_role;
+grant select, insert, update, delete on table public.acceso_claves_cambiadas to service_role;
 grant usage, select on sequence public.acceso_eventos_id_seq to service_role;
 
 -- ---------------------------------------------------------------------------
@@ -291,6 +326,60 @@ grant usage, select on sequence public.acceso_eventos_id_seq to service_role;
 -- rol o equipo a mitad de transacción reinicia las dos variables con
 -- `set_config('sbk.acceso_clave', '', true)` y `set_config('sbk.acceso_valor',
 -- '', true)`.
+-- T8 (2/12/2026): ¿el token de esta sesión se emitió ANTES del último cambio de
+-- contraseña de la cuenta? Sin fila en `acceso_claves_cambiadas` (la cuenta
+-- nunca cambió su clave con esta migración puesta) nada cambia. Con fila, el
+-- `iat` del token tiene que ser igual o posterior al cambio; si falta o no se
+-- puede leer como número, se falla CERRADO (un token sin `iat` no es uno que
+-- GoTrue haya emitido).
+--
+-- La fecha se TRUNCA al segundo: el `iat` de un token son segundos enteros, y
+-- quien cambia su clave y entra otra vez en el MISMO segundo (los scripts, la
+-- persona que lo hace desde /seguridad y vuelve a iniciar sesión de inmediato)
+-- no puede nacer con el token ya cerrado. El costo: un token emitido en el
+-- mismo segundo, pero justo antes, sobrevive hasta que venza; es una
+-- ventana de menos de un segundo y la GoTrue ya borró esa sesión.
+--
+-- Lee las claims de las dos formas que PostgREST las deja (`request.jwt.claims`
+-- y los ajustes viejos `request.jwt.claim.*`), como `acceso_ok()`. El regex
+-- valida ANTES del cast: Postgres no garantiza el orden de evaluación de un AND.
+create or replace function public.acceso_token_cerrado()
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_cambiada timestamptz;
+  v_iat_txt text;
+begin
+  if v_uid is null then
+    return false;
+  end if;
+
+  select c.cambiada_en into v_cambiada from public.acceso_claves_cambiadas c where c.agent_id = v_uid;
+  if v_cambiada is null then
+    return false;
+  end if;
+
+  v_iat_txt := coalesce(auth.jwt() ->> 'iat', nullif(current_setting('request.jwt.claim.iat', true), ''));
+  if v_iat_txt is null or v_iat_txt !~ '^[0-9]{1,12}(\.[0-9]+)?$' then
+    return true;
+  end if;
+
+  return v_iat_txt::numeric < extract(epoch from date_trunc('second', v_cambiada));
+end;
+$$;
+
+comment on function public.acceso_token_cerrado() is
+  'true si el token de la sesión se emitió ANTES del último cambio de contraseña de la cuenta (T8, 2/12/2026): iat < cambiada_en truncada al segundo. Sin fila de cambio, false. Con fila y sin iat legible, true (falla cerrado). Security definer, parallel unsafe a propósito.';
+
+revoke execute on function public.acceso_token_cerrado() from public;
+revoke execute on function public.acceso_token_cerrado() from anon, authenticated;
+grant execute on function public.acceso_token_cerrado() to authenticated, service_role;
+
 create or replace function public.acceso_ok()
 returns boolean
 language plpgsql
@@ -307,6 +396,11 @@ begin
 
   if exists (select 1 from public.acceso_cuentas_bloqueadas b where b.agent_id = v_uid) then
     -- D6: el bloqueo rige aunque la exigencia esté apagada.
+    return false;
+  end if;
+  if public.acceso_token_cerrado() then
+    -- T8: la contraseña cambió después de emitirse este token. Rige también con
+    -- la exigencia apagada y ANTES de mirarla, igual que el bloqueo.
     return false;
   end if;
   if not coalesce((select c.exigir from public.acceso_config c where c.id = 1), false) then
@@ -333,7 +427,7 @@ end;
 $$;
 
 comment on function public.acceso_ok() is
-  'true si la sesión actual puede entrar al CRM (2/12/2026, D1): cuenta bloqueada -> false; exigencia apagada (acceso_config.exigir) -> true; encendida -> solo con una sesión vinculada a un equipo aprobado y vigente. Chequeo directo, SIN memoria: la usan las políticas de la fila propia de agents. Las políticas por fila pasan por acceso_rol(). Security definer, parallel unsafe a propósito.';
+  'true si la sesión actual puede entrar al CRM (2/12/2026, D1): cuenta bloqueada -> false; token emitido antes del último cambio de contraseña (acceso_token_cerrado, T8) -> false; exigencia apagada (acceso_config.exigir) -> true; encendida -> solo con una sesión vinculada a un equipo aprobado y vigente. Chequeo directo, SIN memoria: la usan las políticas de la fila propia de agents. Las políticas por fila pasan por acceso_rol(). Security definer, parallel unsafe a propósito.';
 
 -- Los dos revokes por firma y el grant. `anon` también: `agents_update_self` no
 -- lleva cláusula TO (corre `TO public`) y la evalúa con los privilegios del rol
@@ -440,11 +534,13 @@ $$;
 -- necesita para entrar a /seguridad desde cualquier sitio); los demás, solo si
 -- `acceso_ok()`. Con la exigencia encendida y sin equipo aprobado, un asesor ya
 -- no lee ni su propia fila: `fetchCurrentAgent` da null y las nueve rutas de
--- `/api` que usan service role responden 401/403 solas.
+-- `/api` que usan service role responden 401/403 solas. La excepción de la
+-- cuenta de seguridad NO vale con un token cerrado por un cambio de contraseña
+-- (T8): su pantalla abierta no puede seguir leyendo su fila.
 drop policy if exists "agents_select_self" on public.agents;
 create policy "agents_select_self" on public.agents
   for select to authenticated
-  using (id = auth.uid() and (role = 'seguridad' or public.acceso_ok()));
+  using (id = auth.uid() and ((role = 'seguridad' and not public.acceso_token_cerrado()) or public.acceso_ok()));
 
 -- Conserva `role <> 'caja'` (20261013010000) y el `with check` de
 -- 20260928050000; suma `role <> 'seguridad'` y `acceso_ok()` a los dos lados.
@@ -540,6 +636,13 @@ begin
     raise exception 'El nombre visible de una cuenta no se cambia desde el CRM (public.agents.display_name).'
       using errcode = 'insufficient_privilege';
   end if;
+  -- T8 (2/12/2026): `full_name` también. `presupuestos-data.ts` lo mostraba ANTES
+  -- que `display_name`, y la RLS dejaba a cada persona cambiar el suyo: así se
+  -- saltaba la regla del nombre sin pasar por /seguridad.
+  if new.full_name is distinct from old.full_name then
+    raise exception 'El nombre visible de una cuenta no se cambia desde el CRM (public.agents.full_name).'
+      using errcode = 'insufficient_privilege';
+  end if;
 
   if new.role is distinct from old.role then
     if not public.is_supervisor_or_admin() then
@@ -575,7 +678,7 @@ end;
 $$;
 
 comment on function public.enforce_agents_role_guard() is
-  'Trigger BEFORE UPDATE sobre public.agents (T7b, 28/9/2026; areas desde T2, 16/11/2026; seguridad y display_name desde T1 del acceso por equipo, 2/12/2026): un agente no se asciende solo. Rechaza cambiar el id; cambiar desde o hacia el rol seguridad y editar la fila de una cuenta seguridad (nadie desde el CRM); cambiar un display_name (D17); cambiar el rol o las áreas sin ser supervisor/admin; otorgar o quitar admin exige ser admin. postgres/supabase_admin/service_role pasan. SECURITY INVOKER a propósito (current_user debe ser el del llamador).';
+  'Trigger BEFORE UPDATE sobre public.agents (T7b, 28/9/2026; areas desde T2, 16/11/2026; seguridad y display_name desde T1 del acceso por equipo, 2/12/2026): un agente no se asciende solo. Rechaza cambiar el id; cambiar desde o hacia el rol seguridad y editar la fila de una cuenta seguridad (nadie desde el CRM); cambiar un display_name o un full_name (D17); cambiar el rol o las áreas sin ser supervisor/admin; otorgar o quitar admin exige ser admin. postgres/supabase_admin/service_role pasan. SECURITY INVOKER a propósito (current_user debe ser el del llamador).';
 
 drop trigger if exists agents_role_guard on public.agents;
 create trigger agents_role_guard
@@ -643,6 +746,11 @@ begin
     return false;
   end if;
   if not exists (select 1 from public.agents a where a.id = v_uid and a.role = 'seguridad') then
+    return false;
+  end if;
+  -- T8: un token emitido antes del último cambio de contraseña ya no es de
+  -- seguridad (la contraseña se cambió precisamente para sacarlo).
+  if public.acceso_token_cerrado() then
     return false;
   end if;
   if v_jwt ->> 'aal' is distinct from 'aal2' then
@@ -763,16 +871,27 @@ as $$
 declare
   v_sid_txt text := coalesce(auth.jwt() ->> 'session_id', nullif(current_setting('request.jwt.claim.session_id', true), ''));
   v_sid uuid;
+  v_estado jsonb;
 begin
   if v_sid_txt ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
     v_sid := v_sid_txt::uuid;
   end if;
-  return public.acceso_estado_de(auth.uid(), v_sid);
+  v_estado := public.acceso_estado_de(auth.uid(), v_sid);
+
+  -- T8: token emitido antes de un cambio de contraseña. No hay nada que vincular
+  -- ni un código que mostrar: la pantalla cierra la sesión local y manda a
+  -- /login. Una cuenta bloqueada sigue diciendo que está bloqueada.
+  if v_estado ->> 'motivo' is distinct from 'cuenta_bloqueada'
+     and v_estado ->> 'rol' is not null
+     and public.acceso_token_cerrado() then
+    return v_estado || jsonb_build_object('permitido', false, 'motivo', 'sesion_cerrada', 'codigo', null, 'valido_hasta', null);
+  end if;
+  return v_estado;
 end;
 $$;
 
 comment on function public.estado_de_acceso() is
-  '{agent_id, session_id, rol, exigir, permitido, motivo, codigo, valido_hasta} de la sesión actual (2/12/2026). Es también la fuente del session_id ya verificado por PostgREST. motivo: ok | sin_equipo | pendiente | revocado | movil | vencido | cuenta_bloqueada | sesion_de_otro_equipo | demasiados_pendientes.';
+  '{agent_id, session_id, rol, exigir, permitido, motivo, codigo, valido_hasta} de la sesión actual (2/12/2026). Es también la fuente del session_id ya verificado por PostgREST. motivo: ok | sin_equipo | pendiente | revocado | movil | vencido | cuenta_bloqueada | sesion_de_otro_equipo | demasiados_pendientes | sesion_cerrada.';
 
 revoke execute on function public.estado_de_acceso() from public;
 revoke execute on function public.estado_de_acceso() from anon, authenticated;
@@ -788,8 +907,15 @@ grant execute on function public.estado_de_acceso() to authenticated, service_ro
 --   · Una sesión queda atada al PRIMER equipo que la vinculó (D8): otra huella
 --     recibe `sesion_de_otro_equipo` y no cambia nada (ni siquiera crea el
 --     equipo nuevo).
---   · Un equipo que se presenta como `movil` queda `movil` y, si estaba
---     aprobado, vuelve a `pendiente` (D9: la base rechaza aprobarlo).
+--   · Un equipo PENDIENTE que se presenta como `movil` queda `movil` (D9: la
+--     base rechaza aprobarlo). Uno APROBADO que se presenta como móvil NO
+--     cambia (T8: un navegador en modo teléfono no puede dejar al negocio sin su
+--     computadora): no se vincula ni se renueva esa sesión y se anota el evento
+--     a lo sumo una vez al día. Al volver a presentarse como computadora entra
+--     sin intervención.
+--   · Una cuenta bloqueada no registra nada (T8). Cada persona puede pedir como
+--     mucho 10 equipos nuevos cada 24 h: pasado el tope no se crea equipo,
+--     evento ni sesión y el motivo es `demasiados_pendientes`.
 --   · Refresca `visto_en`/IP e inserta la sesión o le extiende `valido_hasta =
 --     now() + 12 h` (D8).
 --   · Purga sesiones vencidas hace más de 7 días y pendientes que nadie vio en
@@ -818,6 +944,8 @@ declare
   v_codigo text;
   v_intentos int := 0;
   v_pendientes int;
+  v_pedidos int;
+  v_exigir boolean;
   v_bytes bytea;
   v_pos int;
   v_b int;
@@ -837,6 +965,11 @@ begin
   if v_rol is null or v_rol = 'seguridad' then
     -- Sin fila en agents no hay a quién vincular; la cuenta de seguridad no
     -- necesita equipo (no se registra nada).
+    return public.acceso_estado_de(p_agent_id, p_session_id);
+  end if;
+  if exists (select 1 from public.acceso_cuentas_bloqueadas b where b.agent_id = p_agent_id) then
+    -- T8: una cuenta bloqueada no crea equipos, eventos ni sesiones: quien
+    -- tiene la clave de una cuenta bloqueada no puede llenar el panel de basura.
     return public.acceso_estado_de(p_agent_id, p_session_id);
   end if;
 
@@ -873,6 +1006,19 @@ begin
   end if;
 
   if v_equipo.id is null then
+    -- T8: tope de 10 equipos nuevos por persona cada 24 h. Con la huella nueva
+    -- cada vez, alguien con una clave válida podía generar equipos pendientes y
+    -- eventos sin límite (el tope de 5 pendientes solo recicla el más viejo).
+    -- Se cuentan los EVENTOS, que no se borran al reciclar. `permitido` lo sigue
+    -- decidiendo la exigencia: apagada, nadie se queda fuera por esto.
+    select count(*) into v_pedidos
+      from public.acceso_eventos ev
+     where ev.accion = 'equipo_nuevo' and ev.agent_id = p_agent_id and ev.en > now() - interval '24 hours';
+    if v_pedidos >= 10 then
+      return public.acceso_estado_de(p_agent_id, p_session_id)
+             || jsonb_build_object('motivo', 'demasiados_pendientes', 'codigo', null);
+    end if;
+
     -- Tope de 5 pendientes por persona: se elimina el más viejo, jamás se
     -- devuelve el equipo de otra huella.
     loop
@@ -930,11 +1076,34 @@ begin
     values (p_agent_id, 'equipo_nuevo', v_equipo.id, p_agent_id,
             jsonb_build_object('tipo', p_tipo, 'navegador', p_navegador, 'sistema', p_sistema));
   else
-    -- D9: quien se presenta como móvil queda móvil, y un móvil no está aprobado.
+    -- T8: un equipo APROBADO que hoy se presenta como móvil (DevTools en modo
+    -- teléfono, «ver como móvil») NO cambia de tipo ni de estado: antes pasaba a
+    -- pendiente y dejaba a todo el negocio sin su computadora. Solo se corta ESTA
+    -- sesión (no se vincula ni se renueva) y se deja un evento por equipo al día.
+    -- `permitido` lo decide la exigencia, como en el resto de los motivos.
+    if p_tipo = 'movil' and v_equipo.estado = 'aprobado' then
+      update public.acceso_sesiones
+         set valido_hasta = least(valido_hasta, now())
+       where session_id = p_session_id and equipo_id = v_equipo.id and agent_id = p_agent_id;
+      if not exists (
+        select 1 from public.acceso_eventos ev
+         where ev.accion = 'equipo_movil_detectado' and ev.equipo_id = v_equipo.id
+           and ev.en > now() - interval '1 day'
+      ) then
+        insert into public.acceso_eventos (actor, accion, equipo_id, agent_id, detalle)
+        values (p_agent_id, 'equipo_movil_detectado', v_equipo.id, p_agent_id,
+                jsonb_build_object('estado_anterior', v_equipo.estado, 'aprobado_se_conserva', true));
+      end if;
+      v_exigir := coalesce((select c.exigir from public.acceso_config c where c.id = 1), false);
+      return public.acceso_estado_de(p_agent_id, p_session_id)
+             || jsonb_build_object('motivo', 'movil', 'codigo', null, 'permitido', not v_exigir);
+    end if;
+
+    -- D9: quien se presenta como móvil queda móvil, y un móvil no está aprobado
+    -- (el aprobado salió arriba; acá solo llega un pendiente o un revocado).
     if p_tipo = 'movil' and v_equipo.tipo <> 'movil' then
       update public.acceso_equipos
-         set tipo = 'movil',
-             estado = case when estado = 'aprobado' then 'pendiente' else estado end
+         set tipo = 'movil'
        where id = v_equipo.id;
       insert into public.acceso_eventos (actor, accion, equipo_id, agent_id, detalle)
       values (p_agent_id, 'equipo_movil_detectado', v_equipo.id, p_agent_id,
@@ -1059,7 +1228,15 @@ begin
                  'agent_nombre', ag.display_name,
                  'detalle', ev.detalle)
                order by ev.en desc, ev.id desc)
-        from (select * from public.acceso_eventos order by en desc, id desc limit 100) ev
+        -- T8: los 100 más nuevos que NO son equipo_nuevo más los 20 más nuevos que
+        -- sí. Quien pida equipos nuevos una y otra vez (hasta 10 por día por
+        -- persona) no puede empujar fuera de las 100 filas lo que importa:
+        -- aprobar, revocar, bloquear, cambios de clave.
+        from (
+          (select * from public.acceso_eventos where accion <> 'equipo_nuevo' order by en desc, id desc limit 100)
+          union all
+          (select * from public.acceso_eventos where accion = 'equipo_nuevo' order by en desc, id desc limit 20)
+        ) ev
         left join public.agents aa on aa.id = ev.actor
         left join public.agents ag on ag.id = ev.agent_id
         left join public.acceso_equipos eq on eq.id = ev.equipo_id
@@ -1071,7 +1248,7 @@ end;
 $$;
 
 comment on function public.acceso_panel() is
-  'Todo lo que pinta /seguridad en una sola llamada (2/12/2026). Solo es_seguridad(). Claves: exigir, exigir_cambiado_en, sin_equipo_7d [{id,nombre}], pendientes [equipo + pedido_por_nombre/ultimo_agente_nombre], equipos [equipo + los tres nombres; aprobados y revocados], cuentas [{id,nombre,rol,en_reparto,bloqueada,chats_abiertos}], eventos (100, con nombres). Nunca devuelve llave_publica.';
+  'Todo lo que pinta /seguridad en una sola llamada (2/12/2026). Solo es_seguridad(). Claves: exigir, exigir_cambiado_en, sin_equipo_7d [{id,nombre}], pendientes [equipo + pedido_por_nombre/ultimo_agente_nombre], equipos [equipo + los tres nombres; aprobados y revocados], cuentas [{id,nombre,rol,en_reparto,bloqueada,chats_abiertos}], eventos (los 100 más nuevos que no son equipo_nuevo + los 20 más nuevos que sí, con nombres). Nunca devuelve llave_publica.';
 
 revoke execute on function public.acceso_panel() from public;
 revoke execute on function public.acceso_panel() from anon, authenticated;
@@ -1431,6 +1608,73 @@ create trigger acceso_guardia_clave
   when (old.encrypted_password is distinct from new.encrypted_password)
   execute function public.acceso_guardia_clave();
 
+-- T8 (2/12/2026): la contraseña CAMBIÓ de verdad. Trigger AFTER aparte: solo
+-- corre si el BEFORE de arriba NO rechazó el cambio (un rechazo aborta antes de
+-- llegar aquí), y se dispara con cualquier autor, `postgres` incluido. Un INSERT
+-- (alta de usuario) no cuenta, y reescribir el mismo valor tampoco (`when`).
+-- Solo registra a quien tiene fila en `agents` (la tabla depende de ella).
+-- `acceso_token_cerrado()` compara contra esta fecha el `iat` de cada token.
+create or replace function public.acceso_registrar_clave_cambiada()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.acceso_claves_cambiadas (agent_id, cambiada_en)
+  select a.id, now() from public.agents a where a.id = new.id
+  on conflict (agent_id) do update set cambiada_en = excluded.cambiada_en;
+  return new;
+end;
+$$;
+
+comment on function public.acceso_registrar_clave_cambiada() is
+  'Trigger AFTER UPDATE OF encrypted_password sobre auth.users (T8, 2/12/2026): anota cuándo cambió la contraseña de una cuenta con fila en agents, para que acceso_token_cerrado() cierre los tokens ya emitidos. Sin grant a nadie.';
+
+revoke execute on function public.acceso_registrar_clave_cambiada() from public;
+revoke execute on function public.acceso_registrar_clave_cambiada() from anon, authenticated;
+
+drop trigger if exists acceso_registrar_clave_cambiada on auth.users;
+create trigger acceso_registrar_clave_cambiada
+  after update of encrypted_password on auth.users
+  for each row
+  when (old.encrypted_password is distinct from new.encrypted_password)
+  execute function public.acceso_registrar_clave_cambiada();
+
+-- ---------------------------------------------------------------------------
+-- 13. Cinco políticas que dejaban a una sesión sin equipo tocar lo suyo (T8)
+-- ---------------------------------------------------------------------------
+-- Cada una tenía una rama «lo creé yo» (`agent_id = auth.uid()` o `created_by =
+-- auth.uid()`) sin pasar por `is_agent()`: con la exigencia encendida y sin
+-- equipo aprobado, una sesión editaba y borraba lo suyo. La condición de antes
+-- queda tal cual, envuelta en `is_agent() and (...)`.
+drop policy if exists "notes_update" on public.notes;
+create policy "notes_update" on public.notes
+  for update
+  using (public.is_agent() and (agent_id = auth.uid() or public.is_supervisor_or_admin()))
+  with check (public.is_agent() and (agent_id = auth.uid() or public.is_supervisor_or_admin()));
+
+drop policy if exists "notes_delete" on public.notes;
+create policy "notes_delete" on public.notes
+  for delete
+  using (public.is_agent() and (agent_id = auth.uid() or public.is_supervisor_or_admin()));
+
+drop policy if exists "ai_lessons_update" on public.ai_lessons;
+create policy "ai_lessons_update" on public.ai_lessons
+  for update
+  using (public.is_agent() and (public.is_supervisor_or_admin() or created_by = auth.uid()))
+  with check (public.is_agent() and (public.is_supervisor_or_admin() or created_by = auth.uid()));
+
+drop policy if exists "ai_lessons_delete" on public.ai_lessons;
+create policy "ai_lessons_delete" on public.ai_lessons
+  for delete
+  using (public.is_agent() and (public.is_supervisor_or_admin() or created_by = auth.uid()));
+
+drop policy if exists "stickers_delete" on public.stickers;
+create policy "stickers_delete" on public.stickers
+  for delete
+  using (public.is_agent() and (created_by = auth.uid() or public.is_supervisor_or_admin()));
+
 -- ---------------------------------------------------------------------------
 -- Autoverificación contra el catálogo real
 -- ---------------------------------------------------------------------------
@@ -1447,9 +1691,9 @@ begin
     raise exception '20261202010000: agents_role_check no admite ''seguridad''';
   end if;
 
-  -- Las seis tablas: RLS activa, ninguna política, nada a anon/authenticated,
+  -- Las siete tablas: RLS activa, ninguna política, nada a anon/authenticated,
   -- todo a service_role.
-  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos']
+  foreach t in array array['acceso_config', 'acceso_equipos', 'acceso_sesiones', 'acceso_cuentas_bloqueadas', 'acceso_permisos_clave', 'acceso_eventos', 'acceso_claves_cambiadas']
   loop
     if not (select relrowsecurity from pg_class where oid = ('public.' || t)::regclass) then
       raise exception '20261202010000: public.% no tiene RLS activa', t;
@@ -1486,7 +1730,8 @@ begin
     'public.acceso_renombrar_equipo(uuid, text)', 'public.acceso_revocar_equipo(uuid)',
     'public.acceso_exigir(boolean)', 'public.acceso_bloquear_cuenta(uuid, boolean)',
     'public.acceso_autorizar_cuenta(uuid, boolean, boolean)', 'public.acceso_guardia_clave()',
-    'public.acceso_bloqueada_no_reparto()'
+    'public.acceso_bloqueada_no_reparto()', 'public.acceso_token_cerrado()',
+    'public.acceso_registrar_clave_cambiada()'
   ]
   loop
     if not (select prosecdef from pg_proc where oid = f::regprocedure) then
@@ -1505,7 +1750,8 @@ begin
   if has_function_privilege('authenticated', 'public.vincular_equipo(uuid, uuid, text, jsonb, text, text, text, text)'::regprocedure, 'EXECUTE')
      or has_function_privilege('authenticated', 'public.acceso_estado_de(uuid, uuid)'::regprocedure, 'EXECUTE')
      or has_function_privilege('authenticated', 'public.acceso_guardia_clave()'::regprocedure, 'EXECUTE')
-     or has_function_privilege('authenticated', 'public.acceso_bloqueada_no_reparto()'::regprocedure, 'EXECUTE') then
+     or has_function_privilege('authenticated', 'public.acceso_bloqueada_no_reparto()'::regprocedure, 'EXECUTE')
+     or has_function_privilege('authenticated', 'public.acceso_registrar_clave_cambiada()'::regprocedure, 'EXECUTE') then
     raise exception '20261202010000: authenticated no debe ejecutar vincular_equipo, acceso_estado_de ni acceso_guardia_clave';
   end if;
   if not has_function_privilege('authenticated', 'public.acceso_panel()'::regprocedure, 'EXECUTE')
@@ -1536,8 +1782,9 @@ begin
      where polrelid = 'public.agents'::regclass and polname = 'agents_select_self'
        and pg_get_expr(polqual, polrelid) like '%acceso_ok%'
        and pg_get_expr(polqual, polrelid) like '%seguridad%'
+       and pg_get_expr(polqual, polrelid) like '%acceso_token_cerrado%'
   ) then
-    raise exception '20261202010000: agents_select_self debía llevar acceso_ok() y la excepción de seguridad';
+    raise exception '20261202010000: agents_select_self debía llevar acceso_ok(), la excepción de seguridad y acceso_token_cerrado()';
   end if;
   if not exists (
     select 1 from pg_policy
@@ -1584,6 +1831,25 @@ begin
   ) then
     raise exception '20261202010000: falta el trigger acceso_guardia_clave sobre auth.users';
   end if;
+  if not exists (
+    select 1 from pg_trigger
+     where tgrelid = 'auth.users'::regclass and tgname = 'acceso_registrar_clave_cambiada' and not tgisinternal
+  ) then
+    raise exception '20261202010000: falta el trigger acceso_registrar_clave_cambiada sobre auth.users';
+  end if;
+
+  -- Las cinco políticas de T8 exigen is_agent() en el using (y en el with check si lo tienen).
+  foreach f in array array['notes.notes_update', 'notes.notes_delete', 'ai_lessons.ai_lessons_update', 'ai_lessons.ai_lessons_delete', 'stickers.stickers_delete']
+  loop
+    if not exists (
+      select 1 from pg_policy
+       where polrelid = ('public.' || split_part(f, '.', 1))::regclass and polname = split_part(f, '.', 2)
+         and pg_get_expr(polqual, polrelid) like '%is_agent%'
+         and (polwithcheck is null or pg_get_expr(polwithcheck, polrelid) like '%is_agent%')
+    ) then
+      raise exception '20261202010000: la política % debía exigir is_agent()', f;
+    end if;
+  end loop;
 
   raise notice '20261202010000: autoverificación del acceso por equipo correcta.';
 end

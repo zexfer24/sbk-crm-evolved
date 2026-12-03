@@ -34,6 +34,29 @@ export type Database = {
   }
   public: {
     Tables: {
+      acceso_claves_cambiadas: {
+        Row: {
+          agent_id: string
+          cambiada_en: string
+        }
+        Insert: {
+          agent_id: string
+          cambiada_en: string
+        }
+        Update: {
+          agent_id?: string
+          cambiada_en?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceso_claves_cambiadas_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: true
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       acceso_config: {
         Row: {
           // T1 (2/12/2026, migración 20261202010000): acceso por equipo. RLS activa SIN políticas;
@@ -2820,6 +2843,7 @@ export type Database = {
       acceso_estado_de: { Args: { p_agent_id: string; p_session_id: string }; Returns: Json }
       acceso_exigir: { Args: { p_exigir: boolean }; Returns: Json }
       acceso_ok: { Args: never; Returns: boolean }
+      acceso_token_cerrado: { Args: never; Returns: boolean }
       acceso_panel: { Args: never; Returns: Json }
       acceso_renombrar_equipo: { Args: { p_equipo_id: string; p_nombre: string }; Returns: Json }
       acceso_revocar_equipo: { Args: { p_equipo_id: string }; Returns: Json }
