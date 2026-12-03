@@ -17,7 +17,8 @@
 --      `security definer`) USAGE sobre `liminal`, SELECT sobre esas vistas y
 --      EXECUTE sobre TODAS las sobrecargas de las dos funciones de `liminal`.
 --   3. Les quita todo a `public`, `anon` y `authenticated` sobre esas vistas
---      y sobre `safact`, `saitemfac` y `ssusrs` (las que existan): quien las lea
+--      y sobre `safact`, `saitemfac`, `ssusrs` y `esperas_crm_seguimiento` (las que
+--      existan): quien las lea
 --      ve TODAS las ventas y sus márgenes. El CRM las lee solo por las funciones.
 --      `ventas_por_producto_modulo` (la que se le pide a LiminalReplicant para los
 --      productos por pestaña) se trata igual si ya existe; si no, se avisa.
@@ -44,7 +45,10 @@ declare
   v_vistas text[] := array['venta_diaria_detalle', 'venta_diaria', 'ventas_por_documento',
                            'ventas_por_producto', 'pedidos_crm_estado', 'esperas_crm_productos'];
   v_opcionales text[] := array['ventas_por_producto_modulo'];
-  v_tablas text[] := array['safact', 'saitemfac', 'ssusrs'];
+  -- `esperas_crm_seguimiento` (la vista que alimenta a las dos de pedidos) quedó fuera del
+  -- cierre en la primera versión (3/12/2026, revisión de seguridad): se cierra igual que las
+  -- tablas base, SI existe. No se exige que exista y `postgres` no necesita leerla.
+  v_tablas text[] := array['safact', 'saitemfac', 'ssusrs', 'esperas_crm_seguimiento'];
   v_n text;
   v_rel regclass;
   v_fun text;

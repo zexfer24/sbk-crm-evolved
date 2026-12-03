@@ -6,9 +6,15 @@
 --
 --   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-verificacion.sql
 --
+-- CÓRRELA COMO `postgres`, NUNCA COMO SUPERUSUARIO (revisión de seguridad, 3/12/2026): un
+-- superusuario lee todo y se salta los permisos, así que el bloque C diría «todo bien»
+-- aunque `postgres` (el rol con el que corren las funciones) no pudiera leer una vista. El
+-- bloque 0 imprime con qué rol corre.
+--
 -- Cada bloque dice al final qué leer. No imprime datos de clientes (ni nombres,
 -- ni cédulas, ni teléfonos): solo códigos de usuario/estación, fechas y montos.
 --
+--   0. El rol con el que corre (debe ser `postgres`, sin `rolsuper`).
 --   A. Cuadre: online + tienda + por clasificar contra `venta_diaria`, últimos 30 días.
 --   B. Los documentos (`ventas_por_documento`) sumados por día contra
 --      `venta_diaria_detalle`, en base, total y divisa.
@@ -17,7 +23,10 @@
 --   D. Razones venta_base/venta_divisa y venta_total/venta_divisa contra la tasa
 --      del día (`exchange_rates.usd_to_ves`): dice si la divisa es con o sin IVA.
 --   E. Facturas ligadas a más de un borrador (el reenvío de un pedido).
---   F. Tiempo de `facturado_totales` a 30 y 365 días (`explain analyze`).
+--   F. Tiempo de las funciones de gerencia (`facturado_totales`, `facturado_online`,
+--      `facturado_tienda`, `facturado_productos`, `facturado_pedidos`) a 30 y 365 días y de
+--      `facturado_alertas` (`explain analyze`, como supervisor).
+--   G. Documentos de los últimos 30 días con `divisa` nula.
 -- ============================================================================
 \set ON_ERROR_STOP on
 \pset null '(null)'
@@ -25,6 +34,12 @@
 
 begin transaction read only;
 set local timezone = 'America/Caracas';
+
+\echo
+\echo '== 0. Rol con el que corre =='
+\echo 'Leer: `usuario` = postgres y `superusuario` = false. Con un superusuario el bloque C no prueba nada.'
+select current_user as usuario,
+       (select r.rolsuper from pg_roles r where r.rolname = current_user) as superusuario;
 
 \echo
 \echo '== A. Cuadre: los tres módulos contra venta_diaria (últimos 30 días) =='
@@ -156,14 +171,53 @@ select count(*) as facturas_con_varios_borradores,
   ) x;
 
 \echo
-\echo '== F. Tiempo de facturado_totales (como supervisor, con RLS y todo) =='
-\echo 'Leer: `Execution Time` de cada uno; a 365 días debe quedar muy por debajo del statement_timeout de authenticated (8 s).'
-select set_config('request.jwt.claim.sub', (select id::text from public.agents where role in ('supervisor', 'admin') order by id limit 1), true);
+\echo '== F. Tiempo de las funciones de gerencia (como supervisor, con RLS y todo) =='
+\echo 'Leer: `Execution Time` de cada una; a 365 días deben quedar muy por debajo del statement_timeout de authenticated (8 s).'
+-- `\gset` guarda el id del supervisor en una variable de psql y no imprime nada: el UUID de una
+-- persona no debe salir en la salida de esta verificación (3/12/2026).
+select set_config('request.jwt.claim.sub', (select id::text from public.agents where role in ('supervisor', 'admin') order by id limit 1), true) as _sub \gset
 set local role authenticated;
+\echo '-- facturado_totales, 30 días'
 explain (analyze, buffers, costs off, timing off)
   select public.facturado_totales(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_totales, 365 días'
 explain (analyze, buffers, costs off, timing off)
   select public.facturado_totales(((now() at time zone 'America/Caracas')::date - 364), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_online, 30 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_online(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_online, 365 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_online(((now() at time zone 'America/Caracas')::date - 364), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_tienda, 30 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_tienda(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_tienda, 365 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_tienda(((now() at time zone 'America/Caracas')::date - 364), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_productos, 30 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_productos(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_productos, 365 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_productos(((now() at time zone 'America/Caracas')::date - 364), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_pedidos, 30 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_pedidos(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_pedidos, 365 días'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_pedidos(((now() at time zone 'America/Caracas')::date - 364), ((now() at time zone 'America/Caracas')::date + 1));
+\echo '-- facturado_alertas'
+explain (analyze, buffers, costs off, timing off)
+  select public.facturado_alertas();
 reset role;
+
+\echo
+\echo '== G. Documentos de los últimos 30 días con divisa nula =='
+\echo 'Leer: `con_divisa_nula` debe ser 0. Si hay, la divisa y la meta en divisa salen más bajas de lo real (esos documentos suman base pero no suman divisa).'
+select count(*) as documentos,
+       count(*) filter (where f.divisa is null) as con_divisa_nula,
+       coalesce(sum(f.base) filter (where f.divisa is null), 0) as base_sin_divisa
+  from public.facturado_documentos(((now() at time zone 'America/Caracas')::date - 29), ((now() at time zone 'America/Caracas')::date + 1)) f;
 
 rollback;

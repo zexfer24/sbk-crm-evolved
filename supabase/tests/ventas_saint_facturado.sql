@@ -283,6 +283,8 @@ create table public.fx_renglones (
   numdoc int not null, coditem text not null, descrip text, cantidad numeric, venta_neta numeric, costo numeric
 );
 create table public.fx_ajuste_diaria (dia date, canal text, venta_base numeric);
+-- Días que `venta_diaria` NO trae aunque el detalle sí (C4: la vista diaria vacía con detalle).
+create table public.fx_oculta_diaria (dia date primary key);
 create table public.fx_esperas (
   borrador_id uuid primary key, numero_espera int, estado_espera text, factura_numero text, facturada_en timestamp,
   facturada_por text, nombre_facturador text, codesta_factura text, tipo_facturacion text,
@@ -324,6 +326,7 @@ create view public.venta_diaria as
       union all
       select a.dia, a.canal, 0, 0, a.venta_base, 0, 0, 0 from public.fx_ajuste_diaria a
     ) x
+   where not exists (select 1 from public.fx_oculta_diaria o where o.dia = x.dia)
    group by x.dia, x.canal;
 
 create view public.ventas_por_producto as
@@ -353,7 +356,7 @@ create view public.esperas_crm_productos as
 grant select on public.ventas_por_documento, public.venta_diaria_detalle, public.venta_diaria, public.ventas_por_producto,
                 public.pedidos_crm_estado, public.esperas_crm_productos to postgres;
 grant select, insert, update, delete on public.fx_usuarios, public.fx_documentos, public.fx_renglones,
-                public.fx_ajuste_diaria, public.fx_esperas, public.fx_espera_renglones to postgres;
+                public.fx_ajuste_diaria, public.fx_oculta_diaria, public.fx_esperas, public.fx_espera_renglones to postgres;
 
 -- Las dos funciones de `liminal` que las vistas reales llaman (de mentira aquí).
 create function liminal.ventas_cfg() returns int language sql as $$ select 1 $$;
@@ -632,9 +635,22 @@ delete from public.fx_ajuste_diaria;
 select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 -- sin filas en venta_diaria
 select pg_temp.esperar('cuadre sin filas', pg_temp.llamar('t_vacio', $q$select public.facturado_totales('2026-12-20', '2026-12-21')$q$), '^ok$');
-select pg_temp.q('cuadre sin filas: diaria null', 't_vacio', '$.cuadre.diaria', 'null');
-select pg_temp.q('cuadre sin filas: diferencia null', 't_vacio', '$.cuadre.diferencia', 'null');
+-- C4 (3/12/2026): sin filas en la vista diaria NI en el detalle no hay nada que cuadrar:
+-- diaria 0 y diferencia 0 (antes salían null y la pantalla decía «sin datos de cuadre»).
+select pg_temp.q('C4 cuadre sin filas: diaria 0', 't_vacio', '$.cuadre.diaria', '0');
+select pg_temp.q('C4 cuadre sin filas: diferencia 0', 't_vacio', '$.cuadre.diferencia', '0');
 select pg_temp.q('cuadre sin filas: detalle 0', 't_vacio', '$.cuadre.detalle', '0');
+-- C4: el detalle tiene filas y la vista diaria no (el 4/12 oculto): diaria 0 y la diferencia REAL.
+select pg_temp.como(null);
+insert into public.fx_oculta_diaria values ('2026-12-04');
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
+select pg_temp.esperar('C4 detalle sin diaria', pg_temp.llamar('t_sin_diaria', $q$select public.facturado_totales('2026-12-04', '2026-12-05')$q$), '^ok$');
+select pg_temp.q('C4 detalle sin diaria: diaria 0, no null', 't_sin_diaria', '$.cuadre.diaria', '0');
+select pg_temp.q('C4 detalle sin diaria: detalle 450', 't_sin_diaria', '$.cuadre.detalle', '450');
+select pg_temp.q('C4 detalle sin diaria: la diferencia real (-450)', 't_sin_diaria', '$.cuadre.diferencia', '-450');
+select pg_temp.como(null);
+delete from public.fx_oculta_diaria;
+select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000b1');
 select pg_temp.q('módulo sin filas: base 0', 't_vacio', '$.modulos.online.base', '0');
 select pg_temp.q('módulo sin filas: divisa 0', 't_vacio', '$.modulos.online.divisa', '0');
 select pg_temp.q('módulo sin filas: facturas 0', 't_vacio', '$.modulos.online.facturas', '0');
@@ -681,12 +697,31 @@ select pg_temp.q('10 corte total facturas', 't_corte', '$.total.facturas', '6');
 select pg_temp.q('10 corte: el cuadre no se calcula (diaria)', 't_corte', '$.cuadre.diaria', 'null');
 select pg_temp.q('10 corte: el cuadre no se calcula (detalle)', 't_corte', '$.cuadre.detalle', 'null');
 select pg_temp.q('10 corte: el cuadre no se calcula (diferencia)', 't_corte', '$.cuadre.diferencia', 'null');
-select pg_temp.esperar('10 corte con varios días', pg_temp.llamar('t_corte_dias', $q$select public.facturado_totales('2026-12-02', '2026-12-05', '09:45:00')$q$), '^ok$');
--- hasta las 09:45: D2 (09:00 tienda 500, 10:00 online no), D3 (08:15 d1 100, 09:30 d2 200), D4 (09:00 d11 300)
-select pg_temp.q('10 corte varios días: online', 't_corte_dias', '$.modulos.online.base', '600');
-select pg_temp.q('10 corte varios días: tienda', 't_corte_dias', '$.modulos.tienda.base', '500');
-select pg_temp.q('10 corte varios días: grano día', 't_corte_dias', '$.grano', '"dia"');
-select pg_temp.q('10 corte varios días: serie del 3/12 sale del documento', 't_corte_dias', '$.serie[*] ? (@.clave == "2026-12-03").online', '300');
+-- C1 (3/12/2026): el corte corta SOLO el último día del rango (p_hasta - 1); los anteriores
+-- entran completos. Rango 2/12-4/12 (tres días), corte 09:45: el 2/12 y el 3/12 enteros, el 4/12
+-- hasta las 09:45 (solo el d11 de las 09:00; el d12 de las 10:00 queda fuera).
+select pg_temp.esperar('C1 corte con tres días', pg_temp.llamar('t_corte_dias', $q$select public.facturado_totales('2026-12-02', '2026-12-05', '09:45:00')$q$), '^ok$');
+select pg_temp.q('C1 tres días: online (100 + 350 + 300)', 't_corte_dias', '$.modulos.online.base', '750');
+select pg_temp.q('C1 tres días: tienda (500 + 515, el 4/12 cortado)', 't_corte_dias', '$.modulos.tienda.base', '1015');
+select pg_temp.q('C1 tres días: por_clasificar (solo el 3/12 entero)', 't_corte_dias', '$.modulos.por_clasificar.base', '60');
+select pg_temp.q('C1 tres días: total', 't_corte_dias', '$.total.base', '1825');
+select pg_temp.q('C1 tres días: grano día', 't_corte_dias', '$.grano', '"dia"');
+select pg_temp.q('C1 tres días: el 2/12 entero en la serie', 't_corte_dias', '$.serie[*] ? (@.clave == "2026-12-02").tienda', '500');
+select pg_temp.q('C1 tres días: el 3/12 entero en la serie', 't_corte_dias', '$.serie[*] ? (@.clave == "2026-12-03").online', '350');
+select pg_temp.q('C1 tres días: el 4/12 cortado en la serie (online)', 't_corte_dias', '$.serie[*] ? (@.clave == "2026-12-04").online', '300');
+select pg_temp.q('C1 tres días: el 4/12 cortado en la serie (sin el d12 de las 10:00)', 't_corte_dias', '$.serie[*] ? (@.clave == "2026-12-04").tienda', '0');
+select pg_temp.q('C1 tres días: el cuadre no se calcula', 't_corte_dias', '$.cuadre.diaria', 'null');
+-- C1: corte 00:00:00 excluye el último día entero y deja los anteriores completos.
+select pg_temp.esperar('C1 corte a las 00:00', pg_temp.llamar('t_corte_0', $q$select public.facturado_totales('2026-12-02', '2026-12-05', '00:00:00')$q$), '^ok$');
+select pg_temp.q('C1 corte 00:00: online (100 + 350)', 't_corte_0', '$.modulos.online.base', '450');
+select pg_temp.q('C1 corte 00:00: tienda (500 + 515)', 't_corte_0', '$.modulos.tienda.base', '1015');
+select pg_temp.q('C1 corte 00:00: el 4/12 vacío en la serie', 't_corte_0', '$.serie[*] ? (@.clave == "2026-12-04").online', '0');
+select pg_temp.q('C1 corte 00:00: el 3/12 entero en la serie', 't_corte_0', '$.serie[*] ? (@.clave == "2026-12-03").tienda', '515');
+-- Un solo día con corte 00:00: grano hora, todo en cero.
+select pg_temp.esperar('C1 un día con corte 00:00', pg_temp.llamar('t_corte_dia0', $q$select public.facturado_totales('2026-12-03', '2026-12-04', '00:00:00')$q$), '^ok$');
+select pg_temp.q('C1 un día con corte 00:00: total 0', 't_corte_dia0', '$.total.base', '0');
+select pg_temp.q('C1 un día con corte 00:00: grano hora', 't_corte_dia0', '$.grano', '"hora"');
+select pg_temp.q('C1 un día con corte 00:00: 24 tramos', 't_corte_dia0', '$.serie.size()', '24');
 
 -- Serie por día y por mes.
 select pg_temp.esperar('serie por día', pg_temp.llamar('t_dias', $q$select public.facturado_totales('2026-12-02', '2026-12-06')$q$), '^ok$');
@@ -1070,6 +1105,8 @@ select pg_temp.b(702, 'f7a00000-0000-0000-0000-0000000000a2', now() - interval '
 select pg_temp.b(951, 'f7a00000-0000-0000-0000-0000000000a1', now() - interval '10 minutes', 'creado');
 select pg_temp.b(952, 'f7a00000-0000-0000-0000-0000000000a1', '2026-09-10 09:00:00-04', 'creado');
 select pg_temp.b(953, 'f7a00000-0000-0000-0000-0000000000a1', '2026-09-10 10:00:00-04', 'creado');
+-- C3: facturada CON número de factura pero sin ningún renglón emparejado (el replicador no los envió).
+select pg_temp.b(954, 'f7a00000-0000-0000-0000-0000000000a1', '2026-09-10 10:30:00-04', 'creado');
 -- (5) Un borrador en error cuya espera sí existe (borrada por confirmar): es por_confirmar, no error.
 select pg_temp.b(801, 'f7a00000-0000-0000-0000-0000000000a1', '2026-09-10 11:00:00-04', 'error', p_error => 'Viejo error');
 select pg_temp.b(408, 'f7a00000-0000-0000-0000-0000000000a2', now() - interval '3 days', 'error', p_error => 'Sin cupo', p_origen_id => 'f7a00000-0000-0000-0000-0000000000e8');
@@ -1097,6 +1134,7 @@ insert into public.fx_esperas (borrador_id, numero_espera, estado_espera, factur
   (pg_temp.pid(951), 5002, 'en_espera', null, null, null, null, null),
   (pg_temp.pid(952), 5002, 'descartada', null, null, null, null, null),
   (pg_temp.pid(953), 5002, 'facturada', null, '2026-09-10 12:00', 'U1', 10, 0),
+  (pg_temp.pid(954), 5954, 'facturada', 'F-X54', '2026-09-10 12:30', 'U1', 10, 0),
   (pg_temp.pid(801), 5801, 'borrada_por_confirmar', null, null, null, null, null);
 
 select pg_temp.como('authenticated', 'f7a00000-0000-0000-0000-0000000000a1');
@@ -1142,6 +1180,18 @@ select pg_temp.q('15 S: error_al_crear es la 408', 'al_s', '$[3].filas[0].borrad
 select pg_temp.q('15 S: la fila de una alerta trae el contrato de pedido (error)', 'al_s', '$[3].filas[0].error_texto', '"Sin cupo"');
 select pg_temp.q('15 S: la fila de una alerta trae el contrato de pedido (asesor)', 'al_s', '$[0].filas[1].asesor', '"Beto Asesor"');
 
+-- C6 (3/12/2026): la espera de 10 minutos vale para TODO. La lista, el conteo «Con cambios»
+-- y la alerta dicen lo mismo: una factura de hace 9 minutos (407) todavía no cuenta diferencias
+-- (el replicador puede ir detrás con los renglones), una de hace 11 (414) sí.
+select pg_temp.esperar('C6 pedidos de los últimos días', pg_temp.llamar('pe_c6', $q$select public.facturado_pedidos(((now() at time zone 'America/Caracas')::date - 4), ((now() at time zone 'America/Caracas')::date + 2))$q$), '^ok$');
+select pg_temp.q('C6 la de hace 9 min: productos_con_diferencia 0 (407)', 'pe_c6', '$.filas[*] ? (@.borrador_id == "f7000000-0000-4000-8000-000000000407").productos_con_diferencia', '0');
+select pg_temp.q('C6 la de hace 11 min: productos_con_diferencia 1 (414)', 'pe_c6', '$.filas[*] ? (@.borrador_id == "f7000000-0000-4000-8000-000000000414").productos_con_diferencia', '1');
+select pg_temp.q('C6 la de hace 2 días conserva su 2 (406)', 'pe_c6', '$.filas[*] ? (@.borrador_id == "f7000000-0000-4000-8000-000000000406").productos_con_diferencia', '2');
+select pg_temp.q('C6 por_estado.con_diferencia no cuenta la de hace 9 min (406 y 414)', 'pe_c6', '$.por_estado.con_diferencia', '2');
+select pg_temp.esperar('C6 filtro con diferencias', pg_temp.llamar('pe_c6d', $q$select public.facturado_pedidos(((now() at time zone 'America/Caracas')::date - 4), ((now() at time zone 'America/Caracas')::date + 2), null, null, true)$q$), '^ok$');
+select pg_temp.q('C6 el filtro con diferencias tampoco trae la de hace 9 min', 'pe_c6d', '$.filas.size()', '2');
+select pg_temp.q('C6 el filtro con diferencias: sin la 407', 'pe_c6d', '$.filas[*] ? (@.borrador_id == "f7000000-0000-4000-8000-000000000407").estado', '"<ausente>"');
+
 -- 1. Un número de espera REUTILIZADO por SAINT: sin factura propia, los renglones de otra no se cuelan.
 select pg_temp.esperar('1 pedido en espera con numero_espera reutilizado', pg_temp.llamar('pp_951', $q$select public.facturado_pedido_productos('f7000000-0000-4000-8000-000000000951')$q$), '^ok$');
 select pg_temp.q('1 en espera: solo los ítems de su borrador', 'pp_951', '$.size()', '1');
@@ -1153,11 +1203,19 @@ select pg_temp.q('1 descartado: solo los ítems de su borrador', 'pp_952', '$.si
 select pg_temp.q('1 descartado: nada facturado', 'pp_952', '$[0].facturado', '0');
 select pg_temp.esperar('1 facturada sin número de factura', pg_temp.llamar('pp_953', $q$select public.facturado_pedido_productos('f7000000-0000-4000-8000-000000000953')$q$), '^ok$');
 select pg_temp.q('1 facturada sin número de factura: solo los ítems de su borrador', 'pp_953', '$.size()', '1');
-select pg_temp.q('1 facturada sin número de factura: nada facturado', 'pp_953', '$[0].facturado', '0');
+-- C3 (3/12/2026): una factura SIN renglones emparejados no dice «0 facturado» (la pantalla lo
+-- pintaba como «no se facturó»): dice null, «SAINT todavía no envió los productos». El pedido
+-- sin facturar sigue en 0.
+select pg_temp.q('C3 facturada sin número de factura: facturado null', 'pp_953', '$[0].facturado', 'null');
+select pg_temp.q('C3 facturada sin número de factura: pedido intacto', 'pp_953', '$[0].pedido', '1');
+select pg_temp.esperar('C3 facturada con número y sin renglones', pg_temp.llamar('pp_954', $q$select public.facturado_pedido_productos('f7000000-0000-4000-8000-000000000954')$q$), '^ok$');
+select pg_temp.q('C3 facturada con número y sin renglones: una línea', 'pp_954', '$.size()', '1');
+select pg_temp.q('C3 facturada con número y sin renglones: facturado null', 'pp_954', '$[0].facturado', 'null');
+select pg_temp.q('C3 facturada con número y sin renglones: pedido', 'pp_954', '$[0].pedido', '1');
 
 -- 5. Un borrador en error con su espera ya borrada por confirmar es por_confirmar (la espera existe).
 select pg_temp.esperar('5 pedidos del 10/9', pg_temp.llamar('pe_sep', $q$select public.facturado_pedidos('2026-09-10', '2026-09-11')$q$), '^ok$');
-select pg_temp.q('5 el 10/9 trae 3 pedidos (952, 953 y 801)', 'pe_sep', '$.filas.size()', '3');
+select pg_temp.q('5 el 10/9 trae 4 pedidos (952, 953, 954 y 801)', 'pe_sep', '$.filas.size()', '4');
 select pg_temp.q('5 error con espera borrada_por_confirmar -> por_confirmar (801)', 'pe_sep', '$.filas[*] ? (@.borrador_id == "f7000000-0000-4000-8000-000000000801").estado', '"por_confirmar"');
 select pg_temp.q('5 por_estado: ningún error ese día', 'pe_sep', '$.por_estado.error', '0');
 

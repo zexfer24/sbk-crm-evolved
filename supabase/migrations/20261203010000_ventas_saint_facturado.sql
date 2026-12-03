@@ -319,7 +319,14 @@ begin
              e.factura_numero::text as factura_numero,
              e.facturada_en::timestamptz as facturada_en,
              e.factura_monto::numeric as factura_monto,
-             coalesce(e.productos_con_diferencia, 0)::integer as productos_con_diferencia,
+             -- La espera de 10 minutos vale para TODO (C6, 3/12/2026): el replicador puede ir
+             -- unos minutos detrás con los renglones de la factura, y una diferencia vista antes
+             -- no es una diferencia. Aquí, y no solo en la alerta, para que la lista, el conteo
+             -- «Con cambios» y la alerta digan lo mismo.
+             case
+               when e.facturada_en::timestamptz > now() - interval '10 minutes' then 0
+               else coalesce(e.productos_con_diferencia, 0)
+             end::integer as productos_con_diferencia,
              coalesce(e.nombre_facturador, e.facturada_por)::text as facturado_por,
              b.items as items,
              b.nombre as nombre,
@@ -340,6 +347,8 @@ $$;
 -- ---------------------------------------------------------------------------
 -- 2. facturado_totales: módulos, serie, cuadre, por clasificar
 -- ---------------------------------------------------------------------------
+-- `p_corte` (C1, 3/12/2026) corta SOLO el último día del rango (`p_hasta - 1`): los días
+-- anteriores entran completos. Para un día es el corte de siempre.
 create or replace function public.facturado_totales(p_desde date, p_hasta date, p_corte time default null)
 returns jsonb
 language plpgsql
@@ -368,13 +377,18 @@ begin
   v_grano := case when v_dias = 1 then 'hora' when v_dias <= 92 then 'dia' else 'mes' end;
 
   with
-  -- Los documentos con hora, solo cuando hacen falta: la serie por hora o un corte.
+  -- Los documentos con hora, solo cuando hacen falta: la serie por hora o un corte. Se
+  -- piden SOLO del último día del rango (`p_hasta - 1`): con grano hora el rango ya es ese
+  -- día, y el corte solo recorta ese día (C1, 3/12/2026: el corte compara «hoy hasta las
+  -- 14:00» contra «el mismo tramo del día anterior»; los días anteriores del rango entran
+  -- completos desde la vista diaria, no a medias).
   docs as materialized (
     select d.fecha, d.tipo, d.modulo, d.estacion, d.usuario, d.base, d.iva, d.total, d.divisa
-      from public.facturado_documentos(p_desde, p_hasta) d
+      from public.facturado_documentos(p_hasta - 1, p_hasta) d
      where p_corte is not null or v_grano = 'hora'
   ),
-  -- La base de los resúmenes: la vista diaria detallada; con corte, los documentos.
+  -- La base de los resúmenes: la vista diaria detallada (con corte, hasta el penúltimo día)
+  -- y, con corte, los documentos del último día recortados.
   r as materialized (
     select dd.dia::date as dia,
            public.facturado_modulo(dd.origen::text, dd.tipo_facturacion::text) as modulo,
@@ -388,8 +402,8 @@ begin
            dd.codusua::text as usuario,
            dd.nombre_usuario::text as nombre
       from public.venta_diaria_detalle dd
-     where p_corte is null
-       and dd.dia >= p_desde and dd.dia < p_hasta
+     where dd.dia >= p_desde
+       and dd.dia < case when p_corte is null then p_hasta else p_hasta - 1 end
     union all
     select d.fecha::date,
            d.modulo,
@@ -400,16 +414,16 @@ begin
       from docs d
      where p_corte is not null and d.fecha::time < p_corte
   ),
-  -- La base de la serie: lo mismo, salvo que un solo día sin corte sale de los
-  -- documentos para tener las horas.
+  -- La base de la serie: lo mismo, salvo que un solo día sale de los documentos para tener
+  -- las horas (con corte, los del último día ya vienen recortados dentro de `r`).
   s as (
     select r.dia, r.modulo, r.base, r.divisa, null::integer as hora
       from r
-     where p_corte is null and v_grano <> 'hora'
+     where v_grano <> 'hora'
     union all
     select d.fecha::date, d.modulo, d.base, d.divisa, extract(hour from d.fecha)::integer
       from docs d
-     where p_corte is null or d.fecha::time < p_corte
+     where v_grano = 'hora' and (p_corte is null or d.fecha::time < p_corte)
   ),
   grid as (
     select lpad(g.h::text, 2, '0') as clave
@@ -508,12 +522,15 @@ begin
         select jsonb_build_object(
                  'diaria', v.diaria,
                  'detalle', v.detalle,
-                 'diferencia', case when v.diaria is null then null else v.diaria - v.detalle end
+                 'diferencia', v.diaria - v.detalle
                )
           from (
-            select (select sum(vd.venta_base)::numeric
-                      from public.venta_diaria vd
-                     where vd.dia >= p_desde and vd.dia < p_hasta) as diaria,
+            -- Sin filas en la vista diaria la suma da 0, no null (C4, 3/12/2026): si tampoco hay
+            -- detalle no hay nada que cuadrar (diferencia 0); si el detalle sí tiene filas, la
+            -- diferencia es la real. Null solo con corte.
+            select coalesce((select sum(vd.venta_base)::numeric
+                               from public.venta_diaria vd
+                              where vd.dia >= p_desde and vd.dia < p_hasta), 0) as diaria,
                    (select coalesce(sum(r.base), 0) from r) as detalle
           ) v
       )
@@ -978,7 +995,10 @@ begin
       ) x;
   else
     select coalesce(jsonb_agg(jsonb_build_object(
-             'codigo', x.codigo, 'descripcion', coalesce(x.descripcion, x.codigo), 'pedido', x.pedido, 'facturado', 0
+             'codigo', x.codigo, 'descripcion', coalesce(x.descripcion, x.codigo), 'pedido', x.pedido,
+             -- Facturada sin renglones emparejados: SAINT todavía no los envió, no «0 facturado»
+             -- (C3, 3/12/2026). Para un pedido sin facturar, nada facturado sí es 0.
+             'facturado', case when v_p.estado = 'facturada' then null::numeric else 0::numeric end
            ) order by x.codigo), '[]'::jsonb)
       into v_res
       from (
@@ -1045,15 +1065,15 @@ begin
             and o.facturada_en > b.creado_en
        )
   ),
-  -- Facturados con productos distintos a los pedidos (30 días), pasados 10 minutos
-  -- de la factura: la lectura de renglones del replicador puede ir un poco detrás
-  -- (las líneas llegan unos instantes después de la cabecera).
+  -- Facturados con productos distintos a los pedidos (30 días). La espera de 10 minutos
+  -- (las líneas del replicador llegan unos instantes después de la cabecera) ya la aplica
+  -- `facturado_pedidos_base`: un `productos_con_diferencia > 0` es siempre de una factura
+  -- de más de 10 minutos (C6, 3/12/2026).
   a3 as (
     select b.* from b
      where b.estado = 'facturada'
        and b.productos_con_diferencia > 0
        and b.facturada_en >= now() - interval '30 days'
-       and b.facturada_en <= now() - interval '10 minutes'
   ),
   -- Error al crear la espera (30 días) y sin un envío posterior, del mismo origen y
   -- de la misma conversación o presupuesto, que haya salido bien o siga en curso: si
@@ -1283,8 +1303,9 @@ begin
     end if;
   end if;
 
-  -- Las tablas base de SAINT nunca se abren a la API.
-  for v_vista in select unnest(array['safact', 'saitemfac', 'ssusrs']) loop
+  -- Las tablas base de SAINT nunca se abren a la API; `esperas_crm_seguimiento` (la vista que
+  -- alimenta a las de pedidos) tampoco, si existe: no se exige que exista (3/12/2026).
+  for v_vista in select unnest(array['safact', 'saitemfac', 'ssusrs', 'esperas_crm_seguimiento']) loop
     v_rel := to_regclass('public.' || v_vista);
     if v_rel is not null
        and (has_table_privilege('anon', v_rel, 'SELECT') or has_table_privilege('authenticated', v_rel, 'SELECT')) then
