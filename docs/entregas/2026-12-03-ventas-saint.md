@@ -26,17 +26,21 @@ migración y el script de permisos van ANTES de avanzar `main`, en el orden de a
 - **Asesor** ve la misma entrada, pero solo **«Mis pedidos»** (los que él envió) con sus alertas: sin
   totales, sin pestañas y sin ventas ajenas, ni llamando a la API directamente.
 - **Caja** no ve nada de esto (su menú sigue siendo solo Inventario).
-- **«En tienda» vuelve al Dashboard y a Analíticas** (pedido del operador, 3/12/2026), con lo **facturado en caja**
-  (tarjetas, meta, gráfico, cajas, cajeros, hora), no con lo enviado desde Inventario, que sigue sin desglose. El
-  Dashboard abre, en Resumen y Online, con «Facturado en SAINT» y la meta de hoy; debajo queda «Enviado a SAINT
-  desde el CRM». Resumen = Online + Tienda + Por clasificar. El título pasa a ser «Dashboard».
-- **Los paneles de hoy** (`/panel`, Analíticas, Asesores) dicen ahora **«enviado a SAINT»**: lo que ya medían
+- **El Dashboard (`/panel`) mide solo lo facturado en SAINT** (pedido del operador, 3/12/2026), con la misma
+  estructura en Resumen, Online y En tienda: «Facturado hoy» (monto, meta y ritmo por hora con la línea de la meta,
+  en una sola tarjeta), «Facturado en SAINT» del período con su desglose (Online / En tienda / Por clasificar; en
+  Online, pedidos del CRM y directo; en En tienda, por caja), ticket promedio, facturas, quién facturó y, en Resumen
+  y Online, lo que sigue en curso. De lo enviado solo queda «Pedidos sin facturar». Salen «Enviado a SAINT»,
+  unidades, el tablero por mes, la proyección y la tarjeta «Venta sin IVA». El título es «Dashboard».
+- **«En tienda» vuelve a Analíticas** con lo facturado en caja (la pantalla de la pestaña de «Ventas SAINT»).
+  Analíticas sigue mostrando lo enviado en Resumen y Online.
+- **Analíticas y Asesores** dicen ahora **«enviado a SAINT»**: lo que ya medían
   era el envío desde el CRM, y llamarlo «venta» era falso mientras la espera no se facture.
 - **La meta diaria se mudó.** Salió de `/panel` y de Analíticas: vive en «Ventas SAINT» (meta de hoy y
   calendario de metas en Resumen, Online y En tienda; se edita desde Online y En tienda), la de hoy también se ve
-  en el Dashboard, y se mide contra lo
+  (y se edita) en «Facturado hoy» del Dashboard, y se mide contra lo
   **facturado, en divisa, sin IVA**. Los valores vigentes siguen siendo los de `metas_venta` ($2.600 Online y
-  $1.800 Tienda); en Resumen es la suma. De lo enviado, al Dashboard le quedan «enviado hoy», la proyección y el ritmo por hora.
+  $1.800 Tienda); en Resumen es la suma.
 
 ## 2. ANTES de empezar
 
@@ -58,12 +62,15 @@ migración y el script de permisos van ANTES de avanzar `main`, en el orden de a
 
 Fuera de hora pico. Los tres primeros pasos van contra la base de producción; el cuarto y el quinto, no.
 
-1. **Permisos** (el script revoca lecturas sobre vistas y tablas de SAINT, así que **no se corre sin el visto
-   bueno del operador al SQL**). Lo corre el dueño de las vistas o un superusuario, nunca `postgres` a secas:
+1. **Permisos** (revoca lecturas sobre vistas y tablas de SAINT; **el operador aprobó el SQL el 3/12/2026**). Lo
+   corre `supabase_admin` (las vistas son de `liminal_replicator`; `postgres` no alcanza), con límite de espera de
+   bloqueo para no frenar la réplica, que escribe todo el tiempo en esas tablas:
 
    ```bash
-   psql "<url>" -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-permisos.sql
+   PGOPTIONS="-c lock_timeout=5s" psql "<url como supabase_admin>" -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-permisos.sql
    ```
+
+   Si aborta por `lock_timeout`, repetirlo: es idempotente.
 
    Qué esperar: un `NOTICE` final «permisos: listo. N objetos revisados; anon y authenticated no leen
    ninguno, postgres sí.» (y, si todavía no existe `ventas_por_producto_modulo`, un aviso de que los productos
@@ -130,9 +137,9 @@ funciones responden.
 
 - **`authenticated` lee hoy las siete vistas.** El paso 1 lo cierra y se corre como `supabase_admin`. El instalador
   actual de LiminalReplicant **lo vuelve a abrir** si se reinstala: pedirle C1 y repetir el paso 1 después.
-- **Dueño `liminal_replicator`** de las vistas y de las dos funciones: quien tenga esa contraseña podría cambiarlas y
-  ejecutar código como `postgres` cuando gerencia abre la pantalla. **No seguir sin su respuesta.** Dato que se le
-  pide al VPS: quién es dueño de `saint.saprod`, que `saint.sync_products()` ya lee.
+- **Dueño `liminal_replicator`** de las vistas y de las dos funciones: **el operador lo aceptó el 3/12/2026**. Quien
+  tenga esa contraseña podría cambiarlas y ejecutar código como `postgres` cuando gerencia abre la pantalla: se
+  recomienda limitar por IP el puerto 54329 y cambiar la contraseña, aparte de esta entrega.
 - **Conteos contra SAINT (V1):** la copia terminó, pero nadie ha confirmado el cuadre con SQL Server.
 
 **Límites conocidos (no se corrigen aquí)**
@@ -163,7 +170,8 @@ Los criterios 1 a 4 del plan, con datos reales y la sesión de las personas indi
    da `P0002`; un `select` directo a `venta_diaria_detalle` o a `safact` da error de permiso. Con la sesión de
    caja, ni la pantalla ni las funciones.
 
-Además: en `/panel`, «En tienda» muestra las mismas cifras que Ventas SAINT → En tienda con el mismo período. Los
+Además: en `/panel`, las tres vistas muestran el mismo «Facturado en SAINT», ticket y facturas que Ventas SAINT con el
+mismo período, y «Facturado hoy» coincide con la meta de hoy de Ventas SAINT. Los
 productos más vendidos dicen «No disponible» en las tres pestañas hasta que LiminalReplicant corrija su vista (ver 6).
 
 ## 6. Vista opcional que se le pide a LiminalReplicant
@@ -188,8 +196,12 @@ se corra, la sección dice «No disponible» (la función lanza `SV001`).
 
 Volver al contenedor anterior en Dokploy. **La migración es aditiva (solo funciones) y puede quedarse**: sin
 el código nuevo nadie la llama. Los permisos del paso 1 también pueden quedarse (solo cierran lecturas que la
-API no debería tener). Si se vuelve el código atrás, la entrada «Ventas SAINT» desaparece y la meta diaria
-vuelve a estar en el Dashboard y en Analíticas.
+API no debería tener). Si se vuelve el código atrás, la entrada «Ventas SAINT» desaparece, el Dashboard vuelve a
+mostrar lo enviado y la meta diaria vuelve a estar en el Dashboard y en Analíticas.
+
+**El código no sale antes que la migración:** el Dashboard nuevo lee SOLO las funciones `facturado_*`; sin ellas
+pinta «No disponible» en casi todas sus tarjetas (antes de este cambio al menos mostraba lo enviado). Por eso esta
+rama se pushea a `entrega/ventas-saint` y `main` se adelanta recién cuando el VPS confirme los pasos 1 a 3.
 
 ## 8. Commits
 
@@ -214,7 +226,9 @@ vuelve a estar en el Dashboard y en Analíticas.
 | 17 | el commit siguiente a `ee0dbf0`: la documentación de la entrega (GLOSARIO, CLAUDE.md, PRODUCCION, anexo de vistas y este reporte) | No |
 | 18 | `8f37208` «En tienda» se ve en el Dashboard y en Analíticas con lo facturado en caja, y el Resumen abre con lo facturado en SAINT | No |
 | 19 | `1a7d090` [migración] «Ventas SAINT» lee las vistas con sus nombres reales, el dólar va sin IVA y el ranking de productos calla mientras la vista de SAINT no cuadre | **Sí**, la misma migración |
-| 20 | el commit siguiente a `1a7d090`: la documentación de estos dos cambios | No |
+| 20 | `a3463ee` la documentación de estos dos cambios | No |
+| 21 | `7201f0b` El Dashboard mide solo lo facturado en SAINT: la meta y el ritmo de hoy son una tarjeta y lo enviado queda en «Pedidos sin facturar» | No |
+| 22 | el commit siguiente a `7201f0b`: la documentación del Dashboard nuevo y de las decisiones del operador | No |
 
 **Costo:** la migración solo crea funciones y tarda segundos; no toma locks sobre tablas. El código es un
 rebuild completo.

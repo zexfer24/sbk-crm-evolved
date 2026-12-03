@@ -3779,8 +3779,9 @@ Igual que §24.8: `update public.agent_settings set seba_v2_modo = 'apagado' whe
 
 Entrada nueva del menú, `/ventas-saint`: lo que de verdad se **facturó** en SAINT, leído de las vistas que
 LiminalReplicant copia a esta base. Gerencia ve Resumen, Online y En tienda; un asesor, solo «Mis pedidos». Los
-paneles de hoy pasan a decir «enviado a SAINT», el Dashboard abre con lo facturado, «En tienda» vuelve al selector
-(con lo facturado en caja) y la meta diaria se mudó aquí. Una migración (solo funciones),
+Analíticas y Asesores pasan a decir «enviado a SAINT», el Dashboard mide solo lo facturado (de lo enviado queda
+«Pedidos sin facturar»), «En tienda» vuelve al selector (con lo facturado en caja) y la meta diaria se mide aquí. El
+Dashboard depende de la migración: el código no sale antes. Una migración (solo funciones),
 tres scripts. Reporte completo, con la tabla de commits y la comprobación a mano:
 `docs/entregas/2026-12-03-ventas-saint.md`. Plan: `docs/planes/2026-12-02-ventas-saint.md`.
 
@@ -3794,8 +3795,9 @@ operador; no se crea ni se sustituye.
 
 ### 26.2 Orden
 
-1. **Permisos** — `psql "<url>" -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-permisos.sql`, como
-   dueño de las vistas o superusuario, **y nunca sin el visto bueno del operador al SQL** (revoca lecturas).
+1. **Permisos** — `PGOPTIONS="-c lock_timeout=5s" psql "<url>" -1 -v ON_ERROR_STOP=1 -f
+   scripts/sql/2026-12-ventas-saint-permisos.sql`, como `supabase_admin` (el operador aprobó el SQL el 3/12/2026;
+   revoca lecturas). Si aborta por el `lock_timeout`, repetirlo.
    Espera el `NOTICE` «permisos: listo…». Idempotente. Cierra también `esperas_crm_seguimiento` si existe.
 2. **Migración** `20261203010000_ventas_saint_facturado.sql` — `PGOPTIONS="-c lock_timeout=5s" psql -1 -v
    ON_ERROR_STOP=1`, como `postgres`; registrarla en `schema_migrations` como en §7. Espera «autoverificación de
@@ -3818,9 +3820,9 @@ Confirmado por el VPS el 3/12/2026: los montos de `ventas_por_documento` (`monto
 factura del CRM sale `directa` (resta del equipo donde se hace); no hay documentos con divisa nula; y
 `ventas_por_producto` suma las devoluciones (`SV003`, «No disponible» hasta que se corrija). Lo que sigue en pie:
 
-- **El dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera` es `liminal_replicator`**: quien
-  tenga esa contraseña podría cambiarlas y ejecutar código como `postgres` cuando gerencia abre la pantalla. **No
-  se sigue sin la decisión del operador** (aceptarlo o pasar las funciones a un rol sin login).
+- **El dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera` es `liminal_replicator`**, y el
+  operador lo aceptó el 3/12/2026: quien tenga esa contraseña podría cambiarlas y ejecutar código como `postgres`
+  cuando gerencia abre la pantalla. Limitar por IP el puerto 54329 y cambiar la contraseña va aparte.
 - Cuántos documentos de 30 días traen `venta_divisa` nula (bloque G): esos suman base pero no divisa, y la
   divisa y la meta en divisa salen más bajas de lo real.
 - «Pedidos del CRM por asesor» no descuenta devoluciones (suma facturas brutas; las devoluciones se restan en
@@ -3841,5 +3843,5 @@ venta_neta)`: mientras no exista, los productos de Online y En tienda dicen «No
 ### 26.5 Vuelta atrás
 
 Volver al contenedor anterior. La migración es aditiva (solo funciones) y puede quedarse, igual que los
-permisos del paso 1. Al volver el código atrás, «Ventas SAINT» desaparece y la meta diaria vuelve al Dashboard
-y a Analíticas.
+permisos del paso 1. Al volver el código atrás, «Ventas SAINT» desaparece, el Dashboard vuelve a lo enviado y la
+meta diaria vuelve al Dashboard y a Analíticas.
