@@ -144,6 +144,7 @@ export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyecta
             />
             <EquiposSeccion
               equipos={panel.equipos}
+              exigir={panel.exigir}
               ahora={ahora}
               renombrar={(equipo, nombre) =>
                 ejecutar(() => renombrarEquipo(cliente, equipo.id, nombre), "Nombre actualizado.")

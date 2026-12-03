@@ -387,6 +387,45 @@ describe("panel con aal2", () => {
     expect(rpc).toHaveBeenCalledWith("acceso_revocar_equipo", { p_equipo_id: "e2" });
   });
 
+  it("F3: revocar el ÚNICO equipo aprobado con la exigencia encendida avisa que nadie podrá entrar y pide «Revocar de todas formas»", async () => {
+    const { rpc } = await abrir({ data: panelCrudo({ exigir: true }) });
+    const u = usuario();
+    await u.click(screen.getByRole("button", { name: "Revocar PC Mostrador 1" }));
+    const dialogo = screen.getByRole("dialog");
+    expect(
+      within(dialogo).getByText(
+        "Es la única computadora aprobada y la exigencia está encendida: nadie podrá entrar al CRM hasta que apruebes otra.",
+      ),
+    ).toBeTruthy();
+    expect(within(dialogo).queryByRole("button", { name: "Revocar" })).toBeNull();
+    expect(rpc).not.toHaveBeenCalledWith("acceso_revocar_equipo", expect.anything());
+    await u.click(within(dialogo).getByRole("button", { name: "Revocar de todas formas" }));
+    await vaciar();
+    expect(rpc).toHaveBeenCalledWith("acceso_revocar_equipo", { p_equipo_id: "e2" });
+  });
+
+  it("F3: con la exigencia encendida pero DOS equipos aprobados, la confirmación es la de siempre", async () => {
+    await abrir({
+      data: panelCrudo({ exigir: true, equipos: [aprobado(), aprobado({ id: "e3", huella: "h3", nombre: "PC Caja 2" })] }),
+    });
+    const u = usuario();
+    await u.click(screen.getByRole("button", { name: "Revocar PC Mostrador 1" }));
+    const dialogo = screen.getByRole("dialog");
+    expect(within(dialogo).getByText(/saldrá en un minuto/i)).toBeTruthy();
+    expect(within(dialogo).queryByText(/única computadora aprobada/)).toBeNull();
+    expect(within(dialogo).getByRole("button", { name: "Revocar" })).toBeTruthy();
+    expect(within(dialogo).queryByRole("button", { name: "Revocar de todas formas" })).toBeNull();
+  });
+
+  it("F3: el único equipo aprobado con la exigencia APAGADA también confirma como siempre", async () => {
+    await abrir({ data: panelCrudo({ exigir: false }) });
+    const u = usuario();
+    await u.click(screen.getByRole("button", { name: "Revocar PC Mostrador 1" }));
+    const dialogo = screen.getByRole("dialog");
+    expect(within(dialogo).queryByText(/única computadora aprobada/)).toBeNull();
+    expect(within(dialogo).getByRole("button", { name: "Revocar" })).toBeTruthy();
+  });
+
   it("un equipo revocado ofrece Volver a aprobar", async () => {
     const { rpc } = await abrir({ data: panelCrudo({ equipos: [aprobado({ estado: "revocado", revocado_en: "2026-12-02T09:00:00Z" })] }) });
     const u = usuario();

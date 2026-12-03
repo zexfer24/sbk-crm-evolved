@@ -18,7 +18,8 @@
 // Uso (Node 22.18+ corre TypeScript sin banderas; en uno anterior, con
 // `--experimental-strip-types`). No hay `tsx` en el proyecto:
 //
-//   # Alta (pide contraseña, confirmación y el código de la app):
+//   # Alta (pide contraseña, confirmación y el código de la app; la cuenta nace
+//   # con una clave aleatoria y la contraseña real se pone al final: ver "Alta"):
 //   node --env-file=.env.local scripts/crear-usuario-seguridad.ts \
 //     --email duena@sbk.com --nombre "Dueña"
 //
@@ -58,10 +59,25 @@
 // esto tiene la llave `service_role`, pedirla no protegía nada y dejaba sin salida
 // un reintento tras un corte.
 //
+// Alta (F2, 2/12/2026, decisión D12): la primera versión creaba la cuenta con la
+// contraseña REAL y después pedía el código; si el proceso moría ahí (SSH que se
+// cae, un corte de luz, Ctrl+C), la cuenta quedaba con una clave conocida y sin
+// segundo factor, el mismo hueco que `--restablecer-2fa` ya había cerrado (T9).
+// Ahora el alta usa el mismo orden: se piden y validan correo, nombre, clave y
+// confirmación ANTES de tocar nada; la cuenta se crea con una clave ALEATORIA que
+// nadie conoce; se entra con ella, se enrola el TOTP y se verifica el código
+// (3 intentos, nivel final `aal2`); recién entonces se pide el permiso de D15 y se
+// pone la clave real. Los pasos que se repiten con `--restablecer-2fa` viven en
+// `asegurarFactorYPonerClave`: no están duplicados.
+//
 // Sale con código 0 solo si TODO quedó hecho; con cualquier otro resultado sale
 // con 1 y dice por qué. Si falla un paso posterior a la creación de la cuenta, la
-// BORRA (una cuenta de seguridad sin segundo factor es el hueco que este script
-// existe para no dejar) y, si no logra borrarla, lo avisa con el id.
+// BORRA y, si no logra borrarla, avisa que quedó cerrada (con la clave aleatoria)
+// y que `--restablecer-2fa` la recupera. Una señal (SIGINT/SIGTERM/SIGHUP, o
+// Ctrl+C que readline se queda) con la cuenta creada y el alta sin terminar no
+// limpia nada —no hace falta, está cerrada— pero imprime ese mismo aviso y sale con
+// 128 + la señal (`manejarSenales`). La clave aleatoria, la real y el código no
+// salen nunca en pantalla, errores ni logs.
 //
 // El aviso MODULE_TYPELESS_PACKAGE_JSON de Node es inofensivo (package.json no
 // declara "type").
@@ -80,7 +96,8 @@ export const INTENTOS_CODIGO = 3;
 const MIGRACION = "20261202010000_acceso_por_equipo.sql";
 
 const USO =
-  'Uso: node --env-file=.env.local scripts/crear-usuario-seguridad.ts --email <correo> --nombre "<nombre>"  |  ' +
+  'Uso: node --env-file=.env.local scripts/crear-usuario-seguridad.ts --email <correo> --nombre "<nombre>" ' +
+  "(alta: la cuenta nace cerrada con una clave aleatoria y la contraseña real se pone al verificar el código)  |  " +
   "--restablecer-2fa --email <correo> (pide la clave NUEVA, no la actual)  |  " +
   "--restablecer-clave --email <correo> (solo si la cuenta ya tiene segundo factor verificado). " +
   "La contraseña y el código se piden por consola, nunca por argumento.";
@@ -223,6 +240,15 @@ export interface Consola {
   decir(linea: string): void;
 }
 
+/**
+ * Lo que el manejador de señales necesita saber del alta en curso: el correo de
+ * la cuenta que YA existe y cuyo alta no terminó, o `null`. Lo escribe
+ * `altaCuenta`; lo lee `manejarSenales` en el instante de la señal.
+ */
+export interface EstadoAlta {
+  cuentaSinTerminar: string | null;
+}
+
 export interface Dependencias {
   cuentas: Cuentas;
   /** Cada llamada devuelve un cliente nuevo: una sesión nunca se reutiliza entre pasos. */
@@ -230,6 +256,8 @@ export interface Dependencias {
   consola: Consola;
   /** Clave aleatoria de `--restablecer-2fa`; solo los tests la inyectan. */
   claveAleatoria?: () => string;
+  /** Solo el alta lo llena (ver `EstadoAlta`); sin él, el alta funciona igual. */
+  estadoAlta?: EstadoAlta;
 }
 
 function motivoDe(err: unknown): string {
@@ -303,36 +331,79 @@ async function activarSegundoFactor(consola: Consola, sesion: Sesion): Promise<v
   }
 }
 
-/** Alta: cuenta + rol + segundo factor, todo o nada. */
+/** El aviso que sirve tras un corte o un fallo: la cuenta existe pero nadie conoce su clave. */
+function avisoCuentaCerrada(email: string): string {
+  return `La cuenta ${email} quedó cerrada (nadie conoce su clave). Vuelve a correr --restablecer-2fa --email ${email}.`;
+}
+
+/**
+ * Lo que `alta` y `--restablecer-2fa` comparten desde que la cuenta tiene una
+ * clave ALEATORIA: entrar con ella, enrolar y verificar el factor y, con el factor
+ * ya verificado, pedir el permiso y poner la clave real. `alClaveAplicada` avisa
+ * en el instante exacto en que la clave real quedó puesta.
+ */
+async function asegurarFactorYPonerClave(
+  deps: Dependencias,
+  datos: { id: string; email: string; aleatoria: string; clave: string; alClaveAplicada?: () => void },
+): Promise<void> {
+  const sesion = deps.nuevaSesion();
+  try {
+    await sesion.entrar(datos.email, datos.aleatoria);
+    await activarSegundoFactor(deps.consola, sesion);
+    // Con el factor ya verificado, la clave que conoce la persona deja de ser un riesgo.
+    await deps.cuentas.autorizarClave(datos.id);
+    await deps.cuentas.cambiarClave(datos.id, datos.clave);
+    datos.alClaveAplicada?.();
+  } finally {
+    await salirSeguro(sesion);
+  }
+}
+
+/**
+ * Alta: cuenta + rol + segundo factor, todo o nada. La cuenta NACE con una clave
+ * aleatoria que nadie conoce (D12, 2/12/2026): la real solo se pone cuando el
+ * factor ya está verificado, así que un corte en cualquier punto la deja cerrada.
+ */
 export async function altaCuenta(deps: Dependencias, datos: { email: string; nombre: string }): Promise<void> {
-  const { cuentas, consola } = deps;
+  const { cuentas, consola, estadoAlta } = deps;
   const { email, nombre } = datos;
 
   // Todo lo que no toca la base va ANTES de crear: así un descuido al teclear no deja nada.
   const password = await pedirPasswordNueva(consola, `Contraseña de ${email}`);
+  const aleatoria = (deps.claveAleatoria ?? generarClaveAleatoria)();
 
-  const { id } = await cuentas.crear({ email, password, nombre });
+  const { id } = await cuentas.crear({ email, password: aleatoria, nombre });
+  // Ventana mínima aceptada: una señal entre el POST a Auth y esta línea no avisa.
+  if (estadoAlta) estadoAlta.cuentaSinTerminar = email;
 
-  // A partir de acá la cuenta existe SIN segundo factor: si algo falla, se BORRA.
+  // A partir de acá la cuenta existe SIN la clave real: si algo falla, se BORRA
+  // (y si no se puede, queda cerrada con la aleatoria).
   try {
     await cuentas.fijarRolSeguridad(id);
-    const sesion = deps.nuevaSesion();
-    try {
-      await sesion.entrar(email, password);
-      await activarSegundoFactor(consola, sesion);
-    } finally {
-      await salirSeguro(sesion);
-    }
+    await asegurarFactorYPonerClave(deps, {
+      id,
+      email,
+      aleatoria,
+      clave: password,
+      alClaveAplicada: () => {
+        if (estadoAlta) estadoAlta.cuentaSinTerminar = null;
+      },
+    });
   } catch (err) {
+    const ambiguo =
+      err instanceof ErrorAmbiguo
+        ? " (Si el cambio de la contraseña llegó a aplicarse, igual hace falta el código de la app para entrar.)"
+        : "";
     let sufijo = " La cuenta se borró.";
     try {
       await cuentas.borrar(id);
+      if (estadoAlta) estadoAlta.cuentaSinTerminar = null;
     } catch (errBorrar) {
-      sufijo =
-        ` ¡ATENCIÓN! NO se pudo borrar la cuenta ${id} (${motivoDe(errBorrar)}): existe SIN segundo factor. ` +
-        "Bórrala a mano en Auth antes de seguir.";
+      // La cuenta sigue ahí, pero con la clave aleatoria: cerrada. Si falló antes
+      // de fijarle el rol, `--restablecer-2fa` no la reconoce y hay que borrarla en Auth.
+      sufijo = ` No se pudo borrar la cuenta ${id} (${motivoDe(errBorrar)}). ${avisoCuentaCerrada(email)}`;
     }
-    throw new ErrorAlta(`${motivoDe(err)}${sufijo}`);
+    throw new ErrorAlta(`${motivoDe(err)}${ambiguo}${sufijo}`);
   }
 
   consola.decir(`Cuenta de seguridad creada: ${email} (${nombre}), id ${id}, con segundo factor verificado (aal2).`);
@@ -369,11 +440,7 @@ export async function restablecer2fa(deps: Dependencias, datos: { email: string 
   }
 
   // Desde acá la cuenta está CERRADA (nadie conoce su clave): cualquier falla la deja así.
-  const cerrada = (motivo: string) =>
-    new ErrorAlta(
-      `${motivo} La cuenta ${email} quedó cerrada (nadie conoce su clave). ` +
-        `Vuelve a correr --restablecer-2fa --email ${email}.`,
-    );
+  const cerrada = (motivo: string) => new ErrorAlta(`${motivo} ${avisoCuentaCerrada(email)}`);
   try {
     const factores = await cuentas.listarFactores(id);
     for (const factorId of factores) {
@@ -382,16 +449,7 @@ export async function restablecer2fa(deps: Dependencias, datos: { email: string 
     consola.decir(`Factores anteriores borrados (${factores.length}).`);
 
     // Sesión nueva: las anteriores se cerraron al cambiar la clave.
-    const sesion = deps.nuevaSesion();
-    try {
-      await sesion.entrar(email, aleatoria);
-      await activarSegundoFactor(consola, sesion);
-      // Con el factor ya verificado, la clave que conoce la persona deja de ser un riesgo.
-      await cuentas.autorizarClave(id);
-      await cuentas.cambiarClave(id, nueva);
-    } finally {
-      await salirSeguro(sesion);
-    }
+    await asegurarFactorYPonerClave(deps, { id, email, aleatoria, clave: nueva });
   } catch (err) {
     const ambiguo =
       err instanceof ErrorAmbiguo
@@ -425,6 +483,71 @@ export async function restablecerClave(deps: Dependencias, datos: { email: strin
   await cuentas.cambiarClave(id, nueva);
 
   consola.decir(`Contraseña de ${email} cambiada. Sus sesiones abiertas se cerraron.`);
+}
+
+// ---------------------------------------------------------------------------
+// Señales (SIGINT/SIGTERM/SIGHUP)
+// ---------------------------------------------------------------------------
+
+/** Códigos de salida convencionales: 128 + número de la señal. */
+const CODIGO_DE_SENAL: Record<string, number> = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
+
+export interface OpcionesSenales {
+  /** Solo los tests lo inyectan; por defecto, `process`. */
+  proceso?: Pick<NodeJS.Process, "on" | "off">;
+  escribir?: (texto: string) => void;
+  salir?: (codigo: number) => void;
+}
+
+/**
+ * Un corte (Ctrl+C, SSH que se cae, `kill`) durante el alta no necesita limpiar
+ * nada —la cuenta nace con una clave aleatoria, ya está cerrada— pero el
+ * operador tiene que enterarse de que la cuenta quedó ahí y qué comando la
+ * recupera. Sale con 128 + señal, nunca 0. Devuelve la función que desinstala
+ * los manejadores. SIGHUP se registra a prueba de fallos: en Windows se comporta
+ * distinto y una plataforma que no lo admita no debe romper el script.
+ */
+export function manejarSenales(estado: EstadoAlta, opciones: OpcionesSenales = {}): () => void {
+  const proceso = opciones.proceso ?? process;
+  const escribir = opciones.escribir ?? ((texto: string) => console.error(texto));
+  const salir =
+    opciones.salir ??
+    ((codigo: number) => {
+      process.exitCode = codigo;
+      process.exit(codigo);
+    });
+  let atendida = false;
+
+  const registrados: Array<[string, () => void]> = [];
+  for (const [senal, codigo] of Object.entries(CODIGO_DE_SENAL)) {
+    const manejador = () => {
+      if (atendida) return;
+      atendida = true;
+      const email = estado.cuentaSinTerminar;
+      escribir(
+        email
+          ? `crear-usuario-seguridad: interrumpido (${senal}) con el alta sin terminar. ${avisoCuentaCerrada(email)}`
+          : `crear-usuario-seguridad: interrumpido (${senal}). No quedó ninguna cuenta a medio crear. Si estabas restableciendo un acceso, vuelve a correr el mismo comando.`,
+      );
+      salir(codigo);
+    };
+    try {
+      proceso.on(senal as NodeJS.Signals, manejador);
+      registrados.push([senal, manejador]);
+    } catch {
+      // Esta plataforma no admite escuchar esa señal: las demás siguen valiendo.
+    }
+  }
+
+  return () => {
+    for (const [senal, manejador] of registrados) {
+      try {
+        proceso.off(senal as NodeJS.Signals, manejador);
+      } catch {
+        // Nada que desinstalar.
+      }
+    }
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +746,8 @@ export function crearSesion(anon: SupabaseClient): Sesion {
 /** Terminal real: un solo `readline` para toda la corrida; con `oculto`, lo tecleado no se repinta. */
 function crearConsola(): { consola: Consola; cerrar: () => void } {
   let mudo = false;
+  let cerrada = false;
+  let alCerrar: (() => void) | null = null;
   const salida = new Writable({
     write(chunk, codificacion, siguiente) {
       if (!mudo) process.stdout.write(chunk, codificacion);
@@ -631,13 +756,34 @@ function crearConsola(): { consola: Consola; cerrar: () => void } {
   });
   const rl = createInterface({ input: process.stdin, output: salida, terminal: Boolean(process.stdin.isTTY) });
 
+  // Con `terminal: true`, readline se queda con Ctrl+C y NO lo manda al proceso:
+  // se lo reenviamos para que lo atienda `manejarSenales`.
+  rl.on("SIGINT", () => {
+    process.emit("SIGINT");
+  });
+  // Un Ctrl+D o un stdin cerrado dejaría la pregunta colgada y Node saldría con
+  // código 0 a media alta: se convierte en un fallo para que el alta lo trate como tal.
+  rl.on("close", () => {
+    cerrada = true;
+    alCerrar?.();
+  });
+
   return {
     consola: {
       pedir(pregunta, oculto) {
-        return new Promise((resolver) => {
+        return new Promise((resolver, rechazar) => {
+          if (cerrada) {
+            rechazar(new ErrorAlta("Se cerró la entrada del terminal antes de terminar."));
+            return;
+          }
           process.stdout.write(pregunta);
           mudo = oculto;
+          alCerrar = () => {
+            mudo = false;
+            rechazar(new ErrorAlta("Se cerró la entrada del terminal antes de terminar."));
+          };
           rl.question("", (respuesta) => {
+            alCerrar = null;
             mudo = false;
             if (oculto) process.stdout.write("\n");
             resolver(respuesta);
@@ -648,7 +794,10 @@ function crearConsola(): { consola: Consola; cerrar: () => void } {
         console.log(linea);
       },
     },
-    cerrar: () => rl.close(),
+    cerrar: () => {
+      alCerrar = null;
+      rl.close();
+    },
   };
 }
 
@@ -667,17 +816,21 @@ async function principal(): Promise<void> {
   const admin = createClient(url, llaveServicio, sinSesion);
   const { consola, cerrar } = crearConsola();
 
+  const estadoAlta: EstadoAlta = { cuentaSinTerminar: null };
   const deps: Dependencias = {
     cuentas: crearCuentas(admin),
     nuevaSesion: () => crearSesion(createClient(url, llaveAnon, sinSesion)),
     consola,
+    estadoAlta,
   };
+  const quitarSenales = manejarSenales(estadoAlta);
 
   try {
     if (args.valor.modo === "alta") await altaCuenta(deps, args.valor);
     else if (args.valor.modo === "restablecer-2fa") await restablecer2fa(deps, args.valor);
     else await restablecerClave(deps, args.valor);
   } finally {
+    quitarSenales();
     cerrar();
   }
 }

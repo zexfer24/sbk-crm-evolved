@@ -236,6 +236,15 @@ function ModalDeEdicion({
               <Modal.CloseTrigger />
             </Modal.Header>
             <Modal.Body className="seg-modal-cuerpo">
+              {/* F3 (revisión de seguridad, 2/12/2026): el permiso de clave es por cuenta,
+                  así que quien tenga la sesión abierta —o un correo SMTP activo— puede
+                  ponerse otra clave. Lo que saca a alguien es «Bloquear cuenta». En la
+                  cuenta propia no hay a quién bloquear: ahí el aviso sobra. */}
+              {!propia && (
+                <p className="seg-nota seg-nota-aviso">
+                  Si esta persona ya no trabaja aquí, primero bloquea la cuenta: cambiar la clave no basta.
+                </p>
+              )}
               <div className="seg-campo">
                 <Label htmlFor={`${idBase}-nombre`}>Nombre visible</Label>
                 <Input

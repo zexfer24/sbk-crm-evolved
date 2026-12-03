@@ -112,6 +112,23 @@ describe("EditarCuenta — modal", () => {
     expect(guardar(dialogo)).toBeDisabled();
   });
 
+  it("F3: avisa desde que abre que cambiar la clave no saca a nadie: primero se bloquea la cuenta", async () => {
+    // Revisión de seguridad del 2/12/2026: el permiso de clave es por cuenta y, con
+    // la sesión abierta o un correo SMTP activo, quien se fue puede ponerse otra
+    // clave. La salida es «Bloquear cuenta»; el aviso va visible sin escribir nada.
+    const { user } = montar();
+    const dialogo = await abrir(user);
+    expect(
+      within(dialogo).getByText("Si esta persona ya no trabaja aquí, primero bloquea la cuenta: cambiar la clave no basta."),
+    ).toBeInTheDocument();
+  });
+
+  it("F3: en la cuenta propia no hay nadie a quien bloquear, así que el aviso no sale", async () => {
+    const { user } = montar(cuenta({ id: "s-1", nombre: "Dueño", rol: "seguridad" }), "s-1");
+    const dialogo = await abrir(user, "Dueño");
+    expect(within(dialogo).queryByText(/primero bloquea la cuenta/)).toBeNull();
+  });
+
   it("los campos de clave son autoComplete new-password y de tipo password", async () => {
     const { user } = montar();
     const dialogo = await abrir(user);

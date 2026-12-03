@@ -15,13 +15,15 @@ import { haceCuanto, type EquipoDelPanel, type ResultadoDeAccion } from "@/lib/a
 
 interface EquiposSeccionProps {
   equipos: EquipoDelPanel[];
+  /** La exigencia está encendida: sin ningún equipo aprobado, nadie entra al CRM. */
+  exigir: boolean;
   ahora: number;
   renombrar: (equipo: EquipoDelPanel, nombre: string) => Promise<ResultadoDeAccion>;
   revocar: (equipo: EquipoDelPanel) => Promise<ResultadoDeAccion>;
   volverAAprobar: (equipo: EquipoDelPanel) => Promise<ResultadoDeAccion>;
 }
 
-export function EquiposSeccion({ equipos, ahora, renombrar, revocar, volverAAprobar }: EquiposSeccionProps) {
+export function EquiposSeccion({ equipos, exigir, ahora, renombrar, revocar, volverAAprobar }: EquiposSeccionProps) {
   const aprobados = equipos.filter((e) => e.estado === "aprobado");
   const revocados = equipos.filter((e) => e.estado === "revocado");
 
@@ -37,7 +39,14 @@ export function EquiposSeccion({ equipos, ahora, renombrar, revocar, volverAApro
       ) : (
         <ul className="seg-lista">
           {aprobados.map((e) => (
-            <FilaEquipo key={e.id} equipo={e} ahora={ahora} renombrar={renombrar} revocar={revocar} />
+            <FilaEquipo
+              key={e.id}
+              equipo={e}
+              ahora={ahora}
+              ultimoConExigencia={exigir && aprobados.length === 1}
+              renombrar={renombrar}
+              revocar={revocar}
+            />
           ))}
         </ul>
       )}
@@ -68,11 +77,14 @@ function quienYCuando(e: EquipoDelPanel, ahora: number) {
 function FilaEquipo({
   equipo,
   ahora,
+  ultimoConExigencia,
   renombrar,
   revocar,
 }: {
   equipo: EquipoDelPanel;
   ahora: number;
+  /** Es el único aprobado y la exigencia está encendida: revocarlo deja a todos afuera (F3, 2/12/2026). */
+  ultimoConExigencia: boolean;
   renombrar: EquiposSeccionProps["renombrar"];
   revocar: EquiposSeccionProps["revocar"];
 }) {
@@ -147,16 +159,22 @@ function FilaEquipo({
         isOpen={confirmando}
         onOpenChange={setConfirmando}
         titulo={`¿Revocar «${nombre}»?`}
-        confirmarEtiqueta="Revocar"
+        confirmarEtiqueta={ultimoConExigencia ? "Revocar de todas formas" : "Revocar"}
         peligro
         onConfirmar={async () => {
           const r = await revocar(equipo);
           if (!r.ok) throw new Error(r.mensaje);
         }}
         descripcion={
-          <p>
-            Quien esté usando esta computadora saldrá en un minuto y no podrá volver a entrar hasta que la apruebes de nuevo.
-          </p>
+          ultimoConExigencia ? (
+            <p>
+              Es la única computadora aprobada y la exigencia está encendida: nadie podrá entrar al CRM hasta que apruebes otra.
+            </p>
+          ) : (
+            <p>
+              Quien esté usando esta computadora saldrá en un minuto y no podrá volver a entrar hasta que la apruebes de nuevo.
+            </p>
+          )
         }
       />
     </li>

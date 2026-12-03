@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import {
   INTENTOS_CODIGO,
@@ -6,12 +7,14 @@ import {
   ErrorAmbiguo,
   altaCuenta,
   generarClaveAleatoria,
+  manejarSenales,
   crearCuentas,
   crearSesion,
   parsearArgumentos,
   restablecerClave,
   restablecer2fa,
   type Cuentas,
+  type EstadoAlta,
   type Sesion,
 } from "./crear-usuario-seguridad";
 
@@ -54,6 +57,19 @@ interface Opciones {
   verificado?: boolean;
   existe?: boolean;
   factores?: string[];
+  /**
+   * Simula que el proceso MUERE (SSH, luz, Ctrl+C) justo antes de la llamada
+   * número N (1-based, contando solo cuentas y sesión): esa llamada y todas las
+   * siguientes —incluida la limpieza— jamás se ejecutan.
+   */
+  cortarEn?: number;
+}
+
+/** El proceso murió: nada de lo que sigue en el script llega a ejecutarse de verdad. */
+class Corte extends Error {
+  constructor() {
+    super("el proceso murió");
+  }
 }
 
 function crearMundo(opts: Opciones = {}) {
@@ -63,53 +79,86 @@ function crearMundo(opts: Opciones = {}) {
   const preguntas: Array<{ pregunta: string; oculto: boolean }> = [];
   const codigosBuenos = opts.codigosBuenos ?? [CODIGO];
   const clavesDeEntrada: string[] = [];
+  const salidaDeCrear: string[] = [];
   let sesiones = 0;
   let autorizaciones = 0;
   let cambios = 0;
 
+  // Estado real de la cuenta, para comprobar la invariante de D12 tras CADA
+  // llamada: jamás una clave que no sea la aleatoria mientras no haya un factor
+  // verificado (salvo que la cuenta ya se haya borrado).
+  const cuenta = { existe: false, clave: "ninguna" as "ninguna" | "aleatoria" | "otra", factorVerificado: false, borrada: false };
+  const violaciones: string[] = [];
+  let muerto = false;
+  const estadoAlta: EstadoAlta = { cuentaSinTerminar: null };
+
+  function revisar(marca: string) {
+    if (cuenta.existe && !cuenta.borrada && cuenta.clave === "otra" && !cuenta.factorVerificado) {
+      violaciones.push(marca);
+    }
+  }
+  /** Registra la llamada (o mata el proceso antes de ella). */
+  function paso(marca: string) {
+    if (muerto) throw new Corte();
+    if (opts.cortarEn !== undefined && llamadas.length + 1 === opts.cortarEn) {
+      muerto = true;
+      throw new Corte();
+    }
+    llamadas.push(marca);
+  }
+
   const cuentas: Cuentas = {
     async buscarPorCorreo(email) {
-      llamadas.push(`buscarPorCorreo:${email}`);
+      paso(`buscarPorCorreo:${email}`);
       return opts.existe === false ? null : { id: ID };
     },
-    async crear({ email, nombre }) {
-      llamadas.push(`crear:${email}:${nombre}`);
+    async crear({ email, nombre, password }) {
+      const etiqueta = password === ALEATORIA ? "<aleatoria>" : password === CLAVE ? "<real>" : "<otra>";
+      paso(`crear:${email}:${nombre}:${etiqueta}`);
+      salidaDeCrear.push(password);
+      cuenta.existe = true;
+      cuenta.clave = password === ALEATORIA ? "aleatoria" : "otra";
+      revisar(`crear:${etiqueta}`);
       return { id: ID };
     },
     async borrar(id) {
-      llamadas.push(`borrar:${id}`);
+      paso(`borrar:${id}`);
       if (opts.fallaBorrarCuenta) throw new ErrorAlta("Auth se negó a borrar");
+      cuenta.borrada = true;
     },
     async fijarRolSeguridad(id) {
-      llamadas.push(`fijarRolSeguridad:${id}`);
+      paso(`fijarRolSeguridad:${id}`);
     },
     async rolEnAgents(id) {
-      llamadas.push(`rolEnAgents:${id}`);
+      paso(`rolEnAgents:${id}`);
       return opts.rol === undefined ? "seguridad" : opts.rol;
     },
     async listarFactores(id) {
-      llamadas.push(`listarFactores:${id}`);
+      paso(`listarFactores:${id}`);
       return opts.factores ?? ["f-viejo-1", "f-viejo-2"];
     },
     async borrarFactor(id, factorId) {
-      llamadas.push(`borrarFactor:${id}:${factorId}`);
+      paso(`borrarFactor:${id}:${factorId}`);
       if (opts.fallaBorrarFactor) throw new ErrorAlta("no se pudo borrar el factor");
     },
     async tieneTotpVerificado(id) {
-      llamadas.push(`tieneTotpVerificado:${id}`);
+      paso(`tieneTotpVerificado:${id}`);
       return opts.verificado ?? true;
     },
     async autorizarClave(id) {
-      llamadas.push(`autorizarClave:${id}`);
+      paso(`autorizarClave:${id}`);
       autorizaciones++;
       if (opts.fallaAutorizar || opts.fallaAutorizarEn === autorizaciones) throw new ErrorAlta("42501: sin permiso");
     },
     async cambiarClave(id, password) {
-      const etiqueta = password === CLAVE_NUEVA ? "<nueva>" : password === ALEATORIA ? "<aleatoria>" : "<otra>";
-      llamadas.push(`cambiarClave:${id}:${etiqueta}`);
+      const etiqueta =
+        password === CLAVE_NUEVA ? "<nueva>" : password === ALEATORIA ? "<aleatoria>" : password === CLAVE ? "<real>" : "<otra>";
+      paso(`cambiarClave:${id}:${etiqueta}`);
       cambios++;
       if (opts.fallaCambiarClave || opts.fallaCambiarClaveEn === cambios) throw new ErrorAlta("Auth rechazó la clave");
       if (opts.ambiguoCambiarClaveEn === cambios) throw new ErrorAmbiguo("Auth no respondió");
+      cuenta.clave = password === ALEATORIA ? "aleatoria" : "otra";
+      revisar(`cambiarClave:${etiqueta}`);
     },
   };
 
@@ -117,27 +166,31 @@ function crearMundo(opts: Opciones = {}) {
     const n = ++sesiones;
     return {
       async entrar(email, password) {
-        llamadas.push(`entrar#${n}:${email}`);
-        clavesDeEntrada.push(password === ALEATORIA ? "<aleatoria>" : password === CLAVE_NUEVA ? "<nueva>" : "<otra>");
+        paso(`entrar#${n}:${email}`);
+        clavesDeEntrada.push(
+          password === ALEATORIA ? "<aleatoria>" : password === CLAVE_NUEVA ? "<nueva>" : password === CLAVE ? "<real>" : "<otra>",
+        );
         if (opts.fallaEntrar || (opts.fallaEntrarSiClave !== undefined && password === opts.fallaEntrarSiClave)) {
           throw new ErrorAlta("Auth no aceptó el correo y la contraseña");
         }
       },
       async enrolarTotp() {
-        llamadas.push(`enrolarTotp#${n}`);
+        paso(`enrolarTotp#${n}`);
         if (opts.fallaEnrolar) throw new ErrorAlta("TOTP está desactivado en Auth");
         return { factorId: `f-nuevo-${n}`, secreto: SECRETO, uri: URI };
       },
       async verificarTotp(factorId, codigo) {
-        llamadas.push(`verificarTotp#${n}:${factorId}`);
-        return codigosBuenos.includes(codigo);
+        paso(`verificarTotp#${n}:${factorId}`);
+        const bueno = codigosBuenos.includes(codigo);
+        if (bueno) cuenta.factorVerificado = true;
+        return bueno;
       },
       async nivel() {
-        llamadas.push(`nivel#${n}`);
+        paso(`nivel#${n}`);
         return opts.nivel === undefined ? "aal2" : opts.nivel;
       },
       async salir() {
-        llamadas.push(`salir#${n}`);
+        paso(`salir#${n}`);
       },
     };
   };
@@ -155,7 +208,11 @@ function crearMundo(opts: Opciones = {}) {
   };
 
   return {
-    deps: { cuentas, nuevaSesion, consola, claveAleatoria: () => ALEATORIA },
+    deps: { cuentas, nuevaSesion, consola, claveAleatoria: () => ALEATORIA, estadoAlta },
+    estadoAlta,
+    cuenta,
+    violaciones,
+    claveDeCrear: salidaDeCrear,
     llamadas,
     clavesDeEntrada,
     salida,
@@ -232,22 +289,33 @@ describe("parsearArgumentos", () => {
   });
 });
 
-describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () => {
-  it("camino feliz: crea, fija el rol, enrola, muestra secreto y URI, verifica el código y comprueba aal2", async () => {
+describe("altaCuenta — la cuenta nunca existe con una clave conocida sin segundo factor verificado (D12)", () => {
+  // Respuestas de consola del camino feliz: clave, confirmación y código.
+  const feliz = [CLAVE, CLAVE, CODIGO];
+
+  it("camino feliz: crea con la clave ALEATORIA, entra con ella, enrola, verifica y SOLO entonces pone la clave real", async () => {
     const m = crearMundo();
-    m.responder(CLAVE, CLAVE, CODIGO);
+    m.responder(...feliz);
 
     await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" });
 
     expect(m.llamadas).toEqual([
-      `crear:${EMAIL}:Dueña`,
+      `crear:${EMAIL}:Dueña:<aleatoria>`,
       `fijarRolSeguridad:${ID}`,
       `entrar#1:${EMAIL}`,
       "enrolarTotp#1",
       "verificarTotp#1:f-nuevo-1",
       "nivel#1",
+      `autorizarClave:${ID}`,
+      `cambiarClave:${ID}:<real>`,
       "salir#1",
     ]);
+    // La sesión del script entra con la aleatoria, nunca con la clave real.
+    expect(m.clavesDeEntrada).toEqual(["<aleatoria>"]);
+    expect(m.claveDeCrear).toEqual([ALEATORIA]);
+    expect(m.cuenta.clave).toBe("otra");
+    expect(m.cuenta.factorVerificado).toBe(true);
+    expect(m.violaciones).toEqual([]);
     const todo = m.salida.join("\n");
     expect(todo).toContain(SECRETO);
     expect(todo).toContain(URI);
@@ -255,16 +323,30 @@ describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () 
     expect(m.preguntas.every((p) => p.oculto)).toBe(true);
   });
 
-  it("ninguna salida contiene la contraseña ni el código tecleado", async () => {
+  it("la clave real se pone DESPUÉS de verificar el código y comprobar aal2, con un permiso propio", async () => {
     const m = crearMundo();
-    m.responder(CLAVE, CLAVE, CODIGO);
+    m.responder(...feliz);
+    await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" });
+
+    const i = (marca: string) => m.llamadas.indexOf(marca);
+    expect(i(`cambiarClave:${ID}:<real>`)).toBeGreaterThan(i("verificarTotp#1:f-nuevo-1"));
+    expect(i(`cambiarClave:${ID}:<real>`)).toBeGreaterThan(i("nivel#1"));
+    expect(i(`autorizarClave:${ID}`)).toBe(i(`cambiarClave:${ID}:<real>`) - 1);
+    // La sesión del script se cierra al final.
+    expect(m.llamadas.at(-1)).toBe("salir#1");
+  });
+
+  it("ni la clave real, ni la aleatoria, ni el código aparecen en la salida", async () => {
+    const m = crearMundo();
+    m.responder(...feliz);
     await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" });
     const todo = m.salida.join("\n");
     expect(todo).not.toContain(CLAVE);
+    expect(todo).not.toContain(ALEATORIA);
     expect(todo).not.toContain(CODIGO);
   });
 
-  it("una contraseña de menos de 12 caracteres no crea nada", async () => {
+  it("pide y valida la clave y su confirmación ANTES de tocar nada: una corta no crea nada", async () => {
     const m = crearMundo();
     m.responder("corta-11-ch", "corta-11-ch");
 
@@ -274,14 +356,14 @@ describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () 
     expect(m.llamadas).toEqual([]);
   });
 
-  it("si la confirmación de la contraseña no coincide, no crea nada", async () => {
+  it("si la confirmación de la contraseña no coincide, no crea nada ni hay nada que borrar", async () => {
     const m = crearMundo();
     m.responder(CLAVE, CLAVE + "x");
     await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
     expect(m.llamadas).toEqual([]);
   });
 
-  it("tres códigos incorrectos borran la cuenta y lo dicen", async () => {
+  it("tres códigos incorrectos borran la cuenta y lo dicen; la clave real jamás llegó a ponerse", async () => {
     const m = crearMundo();
     m.responder(CLAVE, CLAVE, "000001", "000002", "000003");
 
@@ -289,6 +371,7 @@ describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () 
 
     expect(m.llamadas.filter((l) => l.startsWith("verificarTotp"))).toHaveLength(3);
     expect(m.llamadas).toContain(`borrar:${ID}`);
+    expect(m.llamadas.some((l) => l.startsWith("cambiarClave") || l.startsWith("autorizarClave"))).toBe(false);
     expect(msg).toMatch(/se borró/i);
   });
 
@@ -311,21 +394,41 @@ describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () 
     expect(msg).toMatch(/se borró/i);
   });
 
-  it("si el nivel final no es aal2, borra la cuenta", async () => {
+  it("si el nivel final no es aal2, borra la cuenta y no pone la clave real", async () => {
     const m = crearMundo({ nivel: "aal1" });
-    m.responder(CLAVE, CLAVE, CODIGO);
+    m.responder(...feliz);
     const msg = await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
     expect(m.llamadas).toContain(`borrar:${ID}`);
+    expect(m.llamadas).not.toContain(`cambiarClave:${ID}:<real>`);
     expect(msg).toContain("aal2");
   });
 
-  it("si no logra borrar la cuenta, lo grita con el id", async () => {
+  it("si se niega el permiso o Auth rechaza la clave real, borra la cuenta (conserva el borrado del alta)", async () => {
+    for (const opts of [{ fallaAutorizar: true }, { fallaCambiarClave: true }, { ambiguoCambiarClaveEn: 1 }] as Opciones[]) {
+      const m = crearMundo(opts);
+      m.responder(...feliz);
+      const msg = await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
+      expect(m.llamadas).toContain(`borrar:${ID}`);
+      expect(msg).toMatch(/se borró/i);
+      expect(msg).not.toContain(CLAVE);
+      expect(msg).not.toContain(ALEATORIA);
+      expect(m.llamadas.at(-1)).toBe(`borrar:${ID}`);
+      expect(m.llamadas).toContain("salir#1");
+    }
+  });
+
+  it("si no logra borrar la cuenta, dice que quedó CERRADA y cómo repetir", async () => {
     const m = crearMundo({ fallaEntrar: true, fallaBorrarCuenta: true });
     m.responder(CLAVE, CLAVE);
     const msg = await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
     expect(msg).toContain(ID);
-    expect(msg).toMatch(/NO se pudo borrar/);
+    expect(msg).toMatch(/No se pudo borrar/);
+    expect(msg).toContain(`La cuenta ${EMAIL} quedó cerrada (nadie conoce su clave).`);
+    expect(msg).toContain(`Vuelve a correr --restablecer-2fa --email ${EMAIL}.`);
     expect(msg).not.toMatch(/La cuenta se borró/);
+    expect(msg).not.toMatch(/SIN segundo factor/);
+    expect(msg).not.toContain(CLAVE);
+    expect(msg).not.toContain(ALEATORIA);
   });
 
   it("si falla ANTES de crear la cuenta no hay nada que borrar", async () => {
@@ -335,11 +438,170 @@ describe("altaCuenta — la cuenta nunca existe solo con contraseña (D12)", () 
     expect(m.llamadas.some((l) => l.startsWith("borrar:"))).toBe(false);
   });
 
-  it("los errores lanzados tampoco contienen la contraseña", async () => {
+  it("los errores lanzados tampoco contienen ninguna contraseña", async () => {
     const m = crearMundo({ fallaEntrar: true });
     m.responder(CLAVE, CLAVE);
     const msg = await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
     expect(msg).not.toContain(CLAVE);
+    expect(msg).not.toContain(ALEATORIA);
+  });
+
+  describe("un corte (SSH, luz, Ctrl+C) en CUALQUIER paso deja la cuenta cerrada o borrada, nunca abierta", () => {
+    // Cuántas llamadas hace el camino feliz (cuentas + sesión), para recorrer cada corte.
+    const total = 9;
+
+    it.each(Array.from({ length: total }, (_, k) => k + 1))("el proceso muere antes de la llamada %i", async (corte) => {
+      const m = crearMundo({ cortarEn: corte });
+      m.responder(...feliz);
+
+      // Un corte en la última llamada (cerrar la sesión del script) llega con la
+      // clave real ya puesta y el factor verificado: el alta termina bien.
+      const msg = await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }).then(
+        () => "",
+        (err: unknown) => (err instanceof Error ? err.message : String(err)),
+      );
+      if (corte < total) expect(msg).not.toBe("");
+
+      // Nunca, en ningún instante, una clave conocida sin factor verificado.
+      expect(m.violaciones).toEqual([]);
+      if (m.cuenta.existe && !m.cuenta.borrada) {
+        // Si la cuenta sobrevive, la única clave que tiene es la aleatoria,
+        // salvo que el factor ya estuviera verificado (corte tras ponerla).
+        expect(m.cuenta.clave === "aleatoria" || m.cuenta.factorVerificado).toBe(true);
+      }
+      // Tras el corte nada se ejecuta: no hay ni limpieza ni clave real después de él.
+      const cambios = m.llamadas.filter((l) => l.startsWith("cambiarClave"));
+      if (cambios.length > 0) expect(m.llamadas).toContain("nivel#1");
+      // El error que sale (el script murió, así que en la práctica lo dice el aviso de señal) no filtra secretos.
+      expect(msg).not.toContain(CLAVE);
+      expect(msg).not.toContain(ALEATORIA);
+    });
+
+    it("el camino feliz tiene exactamente las llamadas que recorre el barrido", async () => {
+      const m = crearMundo();
+      m.responder(...feliz);
+      await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" });
+      expect(m.llamadas).toHaveLength(total);
+    });
+
+    it("si el corte llega con la cuenta ya creada y no se puede borrar, el error dice que quedó cerrada", async () => {
+      const m = crearMundo({ cortarEn: 4 });
+      m.responder(...feliz);
+      const msg = await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
+      expect(msg).toContain(`La cuenta ${EMAIL} quedó cerrada (nadie conoce su clave).`);
+      expect(m.cuenta.clave).toBe("aleatoria");
+    });
+  });
+
+  describe("estadoAlta: lo que lee el manejador de señales", () => {
+    it("marca la cuenta creada y sin terminar desde que existe hasta que la clave real queda puesta", async () => {
+      const m = crearMundo();
+      m.responder(...feliz);
+      expect(m.estadoAlta.cuentaSinTerminar).toBeNull();
+
+      const vistos: Array<string | null> = [];
+      const original = m.deps.nuevaSesion;
+      m.deps.nuevaSesion = () => {
+        vistos.push(m.estadoAlta.cuentaSinTerminar);
+        return original();
+      };
+      await altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" });
+
+      expect(vistos).toEqual([EMAIL]);
+      expect(m.estadoAlta.cuentaSinTerminar).toBeNull();
+    });
+
+    it("tras borrar la cuenta ya no hay nada sin terminar; si no se pudo borrar, sigue marcada", async () => {
+      const borrada = crearMundo({ fallaEntrar: true });
+      borrada.responder(CLAVE, CLAVE);
+      await mensajeDeError(() => altaCuenta(borrada.deps, { email: EMAIL, nombre: "Dueña" }));
+      expect(borrada.estadoAlta.cuentaSinTerminar).toBeNull();
+
+      const viva = crearMundo({ fallaEntrar: true, fallaBorrarCuenta: true });
+      viva.responder(CLAVE, CLAVE);
+      await mensajeDeError(() => altaCuenta(viva.deps, { email: EMAIL, nombre: "Dueña" }));
+      expect(viva.estadoAlta.cuentaSinTerminar).toBe(EMAIL);
+    });
+
+    it("antes de crear nada no marca nada", async () => {
+      const m = crearMundo();
+      m.responder(CLAVE, "distinta");
+      await mensajeDeError(() => altaCuenta(m.deps, { email: EMAIL, nombre: "Dueña" }));
+      expect(m.estadoAlta.cuentaSinTerminar).toBeNull();
+    });
+  });
+});
+
+describe("manejarSenales — SIGINT/SIGTERM/SIGHUP durante el alta", () => {
+  function montar(estado: EstadoAlta) {
+    const proceso = new EventEmitter();
+    const escritos: string[] = [];
+    const salidas: number[] = [];
+    const quitar = manejarSenales(estado, {
+      proceso: proceso as never,
+      escribir: (t) => escritos.push(t),
+      salir: (c) => salidas.push(c),
+    });
+    return { proceso, escritos, salidas, quitar };
+  }
+
+  it.each([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ])("%s con la cuenta creada y el alta sin terminar: imprime el aviso y sale con código %i", (senal, codigo) => {
+    const m = montar({ cuentaSinTerminar: EMAIL });
+    m.proceso.emit(senal);
+    const texto = m.escritos.join("\n");
+    expect(texto).toContain(`La cuenta ${EMAIL} quedó cerrada (nadie conoce su clave).`);
+    expect(texto).toContain(`Vuelve a correr --restablecer-2fa --email ${EMAIL}.`);
+    expect(m.salidas).toEqual([codigo]);
+    expect(codigo).not.toBe(0);
+  });
+
+  it("sin cuenta creada no hay aviso de cuenta cerrada, pero sigue saliendo con código distinto de 0", () => {
+    const m = montar({ cuentaSinTerminar: null });
+    m.proceso.emit("SIGINT");
+    expect(m.escritos.join("\n")).not.toMatch(/quedó cerrada/);
+    expect(m.salidas).toEqual([130]);
+  });
+
+  it("lee el estado en el momento de la señal, no al instalar el manejador", () => {
+    const estado: EstadoAlta = { cuentaSinTerminar: null };
+    const m = montar(estado);
+    estado.cuentaSinTerminar = EMAIL;
+    m.proceso.emit("SIGTERM");
+    expect(m.escritos.join("\n")).toContain(EMAIL);
+  });
+
+  it("una segunda señal no repite el aviso ni sale dos veces", () => {
+    const m = montar({ cuentaSinTerminar: EMAIL });
+    m.proceso.emit("SIGINT");
+    m.proceso.emit("SIGTERM");
+    expect(m.salidas).toHaveLength(1);
+    expect(m.escritos.filter((t) => /quedó cerrada/.test(t))).toHaveLength(1);
+  });
+
+  it("si la plataforma no deja escuchar SIGHUP (Windows), no rompe y las otras señales siguen", () => {
+    const proceso = new EventEmitter();
+    const original = proceso.on.bind(proceso);
+    proceso.on = ((evento: string, f: (...a: unknown[]) => void) => {
+      if (evento === "SIGHUP") throw new Error("ENOSYS");
+      return original(evento, f);
+    }) as never;
+    const salidas: number[] = [];
+    expect(() =>
+      manejarSenales({ cuentaSinTerminar: null }, { proceso: proceso as never, escribir: () => {}, salir: (c) => salidas.push(c) }),
+    ).not.toThrow();
+    proceso.emit("SIGINT");
+    expect(salidas).toEqual([130]);
+  });
+
+  it("quitar() desinstala los manejadores", () => {
+    const m = montar({ cuentaSinTerminar: EMAIL });
+    m.quitar();
+    m.proceso.emit("SIGINT");
+    expect(m.salidas).toEqual([]);
   });
 });
 
