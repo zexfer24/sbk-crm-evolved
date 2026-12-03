@@ -12,7 +12,7 @@ migración y el script de permisos van ANTES de avanzar `main`, en el orden de a
 ## 1. Qué cambia para el usuario
 
 - **Gerencia (supervisor y admin)** ve una entrada nueva, **«Ventas SAINT»**, justo después de «Asesores», con
-  tres pestañas: **Resumen**, **Online** y **Tienda**. Mide lo **facturado en SAINT** (no lo enviado desde el
+  tres pestañas: **Resumen**, **Online** y **En tienda**. Mide lo **facturado en SAINT** (no lo enviado desde el
   CRM), en bolívares como moneda principal y la divisa debajo. Períodos: Hoy, 7 días, 30 días, Este mes, Este
   año y un rango libre, siempre contra el período anterior (Hoy contra el mismo día de la semana pasada, cortado
   a la hora del último documento copiado; **todo período que termina hoy se compara igual**: el último día del
@@ -26,12 +26,17 @@ migración y el script de permisos van ANTES de avanzar `main`, en el orden de a
 - **Asesor** ve la misma entrada, pero solo **«Mis pedidos»** (los que él envió) con sus alertas: sin
   totales, sin pestañas y sin ventas ajenas, ni llamando a la API directamente.
 - **Caja** no ve nada de esto (su menú sigue siendo solo Inventario).
+- **«En tienda» vuelve al Dashboard y a Analíticas** (pedido del operador, 3/12/2026), con lo **facturado en caja**
+  (tarjetas, meta, gráfico, cajas, cajeros, hora), no con lo enviado desde Inventario, que sigue sin desglose. El
+  Dashboard abre, en Resumen y Online, con «Facturado en SAINT» y la meta de hoy; debajo queda «Enviado a SAINT
+  desde el CRM». Resumen = Online + Tienda + Por clasificar. El título pasa a ser «Dashboard».
 - **Los paneles de hoy** (`/panel`, Analíticas, Asesores) dicen ahora **«enviado a SAINT»**: lo que ya medían
   era el envío desde el CRM, y llamarlo «venta» era falso mientras la espera no se facture.
 - **La meta diaria se mudó.** Salió de `/panel` y de Analíticas: vive en «Ventas SAINT» (meta de hoy y
-  calendario de metas en Resumen, Online y Tienda; se edita desde Online y Tienda) y se mide contra lo
+  calendario de metas en Resumen, Online y En tienda; se edita desde Online y En tienda), la de hoy también se ve
+  en el Dashboard, y se mide contra lo
   **facturado, en divisa, sin IVA**. Los valores vigentes siguen siendo los de `metas_venta` ($2.600 Online y
-  $1.800 Tienda); en Resumen es la suma. Al Dashboard le quedan «enviado hoy», la proyección y el ritmo por hora.
+  $1.800 Tienda); en Resumen es la suma. De lo enviado, al Dashboard le quedan «enviado hoy», la proyección y el ritmo por hora.
 
 ## 2. ANTES de empezar
 
@@ -74,7 +79,7 @@ Fuera de hora pico. Los tres primeros pasos van contra la base de producción; e
 
    Después registrarla en `supabase_migrations.schema_migrations` como en `docs/PRODUCCION.md` §7. Qué esperar:
    el `NOTICE` «20261203010000: autoverificación de las funciones facturado_* correcta.». Solo crea funciones
-   (siete `security definer` y siete auxiliares `security invoker`); no toca tablas ni objetos del replicador.
+   (siete `security definer` y ocho auxiliares `security invoker`); no toca tablas ni objetos del replicador.
    **Aborta a propósito** si a una vista le falta alguna columna que usan las funciones (el mensaje las
    nombra), si `postgres` no puede leer una vista (falta el paso 1), si `anon` o `authenticated` leen una vista
    o una tabla base de SAINT (otro paso 1), si una función no quedó con sus revokes, o si se aplica sin `-1`
@@ -89,50 +94,55 @@ Fuera de hora pico. Los tres primeros pasos van contra la base de producción; e
 
    Cada bloque dice al final qué leer: **A** cuadre de los tres módulos contra `venta_diaria` (la columna
    `diferencia` en 0 todos los días); **B** documentos sumados por día contra `venta_diaria_detalle`;
-   **C** permisos (nadie de la API lee las vistas); **D** si la divisa lleva IVA (ver 4); **E** facturas
+   **C** permisos (nadie de la API lee las vistas); **D** la divisa lleva IVA (confirmado: debe dar 1200); **E** facturas
    ligadas a más de un borrador; **F** tiempos. No imprime nombres, cédulas ni teléfonos. Pegar la salida
    completa en el reporte al operador. **Un `diferencia` distinto de 0 o un bloque C con `true` frena la
    entrega.** **Se corre como `postgres`, nunca como superusuario** (un superusuario se salta los permisos y el
    bloque C diría «todo bien» aunque `postgres` no leyera una vista); el bloque 0 imprime con qué rol corre. El
    bloque **F** mide ahora las siete lecturas de gerencia y la alerta, y el bloque nuevo **G** cuenta los
-   documentos de los últimos 30 días con `divisa` nula (debe ser 0).
+   documentos de los últimos 30 días con `divisa` nula (debe ser 0). El bloque **H** compara `ventas_por_producto` con
+   `venta_diaria` por día: da distinto de 0 hasta que LiminalReplicant corrija la vista (C2) y **no frena la entrega**.
 4. **Avanzar `main`** a la rama (fast-forward) y comprobar el CI.
 5. **Deploy manual** en Dokploy (rebuild completo). Con el código desplegado, la pantalla lee las funciones; si
    alguna falla por vistas o permisos, el bloque dice «No disponible».
 
-## 4. Supuestos que el VPS debe confirmar
+## 4. Lo que confirmó el reporte del VPS (3/12/2026) y lo que sigue abierto
 
-La migración los toma de los nombres del contrato (`…-anexo-vistas-replicador.md`) y del reporte del VPS; si
-alguno no es cierto, **se corrige en un solo sitio** y antes de aplicar la migración, avisando al operador.
+Las siete definiciones reales de las vistas, tal como las entregó el VPS, se montaron en la base local dentro de
+una transacción revertida, con el script de permisos y la migración: la autoverificación pasa y las siete
+funciones responden.
 
-- **Montos de `ventas_por_documento`** (`fechae`, `tipofac`, `origen`, `tipo_facturacion`, `codesta`,
-  `codusua`, `venta_base`, `iva`, `venta_total`, `venta_divisa`): nombres y signo (¿la devolución, tipo B, ya
-  viene restada o en positivo?). Sus columnas se nombran SOLO en la función auxiliar `facturado_documentos` de
-  la migración: ahí se corrige, nada más. (Una columna que no exista la detecta la autoverificación.)
-- **¿`venta_divisa` incluye IVA?** Hoy la interfaz supone que **no**
-  (`DIVISA_DE_LA_SERIE_INCLUYE_IVA = false` en `src/components/ventas-saint/meta-de-hoy.tsx`). Se comprueba con
-  el bloque D de la verificación y con la sección 7 del reporte de solo lectura: si `venta_base / venta_divisa`
-  ronda la tasa BCV del día, la divisa NO lleva IVA; si lo hace `venta_total / venta_divisa`, SÍ lo lleva y hay
-  que cambiar la constante (la meta se mide en divisa sin IVA). Hasta confirmarlo, la meta de hoy puede estar
-  sobrestimada.
-- **¿Quién es dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera`?** Si es
-  `liminal_replicator`, su código corre con los privilegios de `postgres` cuando gerencia abre la pantalla
-  (las siete funciones son `security definer` y llaman a esas vistas y funciones). **Avisar al operador antes de
-  seguir; no se cambia solo.** Es parte del reporte de solo lectura del VPS (ver el final de
-  `docs/planes/2026-12-02-ventas-saint-prompt-vps.md`).
-- **`venta_divisa` nula.** Un documento con `venta_divisa` nula suma su base pero no su divisa: la divisa y la
-  meta en divisa salen más bajas de lo real. El bloque G de la verificación y el final del reporte del VPS
-  cuentan cuántos hay en 30 días.
-- **«Pedidos del CRM por asesor» no descuenta devoluciones.** `por_asesor` suma las facturas brutas y el total
-  del CRM viene neto de devoluciones; las devoluciones caen en «Sin asignar» (que puede quedar negativo). La
-  tarjeta lo dice con una nota. No es un error de cuadre.
-- **Una devolución de una factura que vino del CRM, ¿con qué `origen` sale?** Si sale `directa` en vez de
-  `crm`, `facturado_modulo` la reparte por su estación (en una caja sería Tienda aunque la factura original
-  fuera Online). Avisar al operador con lo que se vea; no se corrige en el VPS.
-- **Tiempos**: menos de **1,5 s a 30 días** y menos de **3 s a un año** (bloque F, como supervisor y con RLS).
-  Si no, no se arregla con parches: se pasa al enfoque B del plan (una tabla diaria propia refrescada por
-  `pg_cron`; las firmas de las siete funciones no cambian). Avisar al operador.
-- La copia del histórico terminó y cuadró (punto 2 de «Antes de empezar»).
+**Confirmado y ya resuelto en la entrega**
+
+- `ventas_por_documento` usa `monto_neto`, `iva_neto`, `total_neto` y `divisa_neto`, ya netos. La migración se
+  corrigió (la versión anterior se habría abortado sola).
+- La divisa es `total / 1200`, la tasa interna de SAINT y **no la BCV**, con IVA. La base se lo quita con
+  `facturado_divisa_sin_iva` (hay facturas sin IVA, así que no se divide entre 1,16). La meta se mide a esa tasa
+  salvo que el operador decida otra.
+- `ventas_por_producto` **suma las devoluciones en vez de restarlas**: `facturado_productos` lo detecta (`SV003`) y la
+  tarjeta dice «No disponible». Vuelve sola cuando LiminalReplicant aplique su corrección C2; no hay que desplegar.
+- Los pedidos `sin_espera` (263 creados) son anteriores a la copia y no se pueden seguir: quedan «Por confirmar», con
+  una nota en la lista. `monto_espera` y `diferencia_monto` no se usan (quedan en 0 al facturar).
+- Tiempos medidos de las vistas: 192 ms a 30 días y 1,2 s a un año; productos 0,7 s y 2,8 s. El ranking recorre su
+  vista una sola vez. El bloque F mide las funciones ya aplicadas (objetivo: 1,5 s a 30 días y 3 s a un año).
+
+**Abierto: lo decide el operador**
+
+- **`authenticated` lee hoy las siete vistas.** El paso 1 lo cierra y se corre como `supabase_admin`. El instalador
+  actual de LiminalReplicant **lo vuelve a abrir** si se reinstala: pedirle C1 y repetir el paso 1 después.
+- **Dueño `liminal_replicator`** de las vistas y de las dos funciones: quien tenga esa contraseña podría cambiarlas y
+  ejecutar código como `postgres` cuando gerencia abre la pantalla. **No seguir sin su respuesta.** Dato que se le
+  pide al VPS: quién es dueño de `saint.saprod`, que `saint.sync_products()` ya lee.
+- **Conteos contra SAINT (V1):** la copia terminó, pero nadie ha confirmado el cuadre con SQL Server.
+
+**Límites conocidos (no se corrigen aquí)**
+
+- La devolución de una factura del CRM sale `directa`: si se hace en una caja, resta de En tienda.
+- «Pedidos del CRM por asesor» suma facturas brutas; las devoluciones caen en «Sin asignar» (que puede quedar
+  negativo). La tarjeta lo dice; no sirve para comisiones.
+- Entre el 9/7 y el 6/11 casi todo se facturó sin IVA: comparar por «Venta sin IVA», no por el total. El 24 % de la
+  base de un año sale «Por clasificar» por estaciones antiguas que el operador todavía no clasifica.
+- El reloj de CAJA4 parece ir unos 3,5 minutos atrasado: afecta el gráfico por hora.
 
 ## 5. Comprobación a mano después del deploy
 
@@ -153,8 +163,8 @@ Los criterios 1 a 4 del plan, con datos reales y la sesión de las personas indi
    da `P0002`; un `select` directo a `venta_diaria_detalle` o a `safact` da error de permiso. Con la sesión de
    caja, ni la pantalla ni las funciones.
 
-Además: sin la vista por módulo, Online y Tienda dicen «No disponible» en la tarjeta de productos y el Resumen
-sigue mostrándolos (ver 6).
+Además: en `/panel`, «En tienda» muestra las mismas cifras que Ventas SAINT → En tienda con el mismo período. Los
+productos más vendidos dicen «No disponible» en las tres pestañas hasta que LiminalReplicant corrija su vista (ver 6).
 
 ## 6. Vista opcional que se le pide a LiminalReplicant
 
@@ -165,7 +175,7 @@ public.ventas_por_producto_modulo(dia, origen, tipo_facturacion, coditem, descri
 ```
 
 Mientras no exista, `facturado_productos` con módulo responde `SV002` y la pantalla dice «No disponible» en
-Online y Tienda; el Resumen sigue mostrando los productos (los lee de `ventas_por_producto`). En cuanto
+Online y En tienda. El Resumen los lee de `ventas_por_producto` y aparecerán cuando se corrija (`SV003`). En cuanto
 exista, hay que volver a correr el script de permisos para que `postgres` la lea y `authenticated` no.
 
 **Pedirle a LiminalReplicant dos cosas para su instalador (`setup/08_ventas_canal_supabase.sql`):** que
@@ -202,14 +212,17 @@ vuelve a estar en el Dashboard y en Analíticas.
 | 15 | `9020a21` [migración] las correcciones de la revisión de seguridad y cifras (corte solo del último día, cuadre sin filas, facturado nulo, espera de 10 min, cierre de `esperas_crm_seguimiento`), editadas en la misma `20261203010000_ventas_saint_facturado.sql` (aún sin publicar) | **Sí**, la misma migración |
 | 16 | `ee0dbf0` el código de esas correcciones (página, parse, hoja del pedido, tarjeta por asesor) y sus tests | No |
 | 17 | el commit siguiente a `ee0dbf0`: la documentación de la entrega (GLOSARIO, CLAUDE.md, PRODUCCION, anexo de vistas y este reporte) | No |
+| 18 | `8f37208` «En tienda» se ve en el Dashboard y en Analíticas con lo facturado en caja, y el Resumen abre con lo facturado en SAINT | No |
+| 19 | `1a7d090` [migración] «Ventas SAINT» lee las vistas con sus nombres reales, el dólar va sin IVA y el ranking de productos calla mientras la vista de SAINT no cuadre | **Sí**, la misma migración |
+| 20 | el commit siguiente a `1a7d090`: la documentación de estos dos cambios | No |
 
 **Costo:** la migración solo crea funciones y tarda segundos; no toma locks sobre tablas. El código es un
 rebuild completo.
 
 ## 9. Lo que queda a medias o sin verificar
 
-- Nada de esto se ha medido con datos reales: los tiempos, el cuadre contra `venta_diaria`, el signo de las
-  devoluciones y si la divisa lleva IVA dependen de la respuesta del VPS.
+- Las funciones no han corrido con los datos de producción: los tiempos finales y el cuadre los da la verificación
+  (paso 3). Las definiciones de las vistas sí son las reales.
 - El plan (§8) recomienda que `entrega/acceso-por-equipo` salga antes, porque las dos entregas tocan la lista
   de permisos del menú y de las funciones; esta rama se actualiza después sobre ese `main`.
 - Las facturas anuladas todavía no se descuentan (pendiente de LiminalReplicant); el aviso fijo lo dice.

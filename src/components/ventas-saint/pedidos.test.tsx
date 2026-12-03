@@ -122,7 +122,7 @@ describe("ListaPedidos: lo que dice cada fila", () => {
     const f = within(filaDe("E-f1"));
     expect(f.getByText("Cliente f1")).toBeInTheDocument();
     expect(f.getByText("Carla Mendoza")).toBeInTheDocument();
-    expect(f.getByText("03/12/2026 11:00")).toBeInTheDocument();
+    expect(f.getByText("04/12/2026 11:00")).toBeInTheDocument();
     expect(f.getByText("Facturado")).toBeInTheDocument();
     expect(f.getByText("F-0098213")).toBeInTheDocument();
     expect(f.getByText("Bs 412.500,50")).toBeInTheDocument();

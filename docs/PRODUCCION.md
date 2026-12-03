@@ -3778,8 +3778,9 @@ Igual que §24.8: `update public.agent_settings set seba_v2_modo = 'apagado' whe
 ## 26. Ventas SAINT: lo facturado (3/12/2026)
 
 Entrada nueva del menú, `/ventas-saint`: lo que de verdad se **facturó** en SAINT, leído de las vistas que
-LiminalReplicant copia a esta base. Gerencia ve Resumen, Online y Tienda; un asesor, solo «Mis pedidos». Los
-paneles de hoy pasan a decir «enviado a SAINT» y la meta diaria se mudó aquí. Una migración (solo funciones),
+LiminalReplicant copia a esta base. Gerencia ve Resumen, Online y En tienda; un asesor, solo «Mis pedidos». Los
+paneles de hoy pasan a decir «enviado a SAINT», el Dashboard abre con lo facturado, «En tienda» vuelve al selector
+(con lo facturado en caja) y la meta diaria se mudó aquí. Una migración (solo funciones),
 tres scripts. Reporte completo, con la tabla de commits y la comprobación a mano:
 `docs/entregas/2026-12-03-ventas-saint.md`. Plan: `docs/planes/2026-12-02-ventas-saint.md`.
 
@@ -3804,21 +3805,22 @@ operador; no se crea ni se sustituye.
 3. **Verificación** — `psql "<url>" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-verificacion.sql` (solo
    lectura). **Como `postgres`, nunca como superusuario** (un superusuario se salta los permisos y el bloque C
    no probaría nada). Bloques 0 (con qué rol corre), A (cuadre de los tres módulos), B (documentos contra la
-   vista diaria), C (permisos), D (¿la divisa lleva IVA?), E (facturas ligadas a más de un borrador), F (tiempos
-   de las siete lecturas y la alerta) y G (documentos con `divisa` nula, debe dar 0); cada uno dice qué leer.
+   vista diaria), C (permisos), D (la divisa lleva IVA: debe dar 1200), E (facturas ligadas a más de un borrador), F (tiempos
+   de las siete lecturas y la alerta) G (documentos con `divisa` nula, debe dar 0) y H (productos contra ventas: distinto de 0 hasta que
+   LiminalReplicant corrija `ventas_por_producto`; NO frena); cada uno dice qué leer.
    Un cuadre distinto de 0 o un permiso abierto frena la entrega.
 4. Avanzar `main` y **deploy manual** en Dokploy.
 
 ### 26.3 Supuestos que el VPS confirma
 
-- Nombres y signo de los montos de `ventas_por_documento`: se corrigen SOLO en la función auxiliar
-  `facturado_documentos` de la migración, antes de aplicarla, avisando al operador.
-- Si `venta_divisa` incluye IVA: hoy la interfaz supone que NO
-  (`DIVISA_DE_LA_SERIE_INCLUYE_IVA = false`, `src/components/ventas-saint/meta-de-hoy.tsx`). Lo dice el bloque D.
-- Con qué `origen` sale la devolución de una factura que vino del CRM.
-- **Quién es dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera`.** Si es
-  `liminal_replicator`, su código corre con los privilegios de `postgres` cuando gerencia abre la pantalla:
-  **avisar al operador antes de seguir** (no se cambia solo).
+Confirmado por el VPS el 3/12/2026: los montos de `ventas_por_documento` (`monto_neto`, `iva_neto`, `total_neto`,
+`divisa_neto`) vienen netos; la divisa es `total / 1200` con IVA y la base se lo quita; la devolución de una
+factura del CRM sale `directa` (resta del equipo donde se hace); no hay documentos con divisa nula; y
+`ventas_por_producto` suma las devoluciones (`SV003`, «No disponible» hasta que se corrija). Lo que sigue en pie:
+
+- **El dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera` es `liminal_replicator`**: quien
+  tenga esa contraseña podría cambiarlas y ejecutar código como `postgres` cuando gerencia abre la pantalla. **No
+  se sigue sin la decisión del operador** (aceptarlo o pasar las funciones a un rol sin login).
 - Cuántos documentos de 30 días traen `venta_divisa` nula (bloque G): esos suman base pero no divisa, y la
   divisa y la meta en divisa salen más bajas de lo real.
 - «Pedidos del CRM por asesor» no descuenta devoluciones (suma facturas brutas; las devoluciones se restan en
@@ -3834,8 +3836,7 @@ Si LiminalReplicant recrea sus vistas, o se vuelve a correr `vps_2` o su script 
 `postgres` o se devuelve `SELECT` a `authenticated`: hay que volver a correr el script del paso 1 (la sección
 dice «No disponible» mientras tanto). Lo mismo cuando LiminalReplicant publique la vista opcional
 `public.ventas_por_producto_modulo(dia, origen, tipo_facturacion, coditem, descripcion, cantidad_neta,
-venta_neta)`: mientras no exista, los productos de Online y Tienda dicen «No disponible» (el Resumen sigue
-funcionando). Que su instalador incluya los permisos a `postgres` y no devuelva `SELECT` a `authenticated`.
+venta_neta)`: mientras no exista, los productos de Online y En tienda dicen «No disponible». Que su instalador incluya los permisos a `postgres` y no devuelva `SELECT` a `authenticated`.
 
 ### 26.5 Vuelta atrás
 
