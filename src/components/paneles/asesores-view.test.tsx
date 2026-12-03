@@ -297,7 +297,7 @@ describe("AsesoresView · equipo", () => {
     expect(within(equipo).getByText("72 %")).toBeInTheDocument();
     expect(within(equipo).getByText("Enviado a SAINT")).toBeInTheDocument();
     expect(within(equipo).getByText("$710,00")).toBeInTheDocument();
-    expect(within(equipo).getByText(/11 envíos · en espera de facturar/)).toBeInTheDocument();
+    expect(within(equipo).getByText(/11 envíos · documentos en espera creados/)).toBeInTheDocument();
   });
 
   it("un null del equipo pinta «—», nunca 0", () => {

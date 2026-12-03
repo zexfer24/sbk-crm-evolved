@@ -77,16 +77,16 @@ describe("DashboardView: las cifras principales", () => {
 
     const enviado = seccion("Enviado a SAINT");
     expect(within(enviado).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(enviado).getByText("en espera de facturar")).toBeInTheDocument();
+    expect(within(enviado).getByText("documentos en espera creados")).toBeInTheDocument();
     expect(within(enviado).getByText("Bs. 49.380,00")).toBeInTheDocument();
     expect(within(enviado).getByText(/\+12,2 %/)).toBeInTheDocument();
 
-    const unidades = seccion("Unidades vendidas");
+    const unidades = seccion("Unidades enviadas");
     expect(within(unidades).getByText("29")).toBeInTheDocument();
 
     const conversion = seccion("Tasa de conversión");
     expect(within(conversion).getAllByText("20 %").length).toBeGreaterThan(0);
-    expect(within(conversion).getByText("8 de 40 conversaciones compraron")).toBeInTheDocument();
+    expect(within(conversion).getByText("8 de 40 conversaciones con envío a SAINT")).toBeInTheDocument();
   });
 
   it("sin tasa BCV los bolívares son «—», no cero", () => {
@@ -144,7 +144,7 @@ describe("DashboardView: bloques caídos", () => {
     expect(screen.getAllByRole("button", { name: /Reintentar/ }).length).toBeGreaterThan(0);
     // Ventas activas no depende de `ventas`: sigue en pie.
     expect(within(seccion("Ventas activas")).getByText("$600,00")).toBeInTheDocument();
-    expect(seccion("Rendimiento de ventas")).toBeInTheDocument();
+    expect(seccion("Enviado hoy a SAINT")).toBeInTheDocument();
   });
 
   it("sin conversaciones, la conversión degrada sin tumbar los ingresos", () => {
@@ -250,10 +250,12 @@ describe("DashboardView: ventas activas", () => {
 describe("DashboardView: rendimiento de ventas", () => {
   it("muestra meta, logrado, porcentaje y faltante", () => {
     render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("$3.000,00")).toBeInTheDocument();
     expect(within(hero).getByText("$600,00", { selector: ".pd-logrado" })).toBeInTheDocument();
     expect(within(hero).getByText("Faltan $2.400,00")).toBeInTheDocument();
+    // El rótulo del monto: lo ENVIADO a SAINT, no lo «logrado» (el negativo del día cerrado depende de este positivo).
+    expect(within(hero).getByText("enviado hoy")).toBeInTheDocument();
     expect(within(hero).getAllByText("20 %").length).toBeGreaterThan(0);
   });
 
@@ -262,28 +264,28 @@ describe("DashboardView: rendimiento de ventas", () => {
       canales: { online: canal({ ingresos: 2500, envios: 3 }), tienda: canal({ ingresos: 600, envios: 2 }) },
     });
     render(<DashboardView {...propsBase({ ventasHoy: ok(cumplida) })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("Meta cumplida")).toBeInTheDocument();
     expect(hero).not.toHaveTextContent("Faltan");
   });
 
   it("con 10 días de historia proyecta el cierre del día", () => {
     render(<DashboardView {...propsBase()} />);
-    expect(within(seccion("Rendimiento de ventas")).getByText(/cerrarías el día en/)).toBeInTheDocument();
+    expect(within(seccion("Enviado hoy a SAINT")).getByText(/hoy enviarías/)).toBeInTheDocument();
   });
 
   it("oculta la proyección sin curva y explica cuándo aparece", () => {
     render(<DashboardView {...propsBase({ ventasHistoria: ok(historia(5)) })} />);
-    const hero = seccion("Rendimiento de ventas");
-    expect(within(hero).getByText("La proyección aparece con 10 días con ventas (van 5)")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías");
+    const hero = seccion("Enviado hoy a SAINT");
+    expect(within(hero).getByText("La proyección aparece con 10 días con envíos (van 5)")).toBeInTheDocument();
+    expect(hero).not.toHaveTextContent("enviarías");
   });
 
   it("un día cerrado dice que la tienda no abre y sí deja editar la meta", () => {
     // 15/11/2026: la fila nueva rige desde hoy, así que en un día cerrado fija la meta del próximo día hábil.
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("Hoy la tienda no abre")).toBeInTheDocument();
     expect(within(hero).getByRole("button", { name: "Editar la meta diaria" })).toBeInTheDocument();
   });
@@ -293,7 +295,7 @@ describe("DashboardView: rendimiento de ventas", () => {
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     expect(rangos.hoyClave).toBe("2026-11-15");
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, vista: "online" })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     const campo = within(hero).getByLabelText("Meta del día (USD)");
@@ -310,7 +312,7 @@ describe("DashboardView: rendimiento de ventas", () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     expect(within(hero).getByLabelText("Meta online (USD)")).toHaveValue(2000);
@@ -337,7 +339,7 @@ describe("DashboardView: rendimiento de ventas", () => {
     const conRacha = { ...historia(12), serie: [dia(11), dia(12), dia(13)] };
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, ventasHistoria: ok(conRacha) })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("Hoy la tienda no abre")).toBeInTheDocument();
     expect(within(hero).getByText("Próxima apertura")).toBeInTheDocument();
     expect(within(hero).getByText("el lunes a las 8:00 am")).toBeInTheDocument();
@@ -345,15 +347,15 @@ describe("DashboardView: rendimiento de ventas", () => {
     expect(within(hero).getByText("Meta de ese día")).toBeInTheDocument();
     expect(within(hero).getByText("$3.000,00")).toBeInTheDocument();
     expect(within(hero).getByText(/Racha: 3 días/)).toBeInTheDocument();
-    // Lo del día abierto no se pinta: ni anillo, ni «logrado hoy», ni ritmo.
-    expect(hero).not.toHaveTextContent("logrado hoy");
+    // Lo del día abierto no se pinta: ni anillo, ni «enviado hoy», ni ritmo.
+    expect(hero).not.toHaveTextContent("enviado hoy");
     expect(within(hero).getByRole("button", { name: "Editar la meta diaria" })).toBeInTheDocument();
   });
 
   it("en un día cerrado, lo que no se puede calcular es «—»: sin metas leídas no hay meta del lunes", () => {
     const rangos = rangosDelDashboard("hoy", AHORA_DOMINGO, null);
     render(<DashboardView {...propsBase({ ahora: AHORA_DOMINGO, rangos, metas: caido("No se pudo leer las metas.") })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("el lunes a las 8:00 am")).toBeInTheDocument();
     expect(within(hero).getByText("Meta de ese día").parentElement).toHaveTextContent("—");
     expect(hero).not.toHaveTextContent("Racha");
@@ -363,14 +365,14 @@ describe("DashboardView: rendimiento de ventas", () => {
 
   it("en un día abierto no aparece nada de la próxima apertura", () => {
     render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(hero).not.toHaveTextContent("Próxima apertura");
     expect(hero).not.toHaveTextContent("Meta de ese día");
   });
 
   it("sin meta definida el porcentaje es «—», no 0 %", () => {
     render(<DashboardView {...propsBase({ metas: ok([]) })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
     expect(within(hero).getByText("Sin meta definida")).toBeInTheDocument();
     expect(hero).not.toHaveTextContent("0 %");
   });
@@ -378,7 +380,7 @@ describe("DashboardView: rendimiento de ventas", () => {
   it("editar la meta de un canal llama a guardarMetaVenta con canal, monto y el día de hoy", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase({ vista: "online" })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     const campo = within(hero).getByLabelText("Meta del día (USD)");
@@ -396,7 +398,7 @@ describe("DashboardView: rendimiento de ventas", () => {
   it("en el resumen se editan las dos metas y solo se guarda la que cambió", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     const tienda = within(hero).getByLabelText("Meta en tienda (USD)");
@@ -412,7 +414,7 @@ describe("DashboardView: rendimiento de ventas", () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     guardarMetaVenta.mockRejectedValue(new ConfigWriteDeniedError());
     render(<DashboardView {...propsBase({ vista: "tienda" })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     await user.click(within(hero).getByRole("button", { name: "Guardar meta" }));
@@ -426,7 +428,7 @@ describe("DashboardView: rendimiento de ventas", () => {
   it("rechaza una meta que no es un monto positivo antes de llamar a la base", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase({ vista: "online" })} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     const campo = within(hero).getByLabelText("Meta del día (USD)");
@@ -446,7 +448,7 @@ describe("DashboardView: rendimiento de ventas", () => {
       { t: "2026-11-12T00:00:00-04:00", online: 2200, tienda: 0, envios_online: 3, envios_tienda: 0 },
     ];
     render(<DashboardView {...propsBase({ vista: "online", ventasHistoria: ok(hist) })} />);
-    expect(within(seccion("Rendimiento de ventas")).getByText(/Racha: 2 días/)).toBeInTheDocument();
+    expect(within(seccion("Enviado hoy a SAINT")).getByText(/Racha: 2 días/)).toBeInTheDocument();
   });
 });
 
@@ -468,7 +470,7 @@ describe("DashboardView: tablero mensual", () => {
 
   it("agrupa por mes y marca el mes en curso", () => {
     render(<DashboardView {...propsBase({ ventasAnio: anioDesdeOctubre() })} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
     expect(within(tablero).getByText(/mes en curso/i)).toBeInTheDocument();
     // Sin piso no hay nota de inicio, y la del 26/10 ya no existe.
     expect(within(tablero).queryByText(/26 de octubre|Los paneles cuentan/)).toBeNull();
@@ -476,7 +478,7 @@ describe("DashboardView: tablero mensual", () => {
 
   it("parte del primer mes con envíos: de enero a septiembre no hay columnas ni filas (15/11/2026)", () => {
     render(<DashboardView {...propsBase({ ventasAnio: anioDesdeOctubre() })} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
     // Octubre, noviembre (en curso) y diciembre (futuro): ningún mes sin registro.
     expect(mesesDeLaTabla(tablero)).toEqual(["octubre", "noviembre", "diciembre"]);
     for (const etiqueta of ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep"]) {
@@ -498,12 +500,12 @@ describe("DashboardView: tablero mensual", () => {
       })
     );
     render(<DashboardView {...propsBase({ vista: "online", ventasAnio: anio })} />);
-    expect(mesesDeLaTabla(seccion("Ingresos por mes"))[0]).toBe("septiembre");
+    expect(mesesDeLaTabla(seccion("Enviado por mes"))[0]).toBe("septiembre");
   });
 
   it("sin envíos en el año muestra un estado vacío honesto, sin columnas ni tabla", () => {
     render(<DashboardView {...propsBase({ ventasAnio: ok(ventas({ granularidad: "dia", serie: [] })) })} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
     expect(within(tablero).getByText(/todavía no hay envíos a SAINT este año/i)).toBeInTheDocument();
     expect(within(tablero).queryByRole("table")).not.toBeInTheDocument();
     expect(within(tablero).queryByText("Ene")).not.toBeInTheDocument();

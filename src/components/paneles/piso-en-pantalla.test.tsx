@@ -72,7 +72,7 @@ describe("Dashboard sin período anterior comparable (reloj del 21/11)", () => {
     expect(rangos.previo).toBeNull();
     render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null })} />);
 
-    for (const nombre of ["Enviado a SAINT", "Unidades vendidas"]) {
+    for (const nombre of ["Enviado a SAINT", "Unidades enviadas"]) {
       const tarjeta = seccion(nombre);
       expect(within(tarjeta).getByText(TEXTO_SIN_PREVIO)).toBeInTheDocument();
       expect(within(tarjeta).queryByText(/vs\./)).toBeNull();
@@ -137,18 +137,18 @@ describe("Dashboard: la proyección espera 10 días con ventas desde el piso (D2
         })}
       />
     );
-    return seccion("Rendimiento de ventas");
+    return seccion("Enviado hoy a SAINT");
   }
 
   it("con 9 días con ventas desde el piso dice «van 9» y no proyecta", () => {
     const hero = dibujar(historiaDe(dias(16, 24).map(perfil)));
-    expect(within(hero).getByText("La proyección aparece con 10 días con ventas desde el 16/11 (van 9)")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías el día en");
+    expect(within(hero).getByText("La proyección aparece con 10 días con envíos desde el 16/11 (van 9)")).toBeInTheDocument();
+    expect(hero).not.toHaveTextContent("hoy enviarías");
   });
 
   it("con 10 días con ventas desde el piso aparece la proyección", () => {
     const hero = dibujar(historiaDe(dias(16, 25).map(perfil)));
-    expect(within(hero).getByText(/cerrarías el día en/)).toBeInTheDocument();
+    expect(within(hero).getByText(/hoy enviarías/)).toBeInTheDocument();
     expect(hero).not.toHaveTextContent("La proyección aparece con");
   });
 
@@ -156,20 +156,20 @@ describe("Dashboard: la proyección espera 10 días con ventas desde el piso (D2
     const perfiles = [...dias(16, 24).map(perfil), ...dias(25, 27).map(sinVentas)];
     const hero = dibujar(historiaDe(perfiles));
     expect(within(hero).getByText(/\(van 9\)/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías");
+    expect(hero).not.toHaveTextContent("enviarías");
   });
 
   it("los días anteriores al piso no cuentan: 9 desde el piso y 5 de antes dicen «van 9»", () => {
     const perfiles = [...dias(11, 15).map(perfil), ...dias(16, 24).map(perfil)];
     const hero = dibujar(historiaDe(perfiles));
     expect(within(hero).getByText(/\(van 9\)/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías");
+    expect(hero).not.toHaveTextContent("enviarías");
   });
 
   it("mientras no hay curva no se pinta ningún monto proyectado", () => {
     const hero = dibujar(historiaDe(dias(16, 18).map(perfil)));
     expect(within(hero).getByText(/\(van 3\)/)).toBeInTheDocument();
-    expect(hero.textContent).not.toMatch(/cerrarías|llegarías a la meta/);
+    expect(hero.textContent).not.toMatch(/enviarías|llegarías a la meta/);
   });
 
   it("la racha no suma ni corta con un día anterior al piso que llegue en la historia", () => {
@@ -202,7 +202,7 @@ describe("Dashboard: el tablero mensual arranca en el mes del piso", () => {
   it("empieza en noviembre «desde el 16», conserva diciembre y explica por qué", () => {
     const rangos = rangosDelDashboard("hoy", SABADO_21);
     render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null, ventasAnio: anio })} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
 
     expect(within(tablero).getAllByRole("rowheader").map((c) => c.textContent)).toEqual([
       "noviembre (desde el 16)",
@@ -218,7 +218,7 @@ describe("Dashboard: el tablero mensual arranca en el mes del piso", () => {
   it("sin piso arranca en el primer mes con envíos, como antes", () => {
     const rangos = rangosDelDashboard("hoy", SABADO_21, null);
     render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null, ventasAnio: anio })} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
     expect(within(tablero).getAllByRole("rowheader")[0].textContent).toBe("octubre");
     expect(within(tablero).queryByText(/desde el 16/)).toBeNull();
     expect(within(tablero).queryByText(new RegExp(TEXTO_INICIO_PANELES))).toBeNull();
@@ -269,14 +269,14 @@ describe("Analíticas sin período anterior comparable (reloj del 21/11)", () =>
 
   it("los cinco KPI muestran «Sin período anterior comparable» y ningún porcentaje", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
-    for (const nombre of ["Enviado a SAINT", "Envíos", "Ticket promedio", "Tasa de conversión", "Clientes que regresan"]) {
+    for (const nombre of ["Enviado a SAINT", "Envíos", "Promedio por envío", "Tasa de conversión", "Clientes que regresan"]) {
       expect(within(kpi(nombre)).getByText("Sin período anterior comparable")).toBeInTheDocument();
     }
     expect(textoDeLaPagina()).not.toMatch(/−100|∞|vs\./);
     expect(document.querySelector(".pn-linea--previa")).toBeNull();
   });
 
-  it("«Ingresos en el tiempo» pinta el texto en su bloque «Variación» y no dibuja la línea previa", () => {
+  it("«Enviado en el tiempo» pinta el texto en su bloque «Variación» y no dibuja la línea previa", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
     const ingresos = document.getElementById("ingresos")!;
     const variacion = within(ingresos).getByText("Variación").parentElement!;

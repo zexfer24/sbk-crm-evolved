@@ -191,7 +191,7 @@ export function etapasDelEmbudo(embudo: PanelConversaciones["embudo"]): EtapaDel
     ["escribieron", "Escribieron", embudo.escribieron],
     ["respondidas", "Respondidas", embudo.respondidas],
     ["con_carrito", "Con carrito", embudo.con_carrito],
-    ["compraron", "Compraron", embudo.compraron],
+    ["compraron", "Con envío a SAINT", embudo.compraron],
   ];
   return pasos.map(([id, etiqueta, valor], i) => {
     const previo = i === 0 ? null : pasos[i - 1][2];
@@ -206,14 +206,14 @@ export function etapasDelEmbudo(embudo: PanelConversaciones["embudo"]): EtapaDel
   });
 }
 
-/** «De cada 100 que escribieron, N solo preguntaron y M compraron.»; `null` sin conversaciones. */
+/** «De cada 100 que escribieron, N solo preguntaron y M terminaron con un envío a SAINT.»; `null` sin conversaciones. */
 export function fraseDelEmbudo(
   embudo: PanelConversaciones["embudo"],
   resultados: PanelConversaciones["resultados"]
 ): string | null {
   if (!(embudo.escribieron > 0)) return null;
   const porCien = (n: number) => Math.round((n * 100) / embudo.escribieron);
-  return `De cada 100 que escribieron, ${porCien(resultados.solo_preguntaron)} solo preguntaron y ${porCien(resultados.compraron)} compraron.`;
+  return `De cada 100 que escribieron, ${porCien(resultados.solo_preguntaron)} solo preguntaron y ${porCien(resultados.compraron)} terminaron con un envío a SAINT.`;
 }
 
 // ---------------------------------------------------------------------------

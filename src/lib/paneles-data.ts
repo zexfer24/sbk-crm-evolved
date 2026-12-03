@@ -140,7 +140,7 @@ function rpcConRango<T>(
 
 /** Ventas del rango `[desde, hasta)`: totales por canal, serie, personas, repuestos, estado. */
 export function fetchPanelVentas(sb: SupabaseClient, desde: Date, hasta: Date): Promise<Bloque<PanelVentas>> {
-  return rpcConRango(sb, "panel_ventas", "las ventas", desde, hasta, parsePanelVentas);
+  return rpcConRango(sb, "panel_ventas", "los envíos a SAINT", desde, hasta, parsePanelVentas);
 }
 
 /**
@@ -177,7 +177,7 @@ export function fetchPanelCola(sb: SupabaseClient): Promise<Bloque<PanelCola>> {
 /** Presupuestos y carritos todavía sin enviar a SAINT, valuados al precio de hoy. */
 export function fetchPanelVentasActivas(sb: SupabaseClient): Promise<Bloque<PanelVentasActivas>> {
   return aBloque(
-    "las ventas en curso",
+    "las ventas activas",
     FUNCION_INEXISTENTE,
     async () => sb.rpc("panel_ventas_activas"),
     parsePanelVentasActivas
@@ -187,7 +187,7 @@ export function fetchPanelVentasActivas(sb: SupabaseClient): Promise<Bloque<Pane
 /** Las metas diarias por canal (RLS de supervisor/admin), de la más vieja a la más nueva. */
 export function fetchMetasVenta(sb: SupabaseClient): Promise<Bloque<MetaVenta[]>> {
   return aBloque(
-    "las metas de venta",
+    "las metas diarias",
     TABLA_INEXISTENTE,
     async () => sb.from("metas_venta").select("canal, vigente_desde, monto_usd").order("vigente_desde", { ascending: true }),
     parseMetasVenta

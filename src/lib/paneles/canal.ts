@@ -40,11 +40,11 @@ export function canalesVisibles(): CanalId[] {
 
 const TODAS_LAS_VISTAS: { id: Vista; etiqueta: string; contexto: string }[] = [
   { id: "resumen", etiqueta: "Resumen", contexto: "Online y tienda juntos" },
-  { id: "online", etiqueta: "Online", contexto: "Ventas armadas desde el chat por los asesores" },
-  { id: "tienda", etiqueta: "En tienda", contexto: "Ventas del flujo de Inventario (caja)" },
+  { id: "online", etiqueta: "Online", contexto: "Envíos armados desde el chat por los asesores" },
+  { id: "tienda", etiqueta: "En tienda", contexto: "Envíos del flujo de Inventario (caja)" },
 ];
 
-const CONTEXTO_RESUMEN_SIN_TIENDA = "Ventas armadas desde el chat (el mostrador no pasa por el CRM)";
+const CONTEXTO_RESUMEN_SIN_TIENDA = "Envíos armados desde el chat (el mostrador no pasa por el CRM)";
 
 /** Las vistas que se ofrecen: las tres, o solo Resumen y Online con la tienda oculta. */
 export const VISTAS: { id: Vista; etiqueta: string; contexto: string }[] = CANAL_TIENDA_VISIBLE

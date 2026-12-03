@@ -8,8 +8,8 @@ describe("VISTAS", () => {
   it("tiene Resumen, Online y En tienda con las líneas de contexto del mockup A", () => {
     expect(VISTAS).toEqual([
       { id: "resumen", etiqueta: "Resumen", contexto: "Online y tienda juntos" },
-      { id: "online", etiqueta: "Online", contexto: "Ventas armadas desde el chat por los asesores" },
-      { id: "tienda", etiqueta: "En tienda", contexto: "Ventas del flujo de Inventario (caja)" },
+      { id: "online", etiqueta: "Online", contexto: "Envíos armados desde el chat por los asesores" },
+      { id: "tienda", etiqueta: "En tienda", contexto: "Envíos del flujo de Inventario (caja)" },
     ]);
   });
 });

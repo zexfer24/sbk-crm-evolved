@@ -116,7 +116,7 @@ describe("canal «tienda» oculto: vistas y metas", () => {
   it("el lápiz del resumen ofrece un solo campo, «Meta del día (USD)», y guarda online", async () => {
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(<DashboardView {...propsBase()} />);
-    const hero = seccion("Rendimiento de ventas");
+    const hero = seccion("Enviado hoy a SAINT");
 
     await user.click(within(hero).getByRole("button", { name: "Editar la meta diaria" }));
     expect(within(hero).queryByLabelText("Meta online (USD)")).toBeNull();
@@ -144,7 +144,7 @@ describe("canal «tienda» oculto: Dashboard", () => {
     sinRastroDeTienda(container);
 
     // Las hojas solo pintan su contenido abiertas: se abren las que tenían columnas de canal.
-    await user.click(screen.getByRole("button", { name: "Unidades vendidas: abrir detalle" }));
+    await user.click(screen.getByRole("button", { name: "Unidades enviadas: abrir detalle" }));
     const hojaUnidades = screen.getByRole("dialog");
     expect(within(hojaUnidades).getByRole("columnheader", { name: "Unidades" })).toBeInTheDocument();
     expect(within(hojaUnidades).queryByRole("columnheader", { name: "Online" })).toBeNull();
@@ -208,7 +208,7 @@ describe("canal «tienda» oculto: Dashboard", () => {
 
   it("el tablero mensual del resumen es una sola serie «Total», sin segmento de tienda", () => {
     render(<DashboardView {...propsBase()} />);
-    const tablero = seccion("Ingresos por mes");
+    const tablero = seccion("Enviado por mes");
     expect(tablero.querySelector(".pn-leyenda")).toHaveTextContent("Total");
     expect(tablero.querySelector(".pn-leyenda")).not.toHaveTextContent("Online");
     expect(tablero.querySelector(".pd-mes__seg--online")).not.toBeNull();
@@ -272,7 +272,7 @@ function propsAnaliticas(parcial: Partial<AnaliticasViewProps> = {}): Analiticas
 describe("canal «tienda» oculto: Analíticas", () => {
   it("el contexto del resumen dice que el mostrador no pasa por el CRM", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
-    expect(screen.getByText("Ventas armadas desde el chat (el mostrador no pasa por el CRM)")).toBeInTheDocument();
+    expect(screen.getByText("Envíos armados desde el chat (el mostrador no pasa por el CRM)")).toBeInTheDocument();
   });
 
   it("el resumen no pinta nada de tienda en ninguna de sus secciones, y el total sigue sumando los dos canales", () => {

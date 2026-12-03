@@ -98,7 +98,7 @@ export function ConversionPorPersona({
       )}
 
       <p className="pn-kpi__pie">
-        Una venta cuenta para cada persona que respondió en esa conversación, por eso las barras no suman el total
+        Un envío cuenta para cada persona que respondió en esa conversación, por eso las barras no suman el total
         {recortado ? " · Últimos 92 días" : ""}.
       </p>
     </section>

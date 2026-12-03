@@ -186,12 +186,12 @@ describe("AnaliticasView · KPI", () => {
     render(<AnaliticasView {...props()} />);
 
     expect(within(kpi("Enviado a SAINT")).getByText("$1.234,50")).toBeInTheDocument();
-    expect(within(kpi("Enviado a SAINT")).getByText(/en espera de facturar/i)).toBeInTheDocument();
+    expect(within(kpi("Enviado a SAINT")).getByText(/documentos en espera creados/i)).toBeInTheDocument();
     expect(within(kpi("Envíos")).getByText("13")).toBeInTheDocument();
     // 1234,50 entre 13 envíos con monto.
-    expect(within(kpi("Ticket promedio")).getByText("$94,96")).toBeInTheDocument();
+    expect(within(kpi("Promedio por envío")).getByText("$94,96")).toBeInTheDocument();
     expect(within(kpi("Tasa de conversión")).getByText("25 %")).toBeInTheDocument();
-    expect(within(kpi("Tasa de conversión")).getByText(/10 de 40 conversaciones compraron/)).toBeInTheDocument();
+    expect(within(kpi("Tasa de conversión")).getByText(/10 de 40 conversaciones con envío a SAINT/)).toBeInTheDocument();
     expect(within(kpi("Clientes que regresan")).getByText("30 %")).toBeInTheDocument();
     expect(within(kpi("Clientes que regresan")).getByText(/12 de 40 ya eran clientes/)).toBeInTheDocument();
   });
@@ -205,7 +205,7 @@ describe("AnaliticasView · KPI", () => {
     });
     render(<AnaliticasView {...props({ ventas: ok(sinMonto) })} />);
     expect(within(kpi("Enviado a SAINT")).getByText("—")).toBeInTheDocument();
-    expect(within(kpi("Ticket promedio")).getByText("—")).toBeInTheDocument();
+    expect(within(kpi("Promedio por envío")).getByText("—")).toBeInTheDocument();
     expect(within(kpi("Enviado a SAINT")).queryByText("$0,00")).not.toBeInTheDocument();
   });
 
@@ -328,7 +328,7 @@ describe("AnaliticasView · embudo", () => {
   it("calcula la frase y las caídas entre pasos", () => {
     render(<AnaliticasView {...props()} />);
     const seccion = document.getElementById("embudo")!;
-    expect(within(seccion).getByText("De cada 100 que escribieron, 45 solo preguntaron y 15 compraron.")).toBeInTheDocument();
+    expect(within(seccion).getByText("De cada 100 que escribieron, 45 solo preguntaron y 15 terminaron con un envío a SAINT.")).toBeInTheDocument();
     expect(within(seccion).getByText(/−50 · 25 %/)).toBeInTheDocument();
   });
 });

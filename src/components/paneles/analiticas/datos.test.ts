@@ -130,7 +130,7 @@ describe("embudo", () => {
   });
   it("la frase se calcula por cada 100 que escribieron", () => {
     const frase = fraseDelEmbudo(embudo, { compraron: 30, reclamo: 2, carrito_sin_compra: 28, solo_preguntaron: 90, sin_respuesta: 50 });
-    expect(frase).toBe("De cada 100 que escribieron, 45 solo preguntaron y 15 compraron.");
+    expect(frase).toBe("De cada 100 que escribieron, 45 solo preguntaron y 15 terminaron con un envío a SAINT.");
     expect(fraseDelEmbudo({ ...embudo, escribieron: 0 }, { compraron: 0, reclamo: 0, carrito_sin_compra: 0, solo_preguntaron: 0, sin_respuesta: 0 })).toBeNull();
   });
 });

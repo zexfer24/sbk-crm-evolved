@@ -94,16 +94,16 @@ export function TableroMensual({
       ? `${nombreMostrado}: online ${formatoUsd(m.online)} · en tienda ${formatoUsd(m.tienda)} · total ${formatoUsd(totales[mostrado])}`
       : `${nombreMostrado}: ${formatoUsd(totales[mostrado])}`;
 
-  const resumen = `Ingresos enviados a SAINT por mes de ${anio}: total ${formatoUsd(totalAnio)}${
+  const resumen = `Enviado a SAINT por mes de ${anio}: total ${formatoUsd(totalAnio)}${
     totalAnio > 0 ? `; el mejor mes es ${MESES_LARGOS[meses[mejor.i].mes - 1]} con ${formatoUsd(totales[mejor.i])}` : ""
   }.`;
 
   return (
-    <section aria-label="Ingresos por mes" className="pn-card pn-card--panel pd-tablero">
+    <section aria-label="Enviado por mes" className="pn-card pn-card--panel pd-tablero">
       <div className="pn-card__cab">
         <div>
-          <p className="pn-eyebrow">Ingresos mes a mes · {anio}</p>
-          <h2 className="pn-card__titulo">Tablero de ingresos</h2>
+          <p className="pn-eyebrow">Mes a mes · {anio}</p>
+          <h2 className="pn-card__titulo">Enviado a SAINT por mes</h2>
           <p className="pn-subtitulo lm-num">Total del año: {formatoUsd(totalAnio)}</p>
         </div>
       </div>
@@ -177,7 +177,7 @@ export function TableroMensual({
 
       {meses.length > 0 && (
         <table className="pn-sr">
-          <caption>Ingresos enviados a SAINT por mes de {anio}</caption>
+          <caption>Enviado a SAINT por mes de {anio}</caption>
           <thead>
             <tr>
               <th scope="col">Mes</th>

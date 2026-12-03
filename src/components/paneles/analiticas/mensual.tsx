@@ -54,7 +54,7 @@ export function IngresosMensuales({
 }) {
   return (
     <div className="pn-c12">
-      <PanelBloque bloque={ventasAnio} nombre="Ingresos mes a mes">
+      <PanelBloque bloque={ventasAnio} nombre="Enviado mes a mes">
         {(dato) => {
           const delAnio = mesesDelAnio(dato.serie, ahora);
           const anio = Number(todayKey(ahora).slice(0, 4));
@@ -71,7 +71,7 @@ export function IngresosMensuales({
                 : [SERIE_TOTAL]
               : [vista === "online" ? SERIE_ONLINE : SERIE_TIENDA];
           const totalAnio = meses.reduce((suma, m) => suma + totalDe(m, vista), 0);
-          const resumen = `Ingresos por mes de ${anio}: ${meses
+          const resumen = `Enviado a SAINT por mes de ${anio}: ${meses
             .map((m) => `${MESES_LARGOS[m.mes].toLowerCase()} ${usdGrafico(Math.round(totalDe(m, vista)))}`)
             .join(", ")}.`;
 
@@ -79,9 +79,9 @@ export function IngresosMensuales({
             <section className="pn-card pn-card--panel" aria-labelledby="an-mensual-titulo">
               <div className="pn-card__cab">
                 <div>
-                  <p className="pn-eyebrow">Enviado a SAINT · en espera de facturar</p>
+                  <p className="pn-eyebrow">Enviado a SAINT · documentos en espera creados</p>
                   <h2 className="pn-card__titulo" id="an-mensual-titulo">
-                    Ingresos mes a mes
+                    Enviado mes a mes
                   </h2>
                   <p className="pn-subtitulo" style={{ marginTop: 4 }}>
                     Total del año hasta hoy: <b className="lm-num">{formatoUsd(totalAnio)}</b>

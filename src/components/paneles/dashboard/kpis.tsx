@@ -255,7 +255,7 @@ export function KpiEnviado({
   return (
     <TarjetaKpi nombre="Enviado a SAINT" eyebrow="Enviado a SAINT" icono={<Banknote size={16} />} onAbrir={onAbrir}>
       <Cifra valor={canal.ingresos} formato={formatoUsd} className="pn-kpi__cifra" />
-      <p className="pn-kpi__sub">en espera de facturar</p>
+      <p className="pn-kpi__sub">documentos en espera creados</p>
       <p className="pd-bs lm-num">{bs === null ? "Bs. —" : formatBs(bs)}</p>
       <div className="pd-chips">
         {sinPrevio ? <ChipSinPrevio /> : previo && <ChipVariacion variacion={delta} contra={etiquetaPrevio} />}
@@ -311,7 +311,7 @@ function ChipSinPrevio() {
 }
 
 const TEXTO_ESTIMADO =
-  "Hay ventas de este período cuyo monto es una estimación: la foto del envío no pudo calcularse con exactitud, así que la cifra puede variar un poco.";
+  "Hay envíos de este período cuyo monto es una estimación: la foto del envío no pudo calcularse con exactitud, así que la cifra puede variar un poco.";
 
 // ---------------------------------------------------------------------------
 // Unidades vendidas
@@ -347,7 +347,7 @@ export function KpiUnidades({
     .sort((a, b) => b.unidades - a.unidades)[0];
 
   return (
-    <TarjetaKpi nombre="Unidades vendidas" eyebrow="Unidades vendidas" icono={<Package size={16} />} onAbrir={onAbrir}>
+    <TarjetaKpi nombre="Unidades enviadas" eyebrow="Unidades enviadas" icono={<Package size={16} />} onAbrir={onAbrir}>
       <Cifra valor={canal.unidades} formato={formatoEntero} className="pn-kpi__cifra" />
       <div className="pd-chips">
         {sinPrevio ? <ChipSinPrevio /> : previo && <ChipVariacion variacion={delta} contra={etiquetaPrevio} />}
@@ -367,10 +367,10 @@ export function KpiUnidades({
       <p className="pn-kpi__sub">
         {masVendido ? (
           <>
-            Más vendido: <b>{masVendido.nombre}</b> ({masVendido.unidades})
+            Más enviado: <b>{masVendido.nombre}</b> ({masVendido.unidades})
           </>
         ) : (
-          "Sin ventas en el período"
+          "Sin envíos en el período"
         )}
       </p>
     </TarjetaKpi>
@@ -415,7 +415,7 @@ export function KpiConversion({
         <div className="pd-conv__txt">
           <Cifra valor={tasa} formato={formatoPorcentaje} className="pn-kpi__cifra" />
           <p className="pn-kpi__sub">
-            {atendidas > 0 ? `${compraron} de ${atendidas} conversaciones compraron` : "Sin conversaciones atendidas"}
+            {atendidas > 0 ? `${compraron} de ${atendidas} conversaciones con envío a SAINT` : "Sin conversaciones atendidas"}
           </p>
         </div>
         <Anillo
@@ -426,7 +426,7 @@ export function KpiConversion({
         />
       </div>
       <p className="pn-kpi__pie">
-        Mide solo el chat: de las conversaciones que recibieron respuesta, cuántas compraron
+        Mide solo el chat: de las conversaciones que recibieron respuesta, cuántas tienen un envío a SAINT
         {recortado ? " (últimos 92 días)" : ""}.
       </p>
     </TarjetaKpi>

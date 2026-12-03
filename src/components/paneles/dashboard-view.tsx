@@ -77,7 +77,7 @@ export function DashboardView(props: DashboardViewProps) {
   return (
     <PanelMarco
       panel="dashboard"
-      titulo="Dashboard de ventas"
+      titulo="Dashboard: enviado a SAINT"
       ahora={ahora}
       controles={
         <>
@@ -111,7 +111,7 @@ export function DashboardView(props: DashboardViewProps) {
         </Celda>
 
         <Celda ancho="pn-c3" indice={2} clase="pd-celda--unidades">
-          <PanelBloque bloque={ventas} nombre="Unidades vendidas">
+          <PanelBloque bloque={ventas} nombre="Unidades enviadas">
             {(dato) => (
               <KpiUnidades
                 ventas={dato}
@@ -143,7 +143,7 @@ export function DashboardView(props: DashboardViewProps) {
         </Celda>
 
         <Celda ancho="pn-c5" indice={4} clase="pd-celda--rendimiento">
-          <PanelBloque bloque={ventasHoy} nombre="Rendimiento de ventas">
+          <PanelBloque bloque={ventasHoy} nombre="Enviado hoy a SAINT">
             {(dato) => (
               <TarjetaRendimiento
                 hoy={dato}
@@ -172,7 +172,7 @@ export function DashboardView(props: DashboardViewProps) {
         </Celda>
 
         <Celda ancho="pn-c8" indice={6} clase="pd-celda--tablero">
-          <PanelBloque bloque={props.ventasAnio} nombre="Ingresos por mes">
+          <PanelBloque bloque={props.ventasAnio} nombre="Enviado por mes">
             {(dato) => <TableroMensual ventas={dato} vista={vista} anio={anio} mesActual={mes} piso={rangos.piso} />}
           </PanelBloque>
         </Celda>

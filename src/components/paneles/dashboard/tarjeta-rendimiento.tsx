@@ -267,11 +267,11 @@ export function TarjetaRendimiento({
   const metaPorHora = meta !== null ? metaAcumuladaPorHora(meta, curva, ventana) : null;
 
   return (
-    <section aria-label="Rendimiento de ventas" className="pn-card pn-card--panel pn-card--hero pd-hero">
+    <section aria-label="Enviado hoy a SAINT" className="pn-card pn-card--panel pn-card--hero pd-hero">
       <div className="pn-card__cab">
         <div>
           <p className="pn-eyebrow">Hoy</p>
-          <h2 className="pn-card__titulo">Rendimiento de ventas</h2>
+          <h2 className="pn-card__titulo">Enviado hoy a SAINT</h2>
         </div>
         <span className="pn-chip">{etiquetaVista}</span>
       </div>
@@ -311,7 +311,7 @@ export function TarjetaRendimiento({
             <div className="pd-hero__datos">
               <div>
                 <Cifra valor={logrado} formato={formatoUsd} className="pd-logrado" />
-                <p className="pd-etq">logrado hoy</p>
+                <p className="pd-etq">enviado hoy</p>
               </div>
 
               {editando ? (
@@ -344,12 +344,12 @@ export function TarjetaRendimiento({
             {!historia.ok ? (
               "La proyección no está disponible ahora."
             ) : curva === null ? (
-              `La proyección aparece con ${MIN_DIAS_CURVA} días con ventas${piso ? ` desde el ${etiquetaDiaMes(piso)}` : ""} (van ${diasDeCurva})`
+              `La proyección aparece con ${MIN_DIAS_CURVA} días con envíos${piso ? ` desde el ${etiquetaDiaMes(piso)}` : ""} (van ${diasDeCurva})`
             ) : proyectado === null ? (
-              "Todavía es temprano para proyectar el cierre del día."
+              "Todavía es temprano para proyectar el día."
             ) : (
               <>
-                A este ritmo cerrarías el día en <b className="lm-num">{formatoUsd(proyectado)}</b>
+                A este ritmo hoy enviarías <b className="lm-num">{formatoUsd(proyectado)}</b>
                 {meta !== null && pct !== null && proyectado >= meta ? " y llegarías a la meta." : "."}
               </>
             )}
@@ -370,7 +370,7 @@ export function TarjetaRendimiento({
                 desdeHora={desdeHora}
                 hastaHora={hastaHora}
                 horaActual={horaEntera}
-                ariaLabel={`Ritmo de ventas por hora: llevas ${formatoUsd(real[real.length - 1] ?? 0)} de una meta de ${formatoUsd(meta)}${
+                ariaLabel={`Envíos por hora: llevas ${formatoUsd(real[real.length - 1] ?? 0)} enviados de una meta de ${formatoUsd(meta)}${
                   metaPorHora[Math.min(horaEntera, 23)] !== undefined ? `; a esta hora la meta acumulada es ${formatoUsd(metaPorHora[Math.min(horaEntera, 23)])}` : ""
                 }`}
               />

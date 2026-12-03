@@ -142,7 +142,7 @@ function Contenido({
             Mejor día
           </span>
           <b>{resumen.mejor ? formatoUsd(resumen.mejor.logrado) : "—"}</b>
-          <small>{resumen.mejor ? etiquetaDeDia(resumen.mejor.dia) : "Sin ventas en estos días"}</small>
+          <small>{resumen.mejor ? etiquetaDeDia(resumen.mejor.dia) : "Sin envíos en estos días"}</small>
         </div>
         <div className="an-stat" role="group" aria-label="Cumplidas">
           <span>
@@ -177,9 +177,9 @@ export function RendimientoDeMetas({
 }) {
   return (
     <div className="pn-c12">
-      <PanelBloque bloque={metas} nombre="Metas de venta">
+      <PanelBloque bloque={metas} nombre="Metas diarias">
         {(listaDeMetas) => (
-          <PanelBloque bloque={ventasUltimos40} nombre="Ventas de los últimos 40 días">
+          <PanelBloque bloque={ventasUltimos40} nombre="Envíos de los últimos 40 días">
             {(dato) => (
               <section className="pn-card pn-card--panel" aria-labelledby="an-rend-titulo">
                 <div className="pn-card__cab">

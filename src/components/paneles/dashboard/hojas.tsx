@@ -284,12 +284,12 @@ export function HojaEnviado({
   return (
     <PanelHoja abierta={abierta} titulo="Enviado a SAINT" onCerrar={onCerrar}>
       <p className="pn-subtitulo">
-        Lo enviado a SAINT en el período: facturas en espera, todavía no cobradas.
+        Documentos en espera creados en SAINT. No es lo cobrado.
       </p>
 
-      <h3 className="pd-hoja-sub">Repuestos que más ingresos dejaron</h3>
+      <h3 className="pd-hoja-sub">Repuestos con más monto enviado</h3>
       {repuestos.length === 0 ? (
-        <p className="pn-vacio">Sin ventas en el período.</p>
+        <p className="pn-vacio">Sin envíos en el período.</p>
       ) : (
         <Tabla titulo="Repuestos del período">
           <thead>
@@ -300,7 +300,7 @@ export function HojaEnviado({
               </th>
               {vista === "resumen" && (
                 <th scope="col" className="pn-der">
-                  Ingresos
+                  Monto
                 </th>
               )}
             </tr>
@@ -375,10 +375,10 @@ export function HojaUnidades({
   const desglosar = tiendaVisible();
 
   return (
-    <PanelHoja abierta={abierta} titulo="Unidades vendidas" onCerrar={onCerrar}>
-      <p className="pn-subtitulo">{formatoEntero(total)} unidades en el período, por repuesto (los 15 con más ingresos).</p>
+    <PanelHoja abierta={abierta} titulo="Unidades enviadas" onCerrar={onCerrar}>
+      <p className="pn-subtitulo">{formatoEntero(total)} unidades en el período, por repuesto (los 15 con más monto).</p>
       {repuestos.length === 0 ? (
-        <p className="pn-vacio">Sin ventas en el período.</p>
+        <p className="pn-vacio">Sin envíos en el período.</p>
       ) : (
         <Tabla titulo="Unidades por repuesto">
           <thead>
@@ -432,9 +432,9 @@ export function HojaConversion({
   return (
     <PanelHoja abierta={abierta} titulo="Tasa de conversión" onCerrar={onCerrar}>
       <p className="pn-subtitulo">
-        Solo el chat. Una conversación «compró» si tiene una venta en los 7 días siguientes a la primera respuesta.
+        Solo el chat. Una conversación cuenta como «con envío a SAINT» si tiene un envío en los 7 días siguientes a la primera respuesta.
       </p>
-      <h3 className="pd-hoja-sub">Del primer mensaje a la compra</h3>
+      <h3 className="pd-hoja-sub">Del primer mensaje al envío a SAINT</h3>
       <Tabla titulo="Embudo del chat">
         <tbody>
           <tr>
@@ -450,7 +450,7 @@ export function HojaConversion({
             <td className="pn-der lm-num">{embudo.con_carrito}</td>
           </tr>
           <tr>
-            <th scope="row">Compraron</th>
+            <th scope="row">Con envío a SAINT</th>
             <td className="pn-der lm-num">{embudo.compraron}</td>
           </tr>
         </tbody>
@@ -468,7 +468,7 @@ export function HojaConversion({
                 Atendidas
               </th>
               <th scope="col" className="pn-der">
-                Compraron
+                Con envío a SAINT
               </th>
               <th scope="col" className="pn-der">
                 Tasa
