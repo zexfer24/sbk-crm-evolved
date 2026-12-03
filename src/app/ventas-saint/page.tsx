@@ -42,7 +42,9 @@ const DIAS_PARA_LA_META = 45;
  * - El período anterior se lee junto al actual. Con «hoy» (V7) se compara contra el mismo
  *   día de la semana pasada CORTADO a la hora del último documento copiado, así que
  *   primero hace falta el total actual: si no trae `ultimoDocumentoEn`, o el bloque
- *   falló, el anterior no se pide y la comparación queda `null`.
+ *   falló, el anterior no se pide y la comparación queda `null`. Lo mismo vale para todo
+ *   período que termina hoy (C1, 3/12/2026): el último día del anterior se corta a esa hora
+ *   y los anteriores entran enteros; sin hora de hoy, `00:00:00` deja fuera ese último día.
  *
  * - (V-T8b) Solo gerencia lee, además, las metas diarias, el horario de la tienda y la serie
  *   de los últimos 45 días terminando HOY (`recientes`): una lectura APARTE del período
@@ -69,16 +71,26 @@ export default async function VentasSaintPage({ searchParams }: { searchParams: 
     return <VentasSaintView ahora={ahora} periodo={periodo} vista={vista} esGerencia={false} pedidos={pedidos} alertas={alertas} />;
   }
 
-  const totalesActual = fetchTotales(supabase, rango);
-  const anterior =
-    periodo.periodo === "hoy"
-      ? totalesActual.then((t) => {
-          const corte = t.ok ? corteDeCaracas(t.dato.ultimoDocumentoEn, periodo.desde) : null;
-          return corte === null ? null : fetchTotales(supabase, rangoAnterior, corte);
-        })
-      : fetchTotales(supabase, rangoAnterior);
-
   const hoy = todayKey(ahora);
+  const totalesActual = fetchTotales(supabase, rango);
+  // C1 (3/12/2026): TODO período que termina hoy compara un día a medias contra uno entero
+  // (el día 1 del mes daba −90 %). Con corte, la base recorta SOLO el último día del anterior
+  // —el que corresponde a hoy— y deja los demás enteros. El corte es la hora del último
+  // documento copiado; si hoy todavía no hay (`null`), «hoy» (un solo día) no tiene con qué
+  // compararse y los demás períodos usan `00:00:00`, que deja fuera ese último día. Un período
+  // que no termina hoy se compara entero contra entero, sin corte. Si el total actual falló no
+  // se pide el anterior, en ningún caso.
+  const terminaHoy = periodo.hasta === hoy;
+  const unSoloDia = periodo.desde === periodo.hasta;
+  const anterior = !terminaHoy
+    ? fetchTotales(supabase, rangoAnterior)
+    : totalesActual.then((t) => {
+        if (!t.ok) return null;
+        const corte = corteDeCaracas(t.dato.ultimoDocumentoEn, hoy);
+        if (corte !== null) return fetchTotales(supabase, rangoAnterior, corte);
+        return unSoloDia ? null : fetchTotales(supabase, rangoAnterior, "00:00:00");
+      });
+
   const rangoDeLaMeta = { desde: shiftDayKey(hoy, -(DIAS_PARA_LA_META - 1)), hasta: hoy };
   // El módulo de los productos es el de la pestaña; el Resumen los pide de los tres.
   const moduloDeProductos = vista === "online" ? "online" : vista === "tienda" ? "tienda" : undefined;

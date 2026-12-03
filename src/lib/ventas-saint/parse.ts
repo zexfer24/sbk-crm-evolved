@@ -277,7 +277,9 @@ export function parsePedidoProductos(json: unknown): ProductoDelPedido[] {
     codigo: texto(f.codigo, `${ruta}.codigo`),
     descripcion: texto(f.descripcion, `${ruta}.descripcion`),
     pedido: numero(f.pedido, `${ruta}.pedido`),
-    facturado: numero(f.facturado, `${ruta}.facturado`),
+    // `null` explícito = la factura aún no trae renglones (C3); una clave AUSENTE sigue siendo
+    // un contrato roto (`numero(undefined)` lanza).
+    facturado: f.facturado === null ? null : numero(f.facturado, `${ruta}.facturado`),
   }));
 }
 

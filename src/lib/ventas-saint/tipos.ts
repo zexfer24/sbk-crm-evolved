@@ -139,7 +139,12 @@ export interface ProductoDelPedido {
   codigo: string;
   descripcion: string;
   pedido: number;
-  facturado: number;
+  /**
+   * Lo que SAINT facturó de este producto. `null` = la factura no trae renglones emparejados
+   * (SAINT todavía no los envió): no es lo mismo que 0 («se pidió y no se facturó»). Solo un
+   * pedido facturado puede traer `null` (C3, 3/12/2026); sin facturar, nada facturado es 0.
+   */
+  facturado: number | null;
 }
 
 export type TipoAlerta = "en_espera_24h" | "descartado_sin_factura" | "productos_distintos" | "error_al_crear";

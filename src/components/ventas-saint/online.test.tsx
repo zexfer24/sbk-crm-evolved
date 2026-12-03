@@ -130,6 +130,20 @@ describe("OnlineVentas: gráfico y rankings", () => {
     expect(directo).not.toHaveTextContent("Sin asignar");
   });
 
+  // C2 (3/12/2026): `por_asesor` suma las facturas BRUTAS y el total del CRM viene neto de
+  // devoluciones; las devoluciones caen en «Sin asignar», que puede quedar negativo. La
+  // tarjeta lo dice para que nadie sume la columna y espere el total.
+  it("«Pedidos del CRM por asesor» avisa que por asesor no se descuentan las devoluciones", () => {
+    render(armar());
+    expect(screen.getByText("Por asesor no se descuentan las devoluciones; se restan en «Sin asignar».")).toBeInTheDocument();
+  });
+
+  it("el aviso de las devoluciones va en la tarjeta de los asesores y no en la de los directos", () => {
+    render(armar());
+    expect(within(screen.getByRole("region", { name: "Pedidos del CRM por asesor" })).getByText(/no se descuentan las devoluciones/)).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Facturado directo en SAINT" })).queryByText(/devoluciones/)).toBeNull();
+  });
+
   it("sin pedidos sin asignar, la fila no aparece", () => {
     render(armar({ online: ok({ ...onlineEjemplo, crmSinAsignar: { facturas: 0, base: 0, divisa: null } }) }));
     expect(screen.queryByText("Sin asignar")).toBeNull();

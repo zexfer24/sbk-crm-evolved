@@ -4,6 +4,7 @@ import {
   onlineEjemplo,
   paginaPedidosEjemplo,
   productosDelPedidoEjemplo,
+  productosDeFacturaSinRenglonesEjemplo,
   productosEjemplo,
   tiendaEjemplo,
   totalesEjemplo,
@@ -267,6 +268,27 @@ describe("parsePedidoProductos", () => {
     delete j[2].facturado;
     expect(() => parsePedidoProductos(j)).toThrow(/\[2\]\.facturado/);
     expect(() => parsePedidoProductos({})).toThrow();
+  });
+
+  // C3 (3/12/2026): una factura SIN renglones emparejados llega con `facturado: null` («SAINT
+  // todavía no envió los productos»); es distinto de 0 («no se facturó») y distinto de que la
+  // clave falte (eso sigue siendo un contrato roto).
+  it("facturado null es válido y no se confunde con 0", () => {
+    const j = jsonb(productosDelPedidoEjemplo);
+    j[1].facturado = null;
+    const r = parsePedidoProductos(j);
+    expect(r[1].facturado).toBeNull();
+    expect(r[0].facturado).toBe(4);
+  });
+
+  it("ida y vuelta de una factura sin renglones (todo null)", () => {
+    expect(parsePedidoProductos(jsonb(productosDeFacturaSinRenglonesEjemplo))).toEqual(productosDeFacturaSinRenglonesEjemplo);
+  });
+
+  it("facturado en 0 sigue siendo 0", () => {
+    const j = jsonb(productosDelPedidoEjemplo);
+    j[0].facturado = 0;
+    expect(parsePedidoProductos(j)[0].facturado).toBe(0);
   });
 });
 

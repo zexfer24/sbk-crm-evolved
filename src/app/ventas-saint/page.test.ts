@@ -261,9 +261,70 @@ describe("ventas-saint/page.tsx: el período y su anterior", () => {
     expect((p.totales as { ok: boolean }).ok).toBe(false);
   });
 
-  it("con otro período el anterior no lleva corte", async () => {
+  // C1 (3/12/2026): todo período que TERMINA HOY compara un día a medias contra uno entero
+  // (−90 % el día 1 del mes) si el anterior va sin corte. El corte de la base corta solo el
+  // último día del anterior, que es el que corresponde a hoy.
+  it.each([["7d"], ["30d"], ["mes"], ["anio"]])(
+    "con «%s» el anterior también se corta a la hora del último documento (solo su último día lo recorta la base)",
+    async (periodo) => {
+      const p = await paginaCon({ periodo });
+      const r = resolverPeriodo({ periodo }, AHORA);
+
+      expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }, "13:05:09"]);
+      // El actual y los 45 días de la meta siguen sin corte.
+      expect(fetchTotales.mock.calls[0]).toEqual([SUPABASE, { desde: r.desde, hasta: r.hasta }]);
+      expect(fetchTotales.mock.calls.filter((c) => c.length === 3)).toHaveLength(1);
+      expect(p.anterior).not.toBeNull();
+    }
+  );
+
+  it("un rango libre que termina hoy se corta igual que un período con nombre", async () => {
+    await paginaCon({ periodo: "rango", desde: "2026-11-30", hasta: HOY });
+    const r = resolverPeriodo({ periodo: "rango", desde: "2026-11-30", hasta: HOY }, AHORA);
+
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }, "13:05:09"]);
+  });
+
+  it("con otro período que termina hoy y sin documentos de hoy el corte es 00:00:00 (el último día no entra)", async () => {
+    fetchTotales.mockResolvedValue(totalesCon(null));
+
     const p = await paginaCon({ periodo: "7d" });
     const r = resolverPeriodo({ periodo: "7d" }, AHORA);
+
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }, "00:00:00"]);
+    expect(p.anterior).not.toBeNull();
+  });
+
+  it("con la copia parada desde ayer, el corte también es 00:00:00 (no se corta con la hora de ayer)", async () => {
+    fetchTotales.mockResolvedValue(totalesCon("2026-12-03T22:00:00Z"));
+
+    await paginaCon({ periodo: "30d" });
+    const r = resolverPeriodo({ periodo: "30d" }, AHORA);
+
+    expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }, "00:00:00"]);
+  });
+
+  it("con otro período que termina hoy y el bloque actual caído no se pide el anterior", async () => {
+    fetchTotales.mockResolvedValue({ ok: false, motivo: "no_disponible", detalle: "Falta conectar" });
+
+    const p = await paginaCon({ periodo: "mes" });
+
+    expect(fetchTotales).toHaveBeenCalledTimes(2); // actual y los 45 días; el anterior no
+    expect(p.anterior).toBeNull();
+  });
+
+  it("un rango libre de un solo día que es hoy se trata como «hoy»: sin hora del último documento no hay comparación", async () => {
+    fetchTotales.mockResolvedValue(totalesCon(null));
+
+    const p = await paginaCon({ periodo: "rango", desde: HOY, hasta: HOY });
+
+    expect(fetchTotales).toHaveBeenCalledTimes(2);
+    expect(p.anterior).toBeNull();
+  });
+
+  it("un período que NO termina hoy no lleva corte: se compara entero contra entero", async () => {
+    const p = await paginaCon({ periodo: "rango", desde: "2026-11-01", hasta: "2026-11-10" });
+    const r = resolverPeriodo({ periodo: "rango", desde: "2026-11-01", hasta: "2026-11-10" }, AHORA);
 
     expect(fetchTotales.mock.calls).toContainEqual([SUPABASE, { desde: r.anterior.desde, hasta: r.anterior.hasta }]);
     // Ninguna lleva corte: ni el anterior ni los 45 días de la meta.

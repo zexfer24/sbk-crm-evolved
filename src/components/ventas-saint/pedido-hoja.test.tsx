@@ -83,6 +83,32 @@ describe("PedidoHoja", () => {
     expect(within(fila("CADENA")).getByText("no se facturó")).toBeInTheDocument();
   });
 
+  // C3 (3/12/2026): una factura sin renglones emparejados (SAINT todavía no los envió) llega
+  // con `facturado: null`: la hoja NO dice en rojo que no se facturó, pinta «—» y lo explica.
+  it("una factura sin renglones (facturado null) pinta «—», sin chip de diferencia, y dice que SAINT aún no los envió", async () => {
+    fetchPedidoProductos.mockResolvedValue(
+      ok([
+        { codigo: "ACE-1", descripcion: "ACEITE 20W50", pedido: 4, facturado: null },
+        { codigo: "PAS-2", descripcion: "PASTILLAS", pedido: 2, facturado: null },
+      ])
+    );
+    render(<PedidoHoja pedido={facturado} esGerencia onCerrar={() => {}} />);
+
+    const tabla = await screen.findByRole("table");
+    const fila = (nombre: string) => within(tabla).getByText(nombre).closest("tr") as HTMLElement;
+    expect(within(fila("ACEITE 20W50")).getByText("—")).toBeInTheDocument();
+    expect(within(tabla).queryByText(/no se facturó|falt|sobra|no se pidió/)).toBeNull();
+    expect(screen.getByText("SAINT todavía no envió los productos de esta factura.")).toBeInTheDocument();
+  });
+
+  it("sin ningún renglón nulo no aparece la nota de «SAINT todavía no envió los productos»", async () => {
+    fetchPedidoProductos.mockResolvedValue(ok(productos));
+    render(<PedidoHoja pedido={facturado} esGerencia onCerrar={() => {}} />);
+
+    await screen.findByRole("table");
+    expect(screen.queryByText(/SAINT todavía no envió/)).toBeNull();
+  });
+
   it("un pedido sin factura muestra solo lo pedido y lo dice", async () => {
     fetchPedidoProductos.mockResolvedValue(ok([{ codigo: "ACE-1", descripcion: "ACEITE 20W50", pedido: 4, facturado: 0 }]));
     render(<PedidoHoja pedido={pedidoDeEjemplo({ estado: "en_espera" })} esGerencia onCerrar={() => {}} />);

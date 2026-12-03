@@ -190,6 +190,16 @@ describe("avisoCuadre", () => {
     expect(avisoCuadre({ diaria: 95, detalle: 100, diferencia: -5 })).toContain("−Bs 5,00");
   });
 
+  // C4 (3/12/2026): sin filas en ningún lado la base dice 0 y 0 (nada que cuadrar), y con detalle
+  // pero sin vista diaria dice diaria 0 con la diferencia real: eso SÍ se avisa.
+  it("sin filas en la vista diaria ni en el detalle (todo 0) no avisa", () => {
+    expect(avisoCuadre({ diaria: 0, detalle: 0, diferencia: 0 })).toBeNull();
+  });
+
+  it("con detalle y sin vista diaria avisa la diferencia real", () => {
+    expect(avisoCuadre({ diaria: 0, detalle: 450, diferencia: -450 })).toContain("−Bs 450,00");
+  });
+
   it("diferencia null: avisa que no se pudo comprobar (no lo da por cuadrado)", () => {
     expect(avisoCuadre({ diaria: null, detalle: 100, diferencia: null })).toMatch(/no se pudo comprobar/i);
   });

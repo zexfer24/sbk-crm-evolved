@@ -75,7 +75,7 @@ function TablaProductos({ productos, conFactura }: { productos: ProductoDelPedid
                 <td className="pn-der">{cantidadTexto(p.pedido)}</td>
                 {conFactura && (
                   <td className="pn-der">
-                    {cantidadTexto(p.facturado)}
+                    {p.facturado === null ? SIN_DATO : cantidadTexto(p.facturado)}
                     {diferencia && <span className={`pn-chip pn-chip--${diferencia.tono} pe-diferencia`}>{diferencia.texto}</span>}
                   </td>
                 )}
@@ -178,7 +178,12 @@ function ContenidoPedido({ pedido, esGerencia }: { pedido: PedidoSaint; esGerenc
       ) : vigente.dato.length === 0 ? (
         <p className="pe-nota">Este pedido no tiene productos registrados.</p>
       ) : (
-        <TablaProductos productos={vigente.dato} conFactura={facturado} />
+        <>
+          <TablaProductos productos={vigente.dato} conFactura={facturado} />
+          {facturado && vigente.dato.some((p) => p.facturado === null) && (
+            <p className="pe-nota">SAINT todavía no envió los productos de esta factura.</p>
+          )}
+        </>
       )}
     </div>
   );

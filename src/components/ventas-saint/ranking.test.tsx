@@ -84,6 +84,18 @@ describe("RankingPersonas", () => {
     expect(screen.getByText("−Bs 5.000,00")).toBeInTheDocument();
   });
 
+  // C2: con devoluciones, «Sin asignar» puede quedar negativo junto a asesores con venta: se
+  // pinta con signo y su barra mide 0 (no negativa, no NaN), mientras la del asesor es completa.
+  it("«Sin asignar» negativo junto a un asesor con venta: monto con signo y barra en 0", () => {
+    render(<RankingPersonas titulo="Pedidos del CRM por asesor" etiquetaNombre="Asesor" filas={[fila("a", "Carla", 1_000)]} sinAsignar={{ facturas: 1, base: -250, divisa: -3 }} />);
+    const filas = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(filas).toHaveLength(2);
+    expect(filas[1]).toHaveTextContent("Sin asignar");
+    expect(filas[1]).toHaveTextContent("−Bs 250,00");
+    expect((filas[0].querySelector(".vs-pista b") as HTMLElement).style.width).toBe("100%");
+    expect((filas[1].querySelector(".vs-pista b") as HTMLElement).style.width).toBe("0%");
+  });
+
   it("negativos: se pintan con signo y no rompen la barra", () => {
     render(<RankingPersonas titulo="x" etiquetaNombre="Caja" filas={[fila("a", "Caja A", -1_500), fila("b", "Caja B", 3_000)]} />);
     expect(screen.getByText("−Bs 1.500,00")).toBeInTheDocument();

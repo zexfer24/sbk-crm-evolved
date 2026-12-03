@@ -104,6 +104,9 @@ export function OnlineVentas({ periodo, totales, anterior, online, pedidos, aler
               }
             >
               <RankingPersonas titulo="Pedidos del CRM por asesor" etiquetaNombre="Asesor" filas={d.porAsesor} sinAsignar={d.crmSinAsignar} />
+              {/* C2 (3/12/2026): `por_asesor` suma facturas brutas y el total del CRM viene neto de
+                  devoluciones; estas caen en «Sin asignar», que puede quedar negativo. */}
+              <p className="vs-pie">Por asesor no se descuentan las devoluciones; se restan en «Sin asignar».</p>
             </TarjetaPanel>
             <TarjetaPanel titulo="Facturado directo en SAINT" eyebrow="Por usuario de SAINT, aparte de los pedidos del CRM" className="pn-c6">
               <RankingPersonas titulo="Facturado directo en SAINT" etiquetaNombre="Usuario de SAINT" filas={d.directoPorUsuario} />

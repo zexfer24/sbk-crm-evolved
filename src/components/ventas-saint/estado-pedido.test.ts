@@ -34,7 +34,7 @@ function pedido(id: string, parcial: Partial<PedidoSaint> = {}): PedidoSaint {
   };
 }
 
-const producto = (pedidoQ: number, facturado: number): ProductoDelPedido => ({
+const producto = (pedidoQ: number, facturado: number | null): ProductoDelPedido => ({
   codigo: "X",
   descripcion: "X",
   pedido: pedidoQ,
@@ -166,6 +166,13 @@ describe("diferenciaProducto", () => {
     expect(diferenciaProducto(producto(2, 3))).toMatchObject({ texto: "sobra 1" });
     expect(diferenciaProducto(producto(0, 1))).toMatchObject({ texto: "no se pidió" });
     expect(diferenciaProducto(producto(3, 0))).toMatchObject({ texto: "no se facturó" });
+  });
+
+  // C3 (3/12/2026): sin renglones de la factura (`facturado: null`) no se sabe qué se facturó:
+  // ni «no se facturó» ni ninguna otra diferencia.
+  it("un facturado desconocido (null) no dice ninguna diferencia", () => {
+    expect(diferenciaProducto(producto(3, null))).toBeNull();
+    expect(diferenciaProducto(producto(0, null))).toBeNull();
   });
 
   it("una unidad que falta se dice en singular", () => {

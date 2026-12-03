@@ -91,7 +91,11 @@ function leer<T>(
   );
 }
 
-/** `corte` es `HH:MM:SS` de Caracas: excluye lo posterior a esa hora en cada día del rango. */
+/**
+ * `corte` es `HH:MM:SS` de Caracas y excluye lo posterior a esa hora SOLO en el último día del
+ * rango (el que corresponde a hoy); los días anteriores del rango entran completos (C1,
+ * 3/12/2026: antes cortaba cada día, y un «mes hasta hoy» salía mal comparado).
+ */
 export function fetchTotales(sb: SupabaseClient, rango: RangoDias, corte?: string): Promise<Bloque<FacturadoTotales>> {
   return leer(sb, "facturado_totales", "las ventas facturadas", { ...parametrosRango(rango), p_corte: corte ?? null }, parseTotales);
 }

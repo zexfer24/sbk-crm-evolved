@@ -165,6 +165,8 @@ export function cantidadTexto(n: number): string {
  * colores ni un lector de pantalla. `null` si coinciden.
  */
 export function diferenciaProducto(p: ProductoDelPedido): { texto: string; tono: TonoEstado } | null {
+  // Sin renglones de la factura (`null`, C3) no se sabe qué se facturó: no se inventa «no se facturó».
+  if (p.facturado === null) return null;
   if (p.pedido === p.facturado) return null;
   if (p.pedido <= 0) return { texto: "no se pidió", tono: "alerta" };
   if (p.facturado <= 0) return { texto: "no se facturó", tono: "critico" };

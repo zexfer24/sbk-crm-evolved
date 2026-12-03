@@ -166,6 +166,12 @@ export const productosDelPedidoEjemplo: ProductoDelPedido[] = [
   { codigo: "FIL-0021", descripcion: "FILTRO DE AIRE", pedido: 0, facturado: 1 },
 ];
 
+/** C3: una factura que SAINT todavía no envió con sus renglones (`facturado: null`, no 0). */
+export const productosDeFacturaSinRenglonesEjemplo: ProductoDelPedido[] = [
+  { codigo: "ACE-0012", descripcion: "ACEITE 20W50 4T 1L", pedido: 4, facturado: null },
+  { codigo: "PAS-0075", descripcion: "PASTILLAS DE FRENO DELANTERAS", pedido: 2, facturado: null },
+];
+
 export const alertasEjemplo: AlertaPedidos[] = [
   { tipo: "en_espera_24h", cuenta: 4, filas: [pedidoEnEspera] },
   { tipo: "descartado_sin_factura", cuenta: 1, filas: [] },
