@@ -76,8 +76,14 @@ function picoBonito(max: number): number {
  * una línea, los rótulos del eje X van centrados en el primer y el último
  * punto, así que sobresalen media etiqueta hacia cada lado.
  */
-function margenesDe(pico: number, formato: (n: number) => string, etiquetasX: string[], centradasEnLosBordes: boolean) {
-  const anchoY = Math.max(0, ...gridValuesFor(pico).map((v) => anchoDeEtiqueta(formato(v))));
+function margenesDe(
+  pico: number,
+  formato: (n: number) => string,
+  etiquetasX: string[],
+  centradasEnLosBordes: boolean,
+  valoresY: number[] = gridValuesFor(pico)
+) {
+  const anchoY = Math.max(0, ...valoresY.map((v) => anchoDeEtiqueta(formato(v))));
   const mitadX = Math.max(0, ...etiquetasX.map((e) => anchoDeEtiqueta(e))) / 2;
   const izq = Math.ceil(Math.max(32, anchoY + 10, centradasEnLosBordes ? mitadX + 2 : 0));
   const der = Math.ceil(Math.max(MARGEN_DER_MIN, centradasEnLosBordes ? mitadX + 2 : 0));
@@ -243,12 +249,18 @@ export function Sparkline({
 
 function Rejilla({
   pico,
+  piso = 0,
+  valores = gridValuesFor(pico),
   izq,
   plotW,
   plotH,
   formato,
 }: {
   pico: number;
+  /** Dónde termina el eje por debajo de cero (≤ 0); solo las barras con negativos lo usan. */
+  piso?: number;
+  /** Los valores con línea de referencia; por defecto base, mitad y tope. */
+  valores?: number[];
   izq: number;
   plotW: number;
   plotH: number;
@@ -256,8 +268,9 @@ function Rejilla({
 }) {
   return (
     <g className="pn-rejilla" aria-hidden="true">
-      {gridValuesFor(pico).map((valor) => {
-        const y = MARGEN_SUP + plotH - (valor / pico) * plotH;
+      {valores.map((valor) => {
+        // Con `piso = 0` es exactamente `valor / pico`: el eje de siempre.
+        const y = MARGEN_SUP + plotH - ((valor - piso) / (pico - piso)) * plotH;
         return (
           <g key={valor}>
             <line x1={izq} x2={izq + plotW} y1={y} y2={y} />
@@ -295,15 +308,33 @@ export function BarrasVerticales({
 
   const n = Math.max(categorias.length, 1);
 
-  const valorDe = (categoria: { valores: number[] }, i: number) => Math.max(0, categoria.valores[i] ?? 0);
+  // 2/12/2026 («Ventas SAINT»): un día con más devoluciones que ventas es
+  // negativo y antes se truncaba a 0. Ahora un negativo cuelga bajo la línea
+  // base, a la misma escala que lo positivo. Un valor no finito sigue siendo 0.
+  const valorDe = (categoria: { valores: number[] }, i: number) => {
+    const v = categoria.valores[i] ?? 0;
+    return Number.isFinite(v) ? v : 0;
+  };
   const totalDe = (categoria: { valores: number[] }) => series.reduce((suma, _s, i) => suma + valorDe(categoria, i), 0);
+  const sobreLaBase = (categoria: { valores: number[] }) =>
+    apiladas
+      ? series.reduce((suma, _s, i) => suma + Math.max(0, valorDe(categoria, i)), 0)
+      : series.reduce((mm, _s, i) => Math.max(mm, valorDe(categoria, i)), 0);
+  const bajoLaBase = (categoria: { valores: number[] }) =>
+    apiladas
+      ? series.reduce((suma, _s, i) => suma + Math.max(0, -valorDe(categoria, i)), 0)
+      : series.reduce((mm, _s, i) => Math.max(mm, -valorDe(categoria, i)), 0);
 
-  const maximo = categorias.reduce(
-    (m, c) => Math.max(m, apiladas ? totalDe(c) : series.reduce((mm, _s, i) => Math.max(mm, valorDe(c, i)), 0)),
-    0
-  );
-  const pico = picoBonito(maximo);
-  const { izq, der } = margenesDe(pico, formato, [], false);
+  const maximo = categorias.reduce((m, c) => Math.max(m, sobreLaBase(c)), 0);
+  const maximoNegativo = categorias.reduce((m, c) => Math.max(m, bajoLaBase(c)), 0);
+  // Sin negativos `piso` es 0 y `pico` es el de siempre: mismas posiciones, mismo DOM.
+  const hayNegativos = maximoNegativo > 0;
+  const pico = hayNegativos && maximo <= 0 ? 0 : picoBonito(maximo);
+  const piso = hayNegativos ? -picoBonito(maximoNegativo) : 0;
+  const valoresY = hayNegativos
+    ? [...new Set([...gridValuesFor(-piso).filter((v) => v > 0).map((v) => -v), 0, ...(pico > 0 ? gridValuesFor(pico) : [])])]
+    : gridValuesFor(pico);
+  const { izq, der } = margenesDe(pico, formato, [], false, valoresY);
   const plotW = ancho - izq - der;
   const plotH = alto - MARGEN_SUP - MARGEN_INF;
   const banda = plotW / n;
@@ -317,7 +348,10 @@ export function BarrasVerticales({
   const anchoGrupo = apiladas ? anchoBarra : series.length * anchoBarra - separacion;
   // Sin tope, el relleno se reparte a los lados como siempre; con tope, el grupo se centra en su banda.
   const sangria = topada ? (banda - anchoGrupo) / 2 : relleno / 2;
-  const altoDe = (v: number) => (v / pico) * plotH;
+  const escala = pico - piso;
+  const altoDe = (v: number) => (v / escala) * plotH;
+  /** La `y` de un valor del eje; con `piso = 0` es `MARGEN_SUP + plotH − altoDe(v)`, como siempre. */
+  const yDe = (v: number) => MARGEN_SUP + plotH - ((v - piso) / escala) * plotH;
   // Cada rótulo va centrado en su banda: caben los que entren en `banda` px.
   const pasoEtiqueta = pasoDeEtiquetas(banda, Math.max(0, ...categorias.map((c) => anchoDeEtiqueta(c.etiqueta))));
 
@@ -338,24 +372,34 @@ export function BarrasVerticales({
   return (
     <MarcoGrafico ariaLabel={ariaLabel} lectura={lectura} posicion={posicion} onKeyDown={alTeclear} onSoltar={soltar} lienzoRef={lienzoRef}>
       <svg className="pn-svg" viewBox={`0 0 ${ancho} ${alto}`} aria-hidden="true">
-        <Rejilla pico={pico} izq={izq} plotW={plotW} plotH={plotH} formato={formato} />
+        <Rejilla pico={pico} piso={piso} valores={valoresY} izq={izq} plotW={plotW} plotH={plotH} formato={formato} />
         {categorias.map((categoria, c) => {
           const x0 = izq + c * banda;
           let acumulado = 0;
+          let acumuladoNegativo = 0;
           return (
             <g key={`${categoria.etiqueta}-${c}`}>
               {activa === c && <rect className="pn-banda" x={x0} y={MARGEN_SUP} width={banda} height={plotH} />}
               {series.map((serie, s) => {
                 const valor = valorDe(categoria, s);
-                const h = altoDe(valor);
+                const negativo = valor < 0;
+                const h = altoDe(Math.abs(valor));
                 const x = apiladas ? x0 + sangria : x0 + sangria + s * anchoBarra;
-                const y = apiladas ? MARGEN_SUP + plotH - altoDe(acumulado + valor) : MARGEN_SUP + plotH - h;
-                if (apiladas) acumulado += valor;
+                let y: number;
+                if (negativo) {
+                  // Cuelga desde la base (o desde el negativo anterior, si están apiladas).
+                  y = yDe(apiladas ? acumuladoNegativo : 0);
+                  if (apiladas) acumuladoNegativo += valor;
+                } else {
+                  y = apiladas ? yDe(acumulado + valor) : yDe(valor);
+                  if (apiladas) acumulado += valor;
+                }
                 return (
                   <rect
                     key={serie.id}
                     className="pn-barra"
                     data-serie={serie.id}
+                    {...(negativo ? { "data-negativo": "true" } : {})}
                     x={x}
                     y={y}
                     width={Math.max(anchoBarra - separacion, 1)}
