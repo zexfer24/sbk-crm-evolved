@@ -16,6 +16,9 @@ Desde el contenedor de auth (GoTrue). Leer las variables sin mostrar valores sen
 ```bash
 docker inspect <contenedor-auth> --format '{{range .Config.Env}}{{println .}}{{end}}' \
   | grep -E '^GOTRUE_(DISABLE_SIGNUP|MFA_TOTP_ENROLL_ENABLED|MFA_TOTP_VERIFY_ENABLED|SECURITY_REFRESH_TOKEN_ROTATION_ENABLED|JWT_EXP)='
+# De estas, SOLO los nombres: sus valores son secretos (clave SMTP, llave de cifrado).
+docker inspect <contenedor-auth> --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  | grep -E '^GOTRUE_(SECURITY_DB_ENCRYPTION_|SMTP_)[A-Z_]*=.' | cut -d= -f1
 docker inspect <contenedor-auth> --format '{{.Config.Image}}'
 ```
 
@@ -36,6 +39,23 @@ docker inspect <contenedor-auth> --format '{{.Config.Image}}'
 
   Tiene que aparecer `supabase_auth_admin`. **Si GoTrue conecta como `postgres`, parar y avisar**: la guardia de
   contraseñas (`acceso_guardia_clave`) deja pasar a `postgres` y entonces no frena nada.
+- `GOTRUE_SECURITY_DB_ENCRYPTION_*` (revisión de seguridad del 2/12/2026): anotar si el cifrado de columnas de GoTrue
+  está configurado, sin copiar el valor de la llave.
+- **¿Hay correo SMTP activo?** (`GOTRUE_SMTP_HOST` y compañía). Con SMTP, quien se fue puede recuperar su clave por
+  correo: por eso la salida de una persona es **Bloquear cuenta**, nunca solo cambiar la clave (el permiso de clave es
+  por cuenta, no por persona; con la sesión abierta, esa persona podría gastarlo antes que el servidor y poner otra
+  clave). Anotar si hay SMTP y avisar al operador.
+- **Triggers sobre `auth.users`** (los dos de esta migración, `acceso_guardia_clave` y
+  `acceso_registrar_clave_cambiada`). **Antes de actualizar GoTrue**, comprobar que ningún cambio de su esquema los
+  estorba, y **después de un restore de la base**, que siguen ahí:
+
+  ```sql
+  select tgname, tgenabled from pg_trigger
+   where tgrelid = 'auth.users'::regclass and tgname in ('acceso_guardia_clave', 'acceso_registrar_clave_cambiada');
+  ```
+
+  Tienen que salir las dos filas con `tgenabled = 'O'`. Si falta alguna, volver a aplicar la migración (está escrita con `create … if not exists` / `create or replace`; probar antes en la copia del simulacro)
+  antes de que alguien cambie una clave.
 
 **Antes de ENCENDER la exigencia** (no hace falta para desplegar), tres comprobaciones de solo lectura:
 
@@ -78,8 +98,12 @@ La de esta entrega es `20261202010000_acceso_por_equipo.sql`. Aplicarla **fuera 
 PGOPTIONS="-c lock_timeout=5s" psql "<url>" -1 -v ON_ERROR_STOP=1 -f supabase/migrations/20261202010000_acceso_por_equipo.sql
 ```
 
-- `-1` es obligatorio: la migración se niega a correr fuera de una transacción (`set local lock_timeout` sería un
-  no-op silencioso). Toca `agents`, que todas las políticas leen: por eso el tope de espera y la hora.
+- **El archivo trae su propio `begin;` y `commit;`** y toma todos los bloqueos al inicio (`notes`, `ai_lessons`,
+  `stickers`, `auth.users`, `agents`) para no interbloquearse con una consulta en curso. Con `-1` salen dos WARNING
+  inofensivos («already a transaction in progress» y «no transaction in progress»): no son un fallo.
+- **No la ensayes con `begin; \i …; rollback;` sobre la base real: su `commit;` la deja aplicada.** El ensayo va en
+  una copia de la base.
+- Toca `agents`, que todas las políticas leen: por eso el tope de espera y la hora.
 - Termina con `notify pgrst, 'reload schema'`. Registrarla en `schema_migrations` como las anteriores.
 - Si se aplica el código sin la migración: `/api/acceso/*` responde 503 (`acceso_sin_migracion`) y las páginas
   pasan (el proxy deja pasar cuando no puede leer el estado).
@@ -97,6 +121,9 @@ select exigir from public.acceso_config;                       -- f
 select has_function_privilege('anon', 'public.estado_de_acceso()', 'execute');  -- f
 select has_function_privilege('anon', 'public.acceso_panel()', 'execute');      -- f
 ```
+
+**Test SQL de la reversa, `supabase/tests/acceso_revertir.sql`:** usa `\i scripts/sql/acceso-revertir.sql`, así que se
+corre desde la raíz de una copia del repo y solo contra la copia de la base, nunca contra producción.
 
 **Test SQL `supabase/tests/acceso_por_equipo.sql`.** Es transaccional: empieza con `begin;` (línea 29) y termina con
 `rollback;` (última línea), sin `commit` ni `\i`. Crea filas de prueba con ids fijos (`ac000000-…`, `ac5e0000-…`) en
@@ -157,7 +184,11 @@ docker logs <contenedor-app> --since 1h 2>&1 | grep -E 'acceso_|proxy_acceso_|as
 
 Y en la base, la bitácora de decisiones (`public.acceso_eventos`, con `en`, `accion`, `detalle`):
 `equipo_nuevo`, `equipo_movil_detectado`, `aprobar_equipo`, `renombrar_equipo`, `revocar_equipo`, `exigir_encender`,
-`exigir_apagar`, `bloquear_cuenta`, `desbloquear_cuenta`, `autorizar_cuenta`.
+`exigir_apagar`, `bloquear_cuenta`, `desbloquear_cuenta`, `autorizar_cuenta` y `sesion_de_otro_equipo` (una sesión
+quiso seguir en un equipo distinto al que la vinculó; el acceso se niega y queda el rastro).
+
+Un `deadlock detected` o un `lock timeout` **al aplicar la migración**: no quedó nada a medias (es una sola
+transacción); reintentar, mejor fuera de hora pico.
 
 Un `PATCH /api/agents/[id]` que responde 404 es esperado: la ruta se borró (T7) y solo lo haría un navegador con el
 JavaScript viejo.
@@ -173,8 +204,24 @@ JavaScript viejo.
   ```
 
   Lo deja en una transacción, registra `exigir_apagar` con `via = 'script_servidor'` e imprime el estado.
-- **Código atrás sin revertir la migración.** La migración se queda: con la exigencia apagada no cambia el acceso.
-  Con el código anterior, una cuenta `seguridad` no tendría pantalla: no crearla ni usarla hasta volver al código nuevo.
+- **Volver atrás el código.** La migración se queda (con la exigencia apagada no cambia el acceso), pero el código
+  anterior a esta rama **no tiene `/equipo`, `/seguridad` ni `/api/acceso/vincular`**: con la exigencia encendida, un
+  rollback deja a todos con 0 filas y sin pantalla que les muestre su código.
+
+  0. **Paso 0, OBLIGATORIO, antes de tocar el código:** apagar la exigencia con `scripts/sql/acceso-apagar.sql` (el
+     comando de arriba) y comprobar:
+
+     ```sql
+     select exigir from public.acceso_config;   -- f
+     ```
+
+     Solo con `f` se vuelve atrás el código. Con `t`, parar.
+  1. Recién entonces, volver atrás el código (redeploy del commit anterior).
+  2. **Con cuentas `seguridad` ya creadas**, las claves de **todas** las cuentas quedan **congeladas** mientras corra el
+     código viejo: el trigger exige un permiso que solo pide el código nuevo. Se pueden descongelar volviendo al código nuevo o, si falla el propio
+     mecanismo, corriendo `scripts/sql/acceso-revertir.sql`, que devuelve las reglas anteriores. Ese script es para una
+     falla del mecanismo; **no cubre el uso normal** (no es la forma de «apagar»: para eso, el paso 0).
+  3. No crear ni usar cuentas `seguridad` mientras el código viejo esté desplegado: no tendrían pantalla.
 
 ## 7. Commits (de más viejo a más nuevo, uno por tarea)
 
@@ -188,6 +235,17 @@ JavaScript viejo.
 | `984b9c9` | Los dueños aprueban computadoras, encienden la exigencia y bloquean cuentas desde `/seguridad`, también en el teléfono (T4) | No |
 | `8da20bf` | Quien no puede entrar ve su código, y quien pierde el acceso sale de la pantalla en menos de un minuto (T3: `/equipo`, `GuardiaDeEquipo`, proxy y `layout.tsx`) | No |
 | `4c627c0` | Las claves y los nombres de las cuentas solo se cambian desde `/seguridad`, y la pestaña «Equipo» desaparece de Control IA (T7: `api/acceso/cuentas/[id]`; se borra `api/agents/[id]`) | No |
+| `d7dc94e` | Restablecer el segundo factor de los dueños ya no deja la cuenta abierta a quien solo sepa la clave | No |
+| `3716b72` | [migración] Cambiar una clave corta también la sesión que ya estaba abierta, aunque la exigencia esté apagada (**edita `20261202010000_acceso_por_equipo.sql` en su sitio**) | Sí, la misma `20261202010000` |
+| `46f13c3` | Quien pierde la sesión porque le cambiaron la clave va al login y no a una pantalla que se queda esperando | No |
+| `41a87d9` | [migración] Bloqueos al inicio de la migración, `scripts/sql/acceso-revertir.sql` con su test y su paso de CI (**edita `20261202010000_acceso_por_equipo.sql` en su sitio: es la versión que vale**) | Sí, la misma `20261202010000` |
+| `4c91e9f` | Alta de `seguridad` a prueba de cortes y avisos del panel (bloquear primero, última computadora aprobada) | No |
+| el último de la rama | Documentos | No |
+
+**La migración que vale es la del ÚLTIMO commit que toca `20261202010000_acceso_por_equipo.sql`** (la edición de
+`41a87d9`): aplicar el archivo tal como está en el commit que se despliega, no el
+de `30fa59e`. Si ya se aplicó una versión anterior, volver a aplicar el archivo vigente (está escrito para poder reaplicarse; confirmarlo
+antes en la copia del simulacro).
 
 Esta entrega de documentación (T6: este reporte, `docs/guias/accesos-para-los-duenos.md`, la sección 26 de
 `docs/PRODUCCION.md`, el glosario y la viñeta de `CLAUDE.md`) va en su propio commit, sin migración.
@@ -216,6 +274,8 @@ Los que los dueños deben conocer (lista completa en la sección «Límites que 
 - Un asesor puede generar, mientras tiene acceso, un enlace largo a una foto o audio del chat que sigue abriendo
   después. Ya es así hoy.
 - Un navegador que borra datos al cerrar pedirá aprobación cada día.
+- Durante la observación: si alguien borra los datos del navegador, el CRM lo manda al login **una vez** y entra de
+  nuevo; es esperado, no un fallo.
 - No impide fotografiar la pantalla ni recuerda lo que alguien ya vio.
 - Quien administra el VPS o Supabase Studio está por encima de este candado, también para las contraseñas.
 - Si alguien olvida su clave, solo la cuenta `seguridad` se la puede cambiar.

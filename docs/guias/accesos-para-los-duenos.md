@@ -27,9 +27,18 @@ Antes de encender:
 4. El panel no deja encender si no hay ninguna computadora aprobada.
 5. Encender pide confirmación. Apagar también se puede en cualquier momento.
 
+## Cuando alguien se va
+
+1. **Bloquear la cuenta.** Es lo que le corta el acceso.
+2. Después, si hace falta, cambiar la clave.
+
+**Cambiar la clave no basta**: quien sigue con la sesión abierta o recibe correos de recuperación podría ponerse otra.
+
 ## Revocar una computadora
 
 Usa **Revocar** en la lista de equipos aprobados cuando una computadora **se vende, se pierde o ya no es del negocio**. Al revocar, la computadora sale del CRM en menos de un minuto. Si hace falta volver a usarla, se aprueba otra vez.
+
+**No revoquen la última computadora aprobada** con la exigencia encendida: nadie podría entrar al CRM hasta que aprueben otra. El panel lo avisa antes de confirmar.
 
 ## Bloquear a quien se va
 

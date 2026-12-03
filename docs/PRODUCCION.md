@@ -3809,6 +3809,14 @@ la clave; eso lo hace solo el script del servidor (26.4 y 26.5).
 
   No borra equipos ni historial, y no desbloquea cuentas.
 
+### Volver atrás el código (paso 0 obligatorio)
+
+El código anterior no tiene `/equipo`, `/seguridad` ni `/api/acceso/vincular`: con la exigencia encendida, un
+rollback deja a todos con 0 filas. **Antes** de volver atrás: correr `scripts/sql/acceso-apagar.sql` (26.2) y
+comprobar `select exigir from public.acceso_config;` = `f`. Con cuentas `seguridad` creadas, las claves de TODAS las
+cuentas quedan congeladas en el código viejo hasta volver al nuevo o correr `scripts/sql/acceso-revertir.sql`. Detalle: reporte de
+la entrega, sección 6.
+
 ### 26.3 Dónde corre el script
 
 `scripts/` y `docs/` están en `.dockerignore`, y la imagen de ejecución solo
