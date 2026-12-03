@@ -73,6 +73,26 @@ describe("PantallaDeEquipo — el motor", () => {
   });
 });
 
+describe("PantallaDeEquipo — T8: demasiadas autorizaciones y sesión cerrada", () => {
+  it("demasiados_pendientes: el texto de la tienda, sin código, con comprobar y salir", () => {
+    mostrar({ tipo: "no_autorizada", estado: estado({ motivo: "demasiados_pendientes", codigo: null }) });
+
+    expect(
+      screen.getByText("Se pidieron demasiadas autorizaciones hoy con esta cuenta. Avisa a quien administra los accesos."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Dile este código/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Volver a comprobar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salir" })).toBeInTheDocument();
+  });
+
+  it("sesion_cerrada: dice que la contraseña cambió y que hay que iniciar sesión de nuevo", () => {
+    mostrar({ tipo: "sesion_cerrada" });
+
+    expect(screen.getByRole("heading", { level: 1, name: /Tu sesión se cerró/ })).toBeInTheDocument();
+    expect(screen.getByText(/contraseña de esta cuenta cambió/i)).toBeInTheDocument();
+  });
+});
+
 describe("PantallaDeEquipo — pendiente y revocado", () => {
   it("pendiente: el código grande, la instrucción, los botones y la cuenta", () => {
     mostrar({ tipo: "no_autorizada", estado: estado() });

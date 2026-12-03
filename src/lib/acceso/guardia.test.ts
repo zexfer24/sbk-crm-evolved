@@ -207,6 +207,20 @@ describe("guardia — el ciclo", () => {
     e.detener();
   });
 
+  it("T8: una sesión cerrada por un cambio de contraseña cierra la sesión local y va a /login, no a /equipo", async () => {
+    const e = crearEntorno();
+    await arrancar();
+    // También con la exigencia apagada: `permitido` ya viene en false.
+    e.responde(estado({ permitido: false, motivo: "sesion_cerrada", exigir: false }));
+
+    await vi.advanceTimersByTimeAsync(INTERVALO_DE_ESTADO_MS);
+
+    expect(e.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(e.reemplazar).toHaveBeenCalledTimes(1);
+    expect(e.reemplazar).toHaveBeenCalledWith("/login");
+    e.detener();
+  });
+
   it("una cuenta bloqueada sale sin cerrar la sesión", async () => {
     const e = crearEntorno();
     await arrancar();

@@ -79,6 +79,18 @@ export function iniciarGuardia(deps: DependenciasDeGuardia): () => void {
         /* igual se sale: la base ya no le abre nada a esta sesión */
       }
     }
+    if (estado.motivo === "sesion_cerrada") {
+      // T8 (2/12/2026): la contraseña cambió después de emitirse el token de esta
+      // pestaña. No hay equipo que mostrar: se cierra la sesión local (el token ya
+      // no sirve en la base) y se va a /login, también con la exigencia apagada.
+      try {
+        await deps.supabase.auth.signOut({ scope: "local" });
+      } catch {
+        /* igual se sale */
+      }
+      deps.reemplazar("/login");
+      return;
+    }
     deps.reemplazar(urlDeEquipo(deps.rutaActual()));
   }
 

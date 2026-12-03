@@ -5,7 +5,8 @@ import { Button } from "@heroui/react";
 import { eventoEnPalabras, fechaCaracas, type EventoDelPanel } from "@/lib/acceso/panel-data";
 
 // ---------------------------------------------------------------------------
-// Historial de acciones sobre equipos y cuentas. La base manda los últimos 100;
+// Historial de acciones sobre equipos y cuentas. La base manda los últimos 100 que
+// no son «equipo nuevo» más los últimos 20 que sí (T8, 2/12/2026);
 // se muestran 15 y «Ver más» abre el resto, para que en el teléfono la página
 // no se vuelva interminable. Las horas son de Caracas, no del navegador.
 // ---------------------------------------------------------------------------

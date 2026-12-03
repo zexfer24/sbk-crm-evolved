@@ -373,6 +373,55 @@ describe("sesión de otro equipo", () => {
   });
 });
 
+describe("demasiados_pendientes (T8)", () => {
+  it("se muestra y NO se pisa con el «sin_equipo» que ve la comprobación periódica", async () => {
+    const m = montar({ vincula: async () => estado({ motivo: "demasiados_pendientes", codigo: null }) });
+    await correr();
+    expect(m.ultima()).toMatchObject({ tipo: "no_autorizada", estado: { motivo: "demasiados_pendientes" } });
+
+    // La sesión no tiene equipo en la base: `estado_de_acceso()` dice sin_equipo.
+    m.responde(estado({ motivo: "sin_equipo", codigo: null }));
+    await correr(INTERVALO_DE_COMPROBACION_MS);
+
+    expect(m.ultima()).toMatchObject({ tipo: "no_autorizada", estado: { motivo: "demasiados_pendientes" } });
+    m.controlador.detener();
+  });
+});
+
+describe("sesión cerrada por un cambio de contraseña (T8)", () => {
+  it("al vincular: cierra la sesión local, avisa y lleva al login", async () => {
+    const m = montar({ vincula: async () => estado({ motivo: "sesion_cerrada", codigo: null }) });
+    await correr();
+
+    expect(m.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(m.ir).toHaveBeenCalledWith("/login");
+    expect(m.ir).not.toHaveBeenCalledWith(expect.stringContaining("/equipo"));
+    expect(m.ultima()).toEqual({ tipo: "sesion_cerrada" });
+    m.controlador.detener();
+  });
+
+  it("también cuando la comprobación periódica lo descubre (la exigencia apagada no lo salva)", async () => {
+    const m = montar();
+    await correr();
+    m.rpc.mockResolvedValue({ data: estado({ motivo: "sesion_cerrada", permitido: false, exigir: false, codigo: null }), error: null });
+    await correr(INTERVALO_DE_COMPROBACION_MS);
+
+    expect(m.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(m.ir).toHaveBeenCalledWith("/login");
+    expect(m.ultima()).toEqual({ tipo: "sesion_cerrada" });
+    m.controlador.detener();
+  });
+
+  it("aunque cerrar la sesión falle, igual va al login", async () => {
+    const m = montar({ vincula: async () => estado({ motivo: "sesion_cerrada", codigo: null }) });
+    m.signOut.mockRejectedValue(new Error("x"));
+    await correr();
+
+    expect(m.ir).toHaveBeenCalledWith("/login");
+    m.controlador.detener();
+  });
+});
+
 describe("limpieza", () => {
   it("detener() cancela el reloj y los oyentes", async () => {
     const m = montar();

@@ -54,6 +54,12 @@ describe("/seguridad (servidor)", () => {
     await expect(correr()).rejects.toMatchObject({ destino: "/login" });
   });
 
+  it("T8: con la sesión cerrada por un cambio de contraseña va al login y no ve el panel", async () => {
+    rpc.mockResolvedValue({ data: estado({ permitido: false, motivo: "sesion_cerrada" }), error: null });
+    await expect(correr()).rejects.toMatchObject({ destino: "/login" });
+    expect(getAal).not.toHaveBeenCalled();
+  });
+
   it("un rol que no es seguridad va a la raíz y nunca ve el panel", async () => {
     for (const rol of ["agent", "supervisor", "admin", "caja"]) {
       rpc.mockResolvedValue({ data: estado({ rol }), error: null });

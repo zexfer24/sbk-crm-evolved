@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@heroui/react";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { leerEstadoDeAcceso } from "@/lib/acceso/leer-estado";
 import {
   aprobarEquipo,
   bloquearCuenta,
@@ -55,18 +56,7 @@ export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyecta
   const [pidiendoCodigo, setPidiendoCodigo] = useState(nivelInicial !== "aal2");
   const [codigoVencido, setCodigoVencido] = useState(false);
 
-  const pedirCodigo = useCallback(() => {
-    setCodigoVencido(true);
-    setPidiendoCodigo(true);
-  }, []);
-
-  const { panel, errorDeCarga, ahora, minutosSinActualizar, ejecutar, refrescar } = usePanelDeAcceso({
-    supabase: cliente,
-    activo: !pidiendoCodigo,
-    onRequiereCodigo: pedirCodigo,
-  });
-
-  async function salir() {
+  const salir = useCallback(async () => {
     try {
       await cliente.auth.signOut({ scope: "local" });
     } catch {
@@ -75,7 +65,31 @@ export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyecta
     } finally {
       router.replace("/login");
     }
-  }
+  }, [cliente, router]);
+
+  // Un 42501 casi siempre es «pasaron las 12 h del código»: se pide el código.
+  // T8 (2/12/2026): pero también lo es de una pestaña cuya contraseña se cambió
+  // desde otra (token cerrado, `sesion_cerrada`): ahí ningún código lo reabre y
+  // el siguiente intento fallaría contra una sesión borrada. Se pregunta primero
+  // al estado y, si es eso, se sale a /login. Cualquier otra respuesta (o no
+  // poder preguntar) deja el comportamiento de siempre: pedir el código.
+  const pedirCodigo = useCallback(() => {
+    void (async () => {
+      const lectura = await leerEstadoDeAcceso(cliente);
+      if (lectura.tipo === "ok" && lectura.estado.motivo === "sesion_cerrada") {
+        await salir();
+        return;
+      }
+      setCodigoVencido(true);
+      setPidiendoCodigo(true);
+    })();
+  }, [cliente, salir]);
+
+  const { panel, errorDeCarga, ahora, minutosSinActualizar, ejecutar, refrescar } = usePanelDeAcceso({
+    supabase: cliente,
+    activo: !pidiendoCodigo,
+    onRequiereCodigo: pedirCodigo,
+  });
 
   return (
     <div className="seg">

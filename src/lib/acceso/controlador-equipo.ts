@@ -41,6 +41,8 @@ export type VistaDeEquipo =
   /** La base respondió que no: pendiente, revocado, móvil, cuenta bloqueada, sin perfil… `sinConexion` si la última comprobación no pudo preguntar. */
   | { tipo: "no_autorizada"; estado: EstadoDeAcceso; sinConexion?: boolean }
   | { tipo: "otro_equipo" }
+  /** T8: la contraseña de la cuenta cambió después de emitirse el token; se cierra la sesión local y se va a /login. */
+  | { tipo: "sesion_cerrada" }
   | { tipo: "red" }
   | { tipo: "servidor" }
   | { tipo: "sin_soporte" }
@@ -109,6 +111,21 @@ export function crearControladorDeEquipo(op: OpcionesDelControlador): Controlado
       op.ir("/login");
       return;
     }
+    if (estado.motivo === "sesion_cerrada") {
+      // T8 (2/12/2026): la contraseña cambió después de emitirse este token. No
+      // hay equipo que probar ni código que mostrar: se cierra la sesión local
+      // (el token ya no sirve en la base) y se va a /login, igual que con
+      // `sesion_de_otro_equipo`. Rige también con la exigencia apagada.
+      detenerReloj();
+      op.alCambiar({ tipo: "sesion_cerrada" });
+      try {
+        await op.supabase.auth.signOut({ scope: "local" });
+      } catch {
+        /* igual se va al login */
+      }
+      op.ir("/login");
+      return;
+    }
     ultimoEstado = estado;
     op.alCambiar({ tipo: "no_autorizada", estado });
   }
@@ -165,7 +182,14 @@ export function crearControladorDeEquipo(op: OpcionesDelControlador): Controlado
         else op.alCambiar({ tipo: "red" });
         return;
       }
-      const estado = lectura.estado;
+      // T8: con `demasiados_pendientes` la base no creó ningún equipo, así que
+      // esta lectura (sin JWT de equipo) dice `sin_equipo`. Se conserva el motivo
+      // que vio el último vínculo para no parpadear entre dos pantallas; solo el
+      // botón «Volver a comprobar» (forzado) lo vuelve a intentar.
+      const estado: EstadoDeAcceso =
+        lectura.estado.motivo === "sin_equipo" && ultimoEstado?.motivo === "demasiados_pendientes"
+          ? { ...lectura.estado, motivo: "demasiados_pendientes" }
+          : lectura.estado;
       const hayQueVolverAVincular =
         !estado.permitido &&
         (estado.motivo === "vencido" || estado.motivo === "sin_equipo") &&

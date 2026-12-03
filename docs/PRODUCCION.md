@@ -3772,3 +3772,99 @@ Todos los números salen de `evaluarEntrenamiento` (`src/lib/seba2/autorrevision
 ### 25.9 Vuelta atrás
 
 Igual que §24.8: `update public.agent_settings set seba_v2_modo = 'apagado' where id;`. Las dos migraciones no se revierten: las columnas y tablas nuevas se quedan quietas. Volver el código atrás con las migraciones aplicadas no rompe nada; la pestaña «Entrenamiento» desaparece y las guardas nuevas dejan de existir.
+
+## 26. El CRM solo abre en las computadoras del negocio (2/12/2026)
+
+Versión corta y permanente. El procedimiento de la puesta en marcha, con los
+valores esperados de cada paso y la lista de commits, está en
+`docs/entregas/2026-12-02-acceso-por-equipo.md`. Para los dueños, la guía en
+lenguaje llano está en `docs/guias/accesos-para-los-duenos.md`.
+
+### 26.1 Qué es
+
+Una computadora del negocio se aprueba desde `/seguridad` (panel «Accesos del
+CRM», solo para la cuenta `seguridad`). Con la exigencia **encendida**, la base
+niega datos a quien entra desde una computadora no aprobada, aunque tenga correo
+y clave válidos: ni mensajes, ni clientes, ni precios, ni su propia fila en
+`agents`. La exigencia nace **apagada**: mientras no se encienda, el acceso de
+las cuentas actuales no cambia.
+
+La cuenta `seguridad` no es un asesor: entra desde cualquier lugar y ve solo
+`/seguridad`. Nadie del CRM, ni un admin, la crea, le cambia el rol ni le toca
+la clave; eso lo hace solo el script del servidor (26.4 y 26.5).
+
+### 26.2 Encender y apagar
+
+- **Encender:** el interruptor de `/seguridad`, con confirmación. Antes, revisar
+  «Por aprobar», «Equipos aprobados» y el aviso de quienes entraron sin equipo.
+  El panel no deja encender sin al menos un equipo aprobado. Hacerlo fuera de
+  hora pico, con alguien del local presente.
+- **Apagar:** el mismo interruptor. Las cuentas bloqueadas siguen bloqueadas.
+- **Apagar sin panel** (la cuenta `seguridad` no responde): desde una copia del
+  repo en el VPS, con el contenedor de la base:
+
+  ```bash
+  docker exec -i <contenedor-db> psql -U postgres -d postgres -v ON_ERROR_STOP=1 -1 -f - < scripts/sql/acceso-apagar.sql
+  ```
+
+  No borra equipos ni historial, y no desbloquea cuentas.
+
+### 26.3 Dónde corre el script
+
+`scripts/` y `docs/` están en `.dockerignore`, y la imagen de ejecución solo
+trae `.next/standalone`: los comandos de 26.2, 26.4 y 26.5 se corren desde una
+**copia del repo en el VPS** con sus dependencias (`npm ci`), no desde el
+contenedor. El script de cuentas pide Node 22.18 o posterior (o
+`--experimental-strip-types` en una versión anterior). Las variables
+(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`) van en un archivo de entorno con permisos
+restringidos, fuera del repo, que se pasa con `--env-file`. Nunca como argumento
+ni en el historial del shell.
+
+### 26.4 Alta de las dos cuentas `seguridad`
+
+Dos personas distintas, cada una con su cuenta. El script pide la clave y su
+confirmación por consola, muestra el secreto del código de la app autenticadora
+**una sola vez** y pide un código para confirmarlo. Si algo falla después de
+crear la cuenta, la borra.
+
+```bash
+node --env-file=<archivo-de-entorno> scripts/crear-usuario-seguridad.ts \
+  --email <correo> --nombre "<nombre visible>"
+```
+
+### 26.5 Restablecer el segundo factor o la clave
+
+```bash
+# Perdió el teléfono del código (o no tiene segundo factor): pide la clave NUEVA,
+# cierra la cuenta con una clave aleatoria, borra los factores, enrola uno nuevo y
+# recién entonces pone la clave nueva. Si se corta, la cuenta queda cerrada (nadie
+# conoce su clave): se vuelve a correr el mismo comando.
+node --env-file=<archivo-de-entorno> scripts/crear-usuario-seguridad.ts \
+  --restablecer-2fa --email <correo>
+
+# Perdió la clave: pide la nueva (dos veces). Antes obtiene el permiso de un
+# minuto que exige la base (un solo uso). Se niega si la cuenta no tiene un
+# segundo factor verificado: ahí toca --restablecer-2fa.
+node --env-file=<archivo-de-entorno> scripts/crear-usuario-seguridad.ts \
+  --restablecer-clave --email <correo>
+```
+
+Desde el panel no se puede ninguno de los dos: una cuenta `seguridad` no cambia
+el factor ni la clave de la otra.
+
+### 26.6 Si los dueños no pueden entrar
+
+1. Mirar los logs del contenedor de la app (`grep -E 'acceso_|proxy_acceso_'`);
+   la lista de eventos está en el reporte de la entrega, sección 5.
+2. Si `acceso_sin_migracion` aparece, falta aplicar
+   `20261202010000_acceso_por_equipo.sql`: aplicarla, no tocar el código.
+3. Si la cuenta `seguridad` no responde o la exigencia deja fuera a todos, usar el
+   apagado de 26.2 y después restablecer con 26.5.
+4. Si una persona quedó bloqueada por error, desbloquearla desde el panel. Si el
+   panel no responde, solo con confirmación del operador:
+   `delete from public.acceso_cuentas_bloqueadas where agent_id = '<id>';`.
+   El apagado no desbloquea cuentas.
+
+Detalle de cada paso, valores esperados y límites conocidos:
+`docs/entregas/2026-12-02-acceso-por-equipo.md`.

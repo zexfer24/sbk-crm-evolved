@@ -339,6 +339,23 @@ describe("cuentas que no se vinculan", () => {
   });
 });
 
+describe("sesion_cerrada (T8): la contraseña cambió después de emitirse el token", () => {
+  it("responde 200 con el estado y NO vincula: ni cliente admin ni vincular_equipo", async () => {
+    rpcSesion.mockResolvedValue({
+      data: estado({ permitido: false, motivo: "sesion_cerrada", codigo: null, exigir: false }),
+      error: null,
+    });
+    const res = await vincular();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const cuerpo = await res.json();
+    expect(cuerpo.motivo).toBe("sesion_cerrada");
+    expect(cuerpo.permitido).toBe(false);
+    sinAdmin();
+    expect(adminRpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("tipo de equipo", () => {
   it("Windows de escritorio = computadora", async () => {
     await vincular({ headers: { "user-agent": UA_WINDOWS } });
@@ -383,8 +400,15 @@ describe("textos e IP", () => {
     expect(args.p_sistema).toBe("Windows");
   });
 
-  it("la IP es el primer valor de x-forwarded-for", async () => {
-    await vincular({ headers: { "user-agent": UA_WINDOWS, "x-forwarded-for": "190.1.2.3, 10.0.0.1" } });
+  it("la IP es el ÚLTIMO valor de x-forwarded-for", async () => {
+    // T8 (2/12/2026): lo que el cliente escribe en la cabecera va al principio y
+    // lo puede inventar; el proxy (Traefik) agrega al FINAL la IP que de verdad vio.
+    await vincular({ headers: { "user-agent": UA_WINDOWS, "x-forwarded-for": "1.1.1.1, 190.1.2.3" } });
+    expect((adminRpc.mock.calls[0][1] as Record<string, unknown>).p_ip).toBe("190.1.2.3");
+  });
+
+  it("con un solo valor en x-forwarded-for, ese es la IP; los espacios sobran", async () => {
+    await vincular({ headers: { "user-agent": UA_WINDOWS, "x-forwarded-for": "  190.1.2.3  " } });
     expect((adminRpc.mock.calls[0][1] as Record<string, unknown>).p_ip).toBe("190.1.2.3");
   });
 

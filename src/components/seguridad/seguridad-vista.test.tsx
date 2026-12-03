@@ -218,6 +218,36 @@ describe("segundo factor", () => {
     expect(screen.getByLabelText(/código de 6 dígitos/i)).toBeTruthy();
   });
 
+  it("T8: si el 42501 es porque la contraseña cambió (sesion_cerrada), cierra la sesión local y va a /login en vez de pedir el código", async () => {
+    // Otra pestaña de la cuenta de seguridad: su contraseña se cambió desde la
+    // primera, el token de esta quedó cerrado y ni el código lo reabre.
+    const { supabase, rpc, auth } = crearSupabase({ error: { code: "42501", message: "cerrada" } });
+    rpc.mockImplementation(async (nombre: string) => {
+      if (nombre === "acceso_panel") return { data: null, error: { code: "42501", message: "cerrada" } };
+      if (nombre === "estado_de_acceso") {
+        return {
+          data: {
+            agent_id: "s1",
+            session_id: "11111111-1111-4111-8111-111111111111",
+            rol: "seguridad",
+            exigir: false,
+            permitido: false,
+            motivo: "sesion_cerrada",
+            codigo: null,
+            valido_hasta: null,
+          },
+          error: null,
+        };
+      }
+      return { data: {}, error: null };
+    });
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={supabase} />);
+    await vaciar();
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    expect(replaceMock).toHaveBeenCalledWith("/login");
+    expect(screen.queryByLabelText(/código de 6 dígitos/i)).toBeNull();
+  });
+
   it("Salir cierra solo esta sesión y vuelve al login", async () => {
     const { supabase, auth } = crearSupabase();
     const u = usuario();
@@ -331,6 +361,18 @@ describe("panel con aal2", () => {
     await u.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Apagar" }));
     await vaciar();
     expect(rpc).toHaveBeenCalledWith("acceso_exigir", { p_exigir: false });
+  });
+
+  it("T8: una computadora aprobada muestra también la última IP desde la que se vio", async () => {
+    await abrir({ data: panelCrudo({ equipos: [aprobado({ ultima_ip: "190.1.2.3" })] }) });
+    const fila = screen.getByRole("listitem", { name: "Equipo PC Mostrador 1" });
+    expect(within(fila).getByText(/Última persona: Ana/).textContent).toContain("IP 190.1.2.3");
+  });
+
+  it("T8: sin IP conocida no se escribe «IP» vacío", async () => {
+    await abrir({ data: panelCrudo({ equipos: [aprobado({ ultima_ip: null })] }) });
+    const fila = screen.getByRole("listitem", { name: "Equipo PC Mostrador 1" });
+    expect(within(fila).getByText(/Última persona: Ana/).textContent).not.toMatch(/IP/);
   });
 
   it("revocar confirma con el aviso de que saldrán en un minuto", async () => {

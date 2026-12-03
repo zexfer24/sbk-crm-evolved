@@ -56,8 +56,13 @@ export function EquiposSeccion({ equipos, ahora, renombrar, revocar, volverAApro
   );
 }
 
+// T8 (2/12/2026): también la última IP, como ya hacía «Por aprobar»: para saber
+// si una computadora aprobada se está usando desde otra red. Es texto corrido
+// dentro de `.seg-fila-detalle` (`overflow-wrap: anywhere`), así que ni una IPv6
+// larga desborda en 390 px.
 function quienYCuando(e: EquipoDelPanel, ahora: number) {
-  return `Última persona: ${e.ultimoAgenteNombre ?? "nadie todavía"} · visto ${haceCuanto(e.vistoEn, ahora)}`;
+  const ip = e.ultimaIp ? ` · IP ${e.ultimaIp}` : "";
+  return `Última persona: ${e.ultimoAgenteNombre ?? "nadie todavía"} · visto ${haceCuanto(e.vistoEn, ahora)}${ip}`;
 }
 
 function FilaEquipo({

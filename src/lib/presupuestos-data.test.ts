@@ -168,7 +168,8 @@ describe("fetchPresupuestos", () => {
       nota: "Para el sábado",
       totalCotizadoUsd: 84.9,
       createdBy: "agente-1",
-      creadoPorNombre: "Ana Gómez",
+      // T8 (2/12/2026): el display_name manda; el full_name solo si falta.
+      creadoPorNombre: "Ana",
       createdAt: "2026-10-21T10:00:00.000Z",
       updatedAt: "2026-10-21T11:00:00.000Z",
     });
@@ -192,20 +193,23 @@ describe("fetchPresupuestos", () => {
     expect(p.items[0].priceKind).toBe("promocion");
   });
 
-  it("sin autor o sin nombre completo usa el display_name, y si no hay creador, null", async () => {
+  it("el display_name va primero, sin él usa el full_name, y si no hay creador, null", async () => {
     const fake = crearFake({
       tabla: {
         data: [
-          filaPresupuesto({ id: "a", creador: { full_name: null, display_name: "Ana" } }),
+          filaPresupuesto({ id: "a", creador: { full_name: "Nombre inventado", display_name: "Ana" } }),
+          filaPresupuesto({ id: "c", creador: { full_name: "Ana Gómez", display_name: null } }),
           filaPresupuesto({ id: "b", creador: null, created_by: null, total_cotizado_usd: null }),
         ],
       },
     });
     const lista = await fetchPresupuestos(fake.supabase);
     expect(lista[0].creadoPorNombre).toBe("Ana");
-    expect(lista[1].creadoPorNombre).toBeNull();
-    expect(lista[1].createdBy).toBeNull();
-    expect(lista[1].totalCotizadoUsd).toBeNull();
+    expect(lista[1].creadoPorNombre).toBe("Ana Gómez");
+    expect(lista[2].creadoPorNombre).toBeNull();
+    expect(lista[1].createdBy).toBe("agente-1");
+    expect(lista[2].createdBy).toBeNull();
+    expect(lista[2].totalCotizadoUsd).toBeNull();
   });
 
   it("un origen desconocido cae a «inventario»", async () => {

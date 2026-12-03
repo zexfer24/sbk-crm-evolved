@@ -77,12 +77,29 @@ const admin = {
   passwordError: null as { message: string; code?: string; status?: number } | null,
   nameUpdates: [] as { id: string; patch: Record<string, unknown> }[],
   authUpdates: [] as { id: string; attrs: Record<string, unknown> }[],
+  /** T8: el permiso de clave que sobra cuando GoTrue rechaza la contraseña (se borra con el cliente admin). */
+  permisoError: null as { message: string } | null,
+  permisosBorrados: [] as string[],
 };
 
 const createAdminClientMock = vi.fn(() => {
   llamadas.push("admin:crear");
   return {
     from(table: string) {
+      if (table === "acceso_permisos_clave") {
+        return {
+          delete() {
+            return {
+              eq: async (column: string, value: string) => {
+                expect(column).toBe("agent_id");
+                llamadas.push("admin:borrar_permiso");
+                admin.permisosBorrados.push(value);
+                return { error: admin.permisoError };
+              },
+            };
+          },
+        };
+      }
       if (table !== "agents") throw new Error(`Tabla inesperada en el test: ${table}`);
       return {
         update(patch: Record<string, unknown>) {
@@ -92,6 +109,7 @@ const createAdminClientMock = vi.fn(() => {
                 select: async (columns: string) => {
                   expect(column).toBe("id");
                   expect(columns).toBe("id");
+                  llamadas.push("admin:nombre");
                   admin.nameUpdates.push({ id: value, patch });
                   if (admin.nameError) return { data: null, error: admin.nameError };
                   return { data: Array.from({ length: admin.nameRows }, () => ({ id: value })), error: null };
@@ -170,6 +188,8 @@ beforeEach(() => {
   admin.passwordError = null;
   admin.nameUpdates.length = 0;
   admin.authUpdates.length = 0;
+  admin.permisoError = null;
+  admin.permisosBorrados.length = 0;
   createAdminClientMock.mockClear();
   rpcAutorizar.mockClear();
   logCalls.length = 0;
@@ -466,6 +486,59 @@ describe("PATCH /api/acceso/cuentas/[id] — cambios", () => {
     expect(res.status).toBe(500);
     expect(String(res.json.error)).toMatch(/^No se pudo cambiar la contraseña: /);
     expect(String(res.json.error)).not.toContain("solo la cambia");
+  });
+});
+
+describe("PATCH /api/acceso/cuentas/[id] — T8: la contraseña va antes que el nombre y el permiso no sobra", () => {
+  it("con nombre y clave, GoTrue recibe la contraseña ANTES de que se escriba el nombre", async () => {
+    // El permiso de la base vence al minuto: lo único que corre entre la
+    // autorización y la contraseña tiene que ser lo que no puede tardar.
+    const res = await call({ displayName: "Pedro", password: CLAVE });
+    expect(res.status).toBe(200);
+    const iClave = llamadas.indexOf("admin:auth");
+    const iNombre = llamadas.indexOf("admin:nombre");
+    expect(iClave).toBeGreaterThan(-1);
+    expect(iNombre).toBeGreaterThan(-1);
+    expect(iClave).toBeLessThan(iNombre);
+    // Y el único updateUserById anterior al nombre es el de la contraseña.
+    expect(admin.authUpdates[0].attrs).toEqual({ password: CLAVE });
+  });
+
+  it("si GoTrue rechaza la contraseña, el permiso de un minuto que quedó se borra (con el cliente admin)", async () => {
+    admin.passwordError = { message: "Password should be at least 10 characters.", code: "weak_password", status: 422 };
+    const res = await call({ password: CLAVE });
+    expect(res.status).toBe(500);
+    expect(admin.permisosBorrados).toEqual([OBJETIVO]);
+    // El error que ve quien pide es el ORIGINAL (la contraseña débil), no el del borrado.
+    expect(String(res.json.error)).toMatch(/demasiado débil/);
+  });
+
+  it("con nombre y clave: la clave falla, el nombre queda (207) y el permiso se borra igual", async () => {
+    admin.passwordError = { message: "fetch failed" };
+    const res = await call({ displayName: "Pedro", password: CLAVE });
+    expect(res.status).toBe(207);
+    expect(admin.permisosBorrados).toEqual([OBJETIVO]);
+  });
+
+  it("si el borrado del permiso falla: aviso en el log, y el error original no se tapa", async () => {
+    admin.passwordError = { message: "boom", code: "weak_password", status: 422 };
+    admin.permisoError = { message: "no se pudo borrar" };
+    const res = await call({ password: CLAVE });
+    expect(res.status).toBe(500);
+    expect(String(res.json.error)).toMatch(/^No se pudo cambiar la contraseña: .*demasiado débil/);
+    expect(logCalls.some((c) => c[0] === "warn" && c[1] === "asesor_permiso_clave_no_borrado")).toBe(true);
+    expect(res.text).not.toContain(CLAVE);
+  });
+
+  it("si la contraseña SÍ cambió, no se borra nada (el trigger ya consumió el permiso)", async () => {
+    const res = await call({ password: CLAVE });
+    expect(res.status).toBe(200);
+    expect(admin.permisosBorrados).toEqual([]);
+  });
+
+  it("sin contraseña en el cuerpo tampoco se toca el permiso", async () => {
+    await call({ displayName: "Pedro" });
+    expect(admin.permisosBorrados).toEqual([]);
   });
 });
 

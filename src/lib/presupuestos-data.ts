@@ -88,7 +88,10 @@ function mapPresupuesto(row: RawPresupuesto, supabase: SupabaseClient): Presupue
     nota: row.nota,
     totalCotizadoUsd: numeroONull(row.total_cotizado_usd),
     createdBy: row.created_by,
-    creadoPorNombre: row.creador?.full_name ?? row.creador?.display_name ?? null,
+    // T8 (2/12/2026): el display_name va primero. Es el nombre que solo cambia la
+    // cuenta de seguridad (D17); el full_name lo podía editar cada persona antes
+    // de que la base también lo bloqueara, y no debe pisar al otro.
+    creadoPorNombre: row.creador?.display_name ?? row.creador?.full_name ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     items: items.map((item) => mapItem(item, supabase)),

@@ -8,7 +8,12 @@
 // de la migración 20261202010000.
 // ---------------------------------------------------------------------------
 
-/** Los motivos que puede devolver la base. `demasiados_pendientes` existe en el CHECK del plan pero nunca se emite. */
+/**
+ * Los motivos que puede devolver la base. `demasiados_pendientes` (T8, 2/12/2026)
+ * sale de `vincular_equipo` cuando la persona ya pidió 10 equipos nuevos en 24 h;
+ * `sesion_cerrada` (T8) de `estado_de_acceso()` cuando la contraseña de la
+ * cuenta cambió DESPUÉS de emitirse el token de la sesión.
+ */
 export const MOTIVOS_DE_ACCESO = [
   "ok",
   "sin_equipo",
@@ -19,6 +24,7 @@ export const MOTIVOS_DE_ACCESO = [
   "cuenta_bloqueada",
   "sesion_de_otro_equipo",
   "demasiados_pendientes",
+  "sesion_cerrada",
 ] as const;
 
 export type MotivoDeAcceso = (typeof MOTIVOS_DE_ACCESO)[number];

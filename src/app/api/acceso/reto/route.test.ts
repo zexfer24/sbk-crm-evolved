@@ -89,6 +89,17 @@ describe("POST /api/acceso/reto", () => {
     expect(verificarReto(cuerpo.reto, SESION)).toBe(true);
   });
 
+  it("sesion_cerrada (T8): responde 200 con el estado y SIN reto", async () => {
+    rpcSesion.mockResolvedValue({ data: estado({ permitido: false, motivo: "sesion_cerrada", codigo: null }), error: null });
+    const res = await pedir();
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    const cuerpo = (await res.json()) as Record<string, unknown>;
+    expect(cuerpo.motivo).toBe("sesion_cerrada");
+    expect(cuerpo.permitido).toBe(false);
+    expect(cuerpo.reto).toBeUndefined();
+  });
+
   it("sin sesión (la RPC niega el permiso al rol anon) responde 401", async () => {
     rpcSesion.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied for function estado_de_acceso" } });
     const res = await pedir();

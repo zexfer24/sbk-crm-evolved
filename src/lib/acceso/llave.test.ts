@@ -263,6 +263,25 @@ describe("vincularEsteEquipo", () => {
     expect(estado.permitido).toBe(false);
   });
 
+  it("sesion_cerrada (T8): el reto llega como un estado y se devuelve sin firmar ni vincular", async () => {
+    const cerrada = {
+      agent_id: "11111111-1111-4111-8111-111111111111",
+      session_id: SESION,
+      rol: "agent",
+      exigir: true,
+      permitido: false,
+      motivo: "sesion_cerrada",
+      codigo: null,
+      valido_hasta: null,
+    };
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify(cerrada), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const estado = await vincularEsteEquipo();
+    expect(estado).toMatchObject({ permitido: false, motivo: "sesion_cerrada" });
+    // Una sola llamada (el reto): no se firmó ni se pidió vincular.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("sin red lanza ErrorDeVinculo con code red", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
     const error = await vincularEsteEquipo().catch((e: unknown) => e);

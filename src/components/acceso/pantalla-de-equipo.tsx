@@ -150,6 +150,19 @@ function ContenidoNoAutorizada({
           {botones(true)}
         </>
       );
+    case "demasiados_pendientes":
+      // T8: la base dejó de crear equipos nuevos para esta cuenta (10 en 24 h).
+      return (
+        <>
+          <Titulo>Esta computadora no está autorizada</Titulo>
+          <p className="equipo-texto">
+            Se pidieron demasiadas autorizaciones hoy con esta cuenta. Avisa a quien administra los accesos.
+          </p>
+          <Cuenta cuenta={cuenta} />
+          {aviso}
+          {botones(true)}
+        </>
+      );
     case "vencido":
     case "sin_equipo":
       // La próxima vuelta del motor vuelve a vincular esta computadora.
@@ -229,6 +242,14 @@ export function PantallaDeEquipo({ volver, cuenta }: Props) {
         <>
           <Titulo>Esta sesión pertenece a otra computadora</Titulo>
           <p className="equipo-texto">Por seguridad se cierra la sesión en este navegador. Inicia sesión de nuevo.</p>
+        </>
+      );
+      break;
+    case "sesion_cerrada":
+      cuerpo = (
+        <>
+          <Titulo>Tu sesión se cerró</Titulo>
+          <p className="equipo-texto">La contraseña de esta cuenta cambió. Inicia sesión de nuevo.</p>
         </>
       );
       break;

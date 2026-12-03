@@ -21,7 +21,7 @@ function estadoDe(motivo: MotivoDeAcceso, exigir: boolean, rol: string | null = 
     session_id: "22222222-2222-4222-8222-222222222222",
     rol,
     exigir,
-    permitido: motivo === "sesion_de_otro_equipo" ? false : permitido,
+    permitido: motivo === "sesion_de_otro_equipo" || motivo === "sesion_cerrada" ? false : permitido,
     motivo,
     codigo: motivo === "pendiente" || motivo === "movil" || motivo === "revocado" ? "K7F3QM" : null,
     valido_hasta: null,
@@ -59,13 +59,37 @@ describe("sin sesión", () => {
 });
 
 describe("rol seguridad: solo /seguridad", () => {
-  it.each(["/", "/inbox", "/inventario", "/equipo", "/login", "/clientes", "/panel"])("%s redirige a /seguridad", (ruta) => {
+  it.each(["/", "/inbox", "/inventario", "/equipo", "/clientes", "/panel"])("%s redirige a /seguridad", (ruta) => {
     // Sin preguntar el estado: la cuenta de seguridad no depende de ningún equipo.
     expect(decidirNavegacion(entrada(ruta, "seguridad"), undefined)).toEqual({ tipo: "redirige", destino: "/seguridad" });
   });
 
-  it.each(["/seguridad", "/seguridad/equipos"])("%s pasa", (ruta) => {
-    expect(decidirNavegacion(entrada(ruta, "seguridad"), undefined)).toEqual({ tipo: "pasa" });
+  // T8 (2/12/2026): /seguridad y /login SÍ preguntan el estado de la cuenta de
+  // seguridad, solo para detectar un token cerrado por un cambio de contraseña.
+  it.each(["/seguridad", "/seguridad/equipos", "/login"])("%s pide el estado (y una precarga no)", (ruta) => {
+    expect(decidirNavegacion(entrada(ruta, "seguridad"), undefined)).toEqual({ tipo: "consultar" });
+    const precarga = decidirNavegacion(entrada(ruta, "seguridad", { prefetch: true }), undefined);
+    expect(precarga).toEqual(ruta === "/login" ? { tipo: "redirige", destino: "/seguridad" } : { tipo: "pasa" });
+  });
+
+  it.each(["/seguridad", "/seguridad/equipos"])("%s pasa con un estado legible", (ruta) => {
+    expect(decidir(ruta, "seguridad", estadoDe("ok", true, "seguridad"))).toEqual({ tipo: "pasa" });
+  });
+
+  it("/login con un estado legible va a /seguridad", () => {
+    expect(decidir("/login", "seguridad", estadoDe("ok", true, "seguridad"))).toEqual({ tipo: "redirige", destino: "/seguridad" });
+  });
+
+  it("si el estado no se pudo leer: /seguridad pasa y /login va a /seguridad (D10)", () => {
+    expect(decidir("/seguridad", "seguridad", null)).toEqual({ tipo: "pasa" });
+    expect(decidir("/login", "seguridad", null)).toEqual({ tipo: "redirige", destino: "/seguridad" });
+  });
+
+  it("con sesion_cerrada: /seguridad va a /login y /login se muestra (sin bucle)", () => {
+    const cerrada = estadoDe("sesion_cerrada", true, "seguridad");
+    expect(decidir("/seguridad", "seguridad", cerrada)).toEqual({ tipo: "redirige", destino: "/login" });
+    expect(decidir("/seguridad/equipos", "seguridad", cerrada)).toEqual({ tipo: "redirige", destino: "/login" });
+    expect(decidir("/login", "seguridad", cerrada)).toEqual({ tipo: "pasa" });
   });
 
   it("un prefijo parecido (/seguridadX) NO es el panel", () => {
@@ -141,6 +165,23 @@ describe("permitido: false -> /equipo con la ruta de regreso", () => {
 
   it("/equipo se muestra", () => {
     expect(decidir("/equipo?volver=%2Finbox", "agent", sinEquipo)).toEqual({ tipo: "pasa" });
+  });
+});
+
+describe("sesion_cerrada (T8): la contraseña cambió después de emitirse el token", () => {
+  it.each(["agent", "supervisor", "admin", "caja"] as const)("%s: cualquier página va a /login, con la exigencia encendida o no", (rol) => {
+    for (const exigir of [true, false]) {
+      const cerrada = estadoDe("sesion_cerrada", exigir, rol);
+      // La caja solo llega a la consulta en su propio inventario (lo demás la devuelve ahí sin preguntar).
+      const pagina = rol === "caja" ? "/inventario" : "/inbox";
+      expect(decidir(pagina, rol, cerrada)).toEqual({ tipo: "redirige", destino: "/login" });
+      expect(decidir("/equipo?volver=%2Finbox", rol, cerrada)).toEqual({ tipo: "redirige", destino: "/login" });
+    }
+  });
+
+  it("/login se muestra (el proxy no manda a quien ya no tiene sesión de vuelta)", () => {
+    expect(decidir("/login", "agent", estadoDe("sesion_cerrada", true))).toEqual({ tipo: "pasa" });
+    expect(decidir("/login", "agent", estadoDe("sesion_cerrada", false))).toEqual({ tipo: "pasa" });
   });
 });
 

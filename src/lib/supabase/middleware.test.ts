@@ -599,7 +599,7 @@ describe("updateSession — D10: un fallo de la consulta deja pasar", () => {
 });
 
 describe("updateSession — el rol seguridad solo ve /seguridad", () => {
-  it.each(["/", "/inbox", "/inventario", "/equipo", "/login"])("%s redirige a /seguridad sin consultar el estado", async (ruta) => {
+  it.each(["/", "/inbox", "/inventario", "/equipo"])("%s redirige a /seguridad sin consultar el estado", async (ruta) => {
     getSessionMock.mockResolvedValue(conSesionSeguridad);
 
     const response = await pedir(ruta);
@@ -609,13 +609,44 @@ describe("updateSession — el rol seguridad solo ve /seguridad", () => {
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
-  it("/seguridad pasa", async () => {
+  // T8 (2/12/2026): en las dos páginas que se pueden mostrar se mira UNA cosa, si
+  // su contraseña cambió después de emitirse el token; el equipo no se consulta.
+  it("/login con la sesión vigente redirige a /seguridad (consulta el estado)", async () => {
     getSessionMock.mockResolvedValue(conSesionSeguridad);
+    baseResponde(estadoDeAcceso({ rol: "seguridad", exigir: false }));
+
+    const response = await pedir("/login");
+
+    expect(destino(response)).toBe("/seguridad");
+    expect(rpcMock).toHaveBeenCalledWith("estado_de_acceso");
+  });
+
+  it("/seguridad con la sesión vigente pasa", async () => {
+    getSessionMock.mockResolvedValue(conSesionSeguridad);
+    baseResponde(estadoDeAcceso({ rol: "seguridad", exigir: false }));
 
     const response = await pedir("/seguridad");
 
     expect(response.status).toBe(200);
-    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("con la sesión cerrada por un cambio de contraseña, /seguridad va a /login y /login se muestra (sin bucle)", async () => {
+    getSessionMock.mockResolvedValue(conSesionSeguridad);
+    baseResponde(estadoDeAcceso({ rol: "seguridad", exigir: false, permitido: false, motivo: "sesion_cerrada" }));
+
+    const aSeguridad = await pedir("/seguridad");
+    expect(destino(aSeguridad)).toBe("/login");
+
+    const login = await pedir("/login");
+    expect(login.status).toBe(200);
+  });
+
+  it("si el estado no se puede leer, todo sigue como antes: /seguridad pasa y /login redirige", async () => {
+    getSessionMock.mockResolvedValue(conSesionSeguridad);
+    abortSignalMock.mockImplementation(() => Promise.resolve({ data: null, error: { message: "caída" } }));
+
+    expect((await pedir("/seguridad")).status).toBe(200);
+    expect(destino(await pedir("/login"))).toBe("/seguridad");
   });
 
   it("un asesor que pide /seguridad vuelve al inicio", async () => {

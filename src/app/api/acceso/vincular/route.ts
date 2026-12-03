@@ -19,6 +19,7 @@ import { parseEstadoDeAcceso } from "@/lib/acceso/tipos";
 //   1. Cuerpo (tamaño y forma): barato, sin tocar la base.
 //   2. Sesión con el cliente de SESIÓN (`estado_de_acceso()`): de ahí salen
 //      `session_id` y `agent_id`. NUNCA del cuerpo ni de la cookie sin verificar.
+//      Con `sesion_cerrada` (T8) se responde ahí mismo y no se vincula nada.
 //   3. Reto (HMAC, vigencia, misma sesión) y firma ECDSA contra la llave que
 //      mandó. La huella la calcula el servidor.
 //   4. SOLO ahora se crea el cliente admin (service_role) y se llama a
@@ -53,9 +54,15 @@ const cuerpoSchema = z.object({
   movil: z.boolean(),
 });
 
+/**
+ * La IP que se guarda para el panel. T8 (2/12/2026): el ÚLTIMO valor de
+ * `x-forwarded-for`, no el primero. Lo que el cliente escribe en la cabecera va
+ * al principio y lo puede inventar (la IP del panel serviría para despistar);
+ * el proxy de adelante (Traefik) agrega al final la dirección que de verdad vio.
+ */
 function ipDe(request: Request): string | null {
-  const primero = request.headers.get("x-forwarded-for")?.split(",")[0] ?? "";
-  const ip = limpiar(primero, MAX_IP);
+  const valores = (request.headers.get("x-forwarded-for") ?? "").split(",");
+  const ip = limpiar(valores[valores.length - 1] ?? "", MAX_IP);
   return ip === "" ? null : ip;
 }
 
@@ -91,6 +98,12 @@ export async function POST(request: Request) {
   const lectura = await leerEstadoDeSesion(supabase);
   if (!lectura.ok) return responder({ error: lectura.error }, lectura.status);
   const { estado } = lectura;
+
+  // T8: la contraseña de la cuenta cambió después de emitirse este token. No se
+  // vincula ni se renueva nada (vincular le daría 12 h más a un token que la base
+  // ya cerró): se devuelve el estado para que el navegador cierre su sesión local
+  // y vaya a /login. Va antes del reto: no hay nada que probar de una sesión muerta.
+  if (estado.motivo === "sesion_cerrada") return responder(estado, 200);
 
   // 3. Reto y firma.
   let retoValido: boolean;

@@ -26,7 +26,8 @@ import {
 // clave deja un permiso de UN minuto y UN uso que el trigger de `auth.users`
 // consume al cambiar la contraseña (D15).
 //
-// Orden, y por qué:
+// Orden, y por qué (T8, 2/12/2026: la contraseña va ANTES del nombre, y si GoTrue
+// la rechaza se borra el permiso que quedó sin usar):
 //   1. Cuerpo (tamaño, JSON, esquema) y forma del id: barato, sin tocar la base.
 //   2. Quién pide: `estado_de_acceso()` con el cliente de SESIÓN (el `sub` ya lo
 //      verificó PostgREST; D13). Sin sesión es 401: `acceso_autorizar_cuenta`
@@ -83,6 +84,23 @@ function passwordFailureReason(error: unknown): string {
 function redacted(error: unknown, password: string | undefined): string {
   const text = errorText(error);
   return password ? text.split(password).join("[oculto]") : text;
+}
+
+/**
+ * T8 (2/12/2026): si GoTrue rechazó la contraseña (débil, igual a la actual, un
+ * corte), el permiso de UN minuto que dio `acceso_autorizar_cuenta` queda sin
+ * consumir, y durante ese minuto cualquiera con la sesión de esa cuenta podría
+ * cambiarse la clave por fuera de /seguridad (`auth.updateUser`). Se borra con el
+ * cliente admin. Un fallo del borrado solo deja un aviso: no tapa el error
+ * original que ve quien pidió el cambio.
+ */
+async function borrarPermisoDeClave(admin: ReturnType<typeof createAdminClient>, targetId: string, byId: string) {
+  try {
+    const { error } = await admin.from("acceso_permisos_clave").delete().eq("agent_id", targetId);
+    if (error) log.warn("asesor_permiso_clave_no_borrado", { targetId, byId, detail: errorText(error) });
+  } catch (err) {
+    log.warn("asesor_permiso_clave_no_borrado", { targetId, byId, detail: errorText(err) });
+  }
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -168,7 +186,29 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   let nameUpdated = false;
   let passwordUpdated = false;
 
-  // 5. Nombre visible. La UI muestra siempre `agents.display_name`; el
+  // 5. Contraseña, PRIMERO (T8, 2/12/2026): el permiso de la base vence al minuto
+  // y, con el nombre antes, una llamada lenta a `agents` se ponía entre la
+  // autorización y este paso. Cambiarla cierra las sesiones de esa cuenta (GoTrue
+  // las borra) y, desde T8, también los tokens ya emitidos (la base anota el
+  // cambio en `acceso_claves_cambiadas`).
+  if (password !== undefined) {
+    let passwordError: unknown = null;
+    try {
+      const { error } = await admin.auth.admin.updateUserById(targetId, { password });
+      passwordError = error;
+    } catch (err) {
+      passwordError = err;
+    }
+    if (passwordError) {
+      log.error("asesor_clave_no_cambiada", { targetId, byId, detail: redacted(passwordError, password) });
+      failures.push(`No se pudo cambiar la contraseña: ${passwordFailureReason(passwordError)}`);
+      await borrarPermisoDeClave(admin, targetId, byId);
+    } else {
+      passwordUpdated = true;
+    }
+  }
+
+  // 6. Nombre visible. La UI muestra siempre `agents.display_name`; el
   // metadata de auth solo lo lee `handle_new_agent` al crear el usuario, así
   // que sincronizarlo es un extra: se hace al FINAL, después de la clave.
   if (displayName !== undefined) {
@@ -186,25 +226,6 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       failures.push("No se pudo cambiar el nombre visible.");
     } else {
       nameUpdated = true;
-    }
-  }
-
-  // 6. Contraseña, justo después del nombre: el permiso de la base vence al
-  // minuto, así que ninguna llamada lenta se pone entre la autorización y
-  // este paso. Cambiarla cierra las sesiones de esa cuenta (la base lo hace).
-  if (password !== undefined) {
-    let passwordError: unknown = null;
-    try {
-      const { error } = await admin.auth.admin.updateUserById(targetId, { password });
-      passwordError = error;
-    } catch (err) {
-      passwordError = err;
-    }
-    if (passwordError) {
-      log.error("asesor_clave_no_cambiada", { targetId, byId, detail: redacted(passwordError, password) });
-      failures.push(`No se pudo cambiar la contraseña: ${passwordFailureReason(passwordError)}`);
-    } else {
-      passwordUpdated = true;
     }
   }
 

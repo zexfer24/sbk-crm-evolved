@@ -92,9 +92,20 @@ export function decidirNavegacion(entrada: EntradaDeNavegacion, estado: EstadoDe
   if (esEstatico(pathname)) return { tipo: "pasa" };
 
   // La cuenta de seguridad entra desde cualquier equipo y ve SOLO su panel (D2):
-  // no depende del estado de acceso, así que no se le pregunta nada a la base.
+  // no depende del estado de EQUIPO, así que ni se le pregunta por él. Una sola
+  // cosa sí se mira (T8, 2/12/2026): si su contraseña cambió después de emitirse
+  // este token (`sesion_cerrada`). Solo en las dos páginas que se pueden MOSTRAR
+  // (/seguridad y /login): lo demás redirige a /seguridad sin gastar la consulta.
+  // Con `sesion_cerrada`, /seguridad va a /login y /login se muestra: sin esa
+  // regla /seguridad -> /login -> /seguridad sería un bucle. Si el estado no se
+  // pudo leer (D10), todo sigue como antes de T8.
   if (rol === "seguridad") {
-    return esRutaOSubruta(pathname, "/seguridad") ? { tipo: "pasa" } : redirige("/seguridad");
+    const enPanel = esRutaOSubruta(pathname, "/seguridad");
+    const comoAntes: Decision = enPanel ? { tipo: "pasa" } : redirige("/seguridad");
+    if (!enPanel && !esLogin) return comoAntes;
+    if (estado === undefined) return entrada.prefetch ? comoAntes : { tipo: "consultar" };
+    if (estado?.motivo === "sesion_cerrada") return esLogin ? { tipo: "pasa" } : redirige("/login");
+    return comoAntes;
   }
 
   // Nadie más entra al panel de seguridad. La caja vuelve a su inventario.
@@ -113,6 +124,11 @@ export function decidirNavegacion(entrada: EntradaDeNavegacion, estado: EstadoDe
   // el estado, la página pasa, y /login y /equipo se muestran (no redirigen:
   // un `/` que manda a /login que manda a `/` sería el bucle).
   if (estado === null) return { tipo: "pasa" };
+
+  // T8: la contraseña cambió después de emitirse este token. No hay equipo que
+  // probar ni código que mostrar: a /login (que se muestra, sin devolver a nadie
+  // al CRM), rija o no la exigencia.
+  if (estado.motivo === "sesion_cerrada") return esLogin ? { tipo: "pasa" } : redirige("/login");
 
   if (!estado.permitido) return esEquipo ? { tipo: "pasa" } : redirige(urlDeEquipo(`${pathname}${search}`));
 

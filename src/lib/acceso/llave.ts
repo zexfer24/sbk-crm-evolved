@@ -204,14 +204,22 @@ async function esBrave(): Promise<boolean> {
  * la llave pública. El `session_id` lo entrega el servidor junto al reto: el
  * navegador nunca lee su propio token ni elige con qué sesión se vincula.
  *
- * Una respuesta válida con `permitido: false` (equipo pendiente, revocado…) se
- * DEVUELVE, no se lanza. Lanza `ErrorDeVinculo` solo cuando no hubo respuesta
+ * Una respuesta válida con `permitido: false` (equipo pendiente, revocado,
+ * sesión cerrada…) se DEVUELVE, no se lanza. Lanza `ErrorDeVinculo` solo cuando no hubo respuesta
  * válida (`red`, `servidor`) o el navegador no puede (`sin_soporte`).
  */
 export async function vincularEsteEquipo(): Promise<EstadoDeAcceso> {
   comprobarSoporte();
 
   const retoCrudo = await pedirJson("/api/acceso/reto");
+
+  // T8 (2/12/2026): si la contraseña de la cuenta cambió después de emitirse el
+  // token, el servidor no da reto: responde el estado mismo (`sesion_cerrada`).
+  // Se devuelve tal cual, sin firmar ni vincular nada; quien llama cierra la
+  // sesión local y va a /login.
+  const estadoCerrado = parseEstadoDeAcceso(retoCrudo);
+  if (estadoCerrado?.motivo === "sesion_cerrada") return estadoCerrado;
+
   const reto = retoCrudo as { reto?: unknown; sessionId?: unknown } | null;
   if (!reto || typeof reto.reto !== "string" || typeof reto.sessionId !== "string") {
     throw new ErrorDeVinculo("servidor", 200, "El servidor no entregó un reto válido.");

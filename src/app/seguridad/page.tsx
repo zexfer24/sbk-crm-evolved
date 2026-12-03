@@ -27,6 +27,10 @@ export default async function SeguridadPage() {
     throw new Error(lectura.error);
   }
   if (lectura.estado.rol !== "seguridad") redirect("/");
+  // T8 (2/12/2026): la contraseña cambió después de emitirse este token. El proxy
+  // ya lo manda a /login (y /login se muestra sin devolverlo aquí); esto es la
+  // red de seguridad de la página, sin riesgo de bucle.
+  if (lectura.estado.motivo === "sesion_cerrada") redirect("/login");
 
   // Ante la duda sobre el nivel se pide el código: falla cerrado.
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
