@@ -871,7 +871,7 @@ begin
   end if;
   perform public.facturado_exigir_vistas(array['public.pedidos_crm_estado']);
 
-  v_limite := greatest(1, least(coalesce(p_limite, 50), 200));
+  v_limite := greatest(1, least(coalesce(p_limite, 20), 200));
 
   with
   -- El período y el asesor acotan todo; el alcance ya viene aplicado y

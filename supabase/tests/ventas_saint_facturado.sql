@@ -1276,6 +1276,11 @@ select pg_temp.esperar('alertas con 52 más', pg_temp.llamar('al_52', $q$select 
 select pg_temp.q('cuenta es el total real', 'al_52', '$[0].cuenta', '56');
 select pg_temp.q('filas se queda en 50', 'al_52', '$[0].filas.size()', '50');
 select pg_temp.q('las más viejas primero', 'al_52', '$[0].filas[0].borrador_id', '"f7000000-0000-4000-8000-000000000101"');
+-- Sin límite, la lista trae 20: en el teléfono cada pedido es una tarjeta y con 50 los
+-- gráficos de Online quedaban 16.000 px más abajo (3/12/2026, revisión visual).
+select pg_temp.esperar('pedidos sin límite', pg_temp.llamar('pe_def', $q$select public.facturado_pedidos(current_date - 4, current_date + 2, null, 'f7a00000-0000-0000-0000-0000000000a2')$q$), '^ok$');
+select pg_temp.q('pedidos sin límite: 20 filas', 'pe_def', '$.filas.size()', '20');
+select pg_temp.q('pedidos sin límite: hay más', 'pe_def', '$.hay_mas', 'true');
 select pg_temp.como(null);
 
 -- ---------------------------------------------------------------------------
