@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
-import type { Session } from "@supabase/supabase-js";
 import { rolDeAppMetadata } from "@/lib/supabase/claims-del-token";
+import { decidirNavegacion, esRutaOSubruta, rutaPermitidaParaCaja, type EntradaDeNavegacion } from "@/lib/acceso/navegacion";
+import { parseEstadoDeAcceso, type EstadoDeAcceso } from "@/lib/acceso/tipos";
+import { errorText, log } from "@/lib/log";
 import { NextResponse, type NextRequest } from "next/server";
 
 // ---------------------------------------------------------------------------
@@ -54,25 +56,90 @@ import { NextResponse, type NextRequest } from "next/server";
 // a qué página redirige este portón de navegación.
 // ---------------------------------------------------------------------------
 
-/** Prefijos de ruta de la sección y de los estáticos que una cuenta de caja puede pedir. */
-const PREFIJOS_ESTATICOS = ["/_next/", "/favicon", "/manifest", "/icon", "/apple-icon"];
+// `rutaPermitidaParaCaja` vive ahora en `acceso/navegacion.ts` (la tabla de
+// decisiones del proxy es una función pura, T3, 2/12/2026) y se reexporta acá
+// para quien ya la importaba de este archivo.
+export { rutaPermitidaParaCaja };
 
-function esRutaOSubruta(pathname: string, base: string): boolean {
-  return pathname === base || pathname.startsWith(`${base}/`);
+// ---------------------------------------------------------------------------
+// El equipo autorizado (T3, plan "El CRM solo abre en las computadoras del
+// negocio", 2/12/2026).
+//
+// Después de leer la sesión, las PÁGINAS le preguntan a la BASE si esta sesión
+// puede entrar (`estado_de_acceso()`) y mandan a `/equipo` a quien no. Es
+// navegación, no autorización: la que niega es la base (`acceso_ok()` en cada
+// política de RLS). Por eso, D10: si la consulta falla, se agota o la RPC no
+// existe todavía (migración sin aplicar), la página PASA — un corte de la base
+// no puede sacar a todo el negocio de la pantalla.
+//
+// Lo que no paga la consulta: `/api` (webhook, cron, healthcheck: ni siquiera
+// leen la sesión), los estáticos, las precargas de enlace y quien no tiene
+// sesión. La decisión de a dónde ir vive en `acceso/navegacion.ts`.
+// ---------------------------------------------------------------------------
+
+/** Tope de espera de `estado_de_acceso()`: pasado esto la petición se ABORTA y la página pasa. */
+const LIMITE_DE_ACCESO_MS = 1500;
+
+/** Un fallo de la consulta se avisa como mucho una vez por minuto por proceso: una base caída no inunda el registro. */
+const INTERVALO_DE_AVISO_MS = 60_000;
+let ultimoAvisoDeAcceso = 0;
+
+function avisarFalloDeAcceso(evento: string, detalle: string) {
+  const ahora = Date.now();
+  if (ultimoAvisoDeAcceso !== 0 && ahora - ultimoAvisoDeAcceso < INTERVALO_DE_AVISO_MS) return;
+  ultimoAvisoDeAcceso = ahora;
+  log.warn(evento, { detail: detalle });
+}
+
+/** Solo para pruebas: olvida cuándo fue el último aviso. */
+export function reiniciarAvisoDeAcceso() {
+  ultimoAvisoDeAcceso = 0;
+}
+
+/** `null` = no se pudo leer (error, límite agotado, RPC inexistente, forma ilegible): quien llama deja pasar. */
+async function consultarEstadoDeAcceso(supabase: ReturnType<typeof createServerClient>): Promise<EstadoDeAcceso | null> {
+  const controlador = new AbortController();
+  const temporizador = setTimeout(() => controlador.abort(), LIMITE_DE_ACCESO_MS);
+  try {
+    const { data, error } = await supabase.rpc("estado_de_acceso").abortSignal(controlador.signal);
+    if (error) {
+      avisarFalloDeAcceso(controlador.signal.aborted ? "proxy_acceso_limite" : "proxy_acceso_no_consultable", errorText(error));
+      return null;
+    }
+    const estado = parseEstadoDeAcceso(data);
+    if (!estado) {
+      avisarFalloDeAcceso("proxy_acceso_ilegible", "forma inesperada");
+      return null;
+    }
+    return estado;
+  } catch (err) {
+    avisarFalloDeAcceso(controlador.signal.aborted ? "proxy_acceso_limite" : "proxy_acceso_no_consultable", errorText(err));
+    return null;
+  } finally {
+    clearTimeout(temporizador);
+  }
 }
 
 /**
- * ¿Puede una cuenta de caja pedir esta PÁGINA? Solo `/inventario` (y sus
- * subrutas), `/login` y los estáticos. Un prefijo parecido (`/inventarioX`) NO
- * cuenta. Las rutas `/api/*` no pasan por acá: para caja son siempre 403.
+ * ¿Es una precarga de enlace? Next 16 quita `next-router-prefetch` de lo que ve
+ * el proxy (docs de `proxy.md`, "RSC requests"), así que se mira también lo que
+ * mandan los navegadores (`Purpose`, `Sec-Purpose`). Si ninguna cabecera llega,
+ * la precarga paga la consulta como una navegación normal: es más caro, no
+ * incorrecto.
  */
-export function rutaPermitidaParaCaja(pathname: string): boolean {
-  if (esRutaOSubruta(pathname, "/inventario") || esRutaOSubruta(pathname, "/login")) return true;
-  return PREFIJOS_ESTATICOS.some((prefijo) => pathname.startsWith(prefijo));
+function esPrecarga(request: NextRequest): boolean {
+  const h = request.headers;
+  return (
+    h.get("next-router-prefetch") !== null ||
+    h.get("x-middleware-prefetch") !== null ||
+    h.get("purpose")?.toLowerCase() === "prefetch" ||
+    (h.get("sec-purpose")?.toLowerCase().startsWith("prefetch") ?? false)
+  );
 }
 
-function esCaja(session: Session | null): boolean {
-  return rolDeAppMetadata(session?.access_token) === "caja";
+/** Las rutas de la prueba del equipo: abiertas a todo rol (también a la caja y a la cuenta de seguridad). */
+function esApiDeAcceso(pathname: string): boolean {
+  return esRutaOSubruta(pathname, "/api/acceso");
 }
 
 export async function updateSession(request: NextRequest) {
@@ -87,10 +154,11 @@ export async function updateSession(request: NextRequest) {
   // entrante de WhatsApp y por vuelta del cron. Cada route handler crea su
   // propio cliente y renueva la sesión si le hace falta.
   //
-  // Única excepción (13/10/2026, rol `caja`): una petición /api CON cookie de
-  // Supabase sí se mira, para devolverle 403 a una cuenta de caja. El
-  // webhook, el cron y el healthcheck no traen cookie `sb-*`, así que siguen
-  // sin pagar nada.
+  // Única excepción (13/10/2026, rol `caja`; ampliada el 2/12/2026 a `seguridad`):
+  // una petición /api CON cookie de Supabase sí se mira, para devolverle 403 a
+  // una cuenta de caja o de seguridad. El webhook, el cron y el healthcheck no
+  // traen cookie `sb-*`, así que siguen sin pagar nada. Y las páginas pagan UNA
+  // consulta de acceso; `/api` jamás.
   if (esApi && !request.cookies.getAll().some((c) => c.name.startsWith("sb-"))) {
     return NextResponse.next({ request });
   }
@@ -120,36 +188,49 @@ export async function updateSession(request: NextRequest) {
     data: { session },
   } = await supabase.auth.getSession();
 
-  const caja = esCaja(session);
+  const rol = rolDeAppMetadata(session?.access_token);
+  const caja = rol === "caja";
 
   if (esApi) {
     // Se devuelve `supabaseResponse` y no un `next()` nuevo: si `getSession()`
     // renovó el token, la cookie nueva viaja ahí; descartarla gastaría el
     // refresh token (rota en cada uso) y la ruta fallaría al renovar el suyo.
-    if (caja) return NextResponse.json({ error: "Sin permiso" }, { status: 403 });
+    if ((caja || rol === "seguridad") && !esApiDeAcceso(pathname)) {
+      return NextResponse.json({ error: "Sin permiso" }, { status: 403 });
+    }
     return supabaseResponse;
   }
 
-  const isLogin = pathname.startsWith("/login");
-
-  if (!session && !isLogin) {
+  /**
+   * Una redirección que lleva las cookies que `getSession()` acaba de
+   * refrescar: `NextResponse.redirect` es una respuesta nueva y, sin copiarlas,
+   * el token renovado se perdería (el refresh token rota en cada uso: la
+   * petición siguiente fallaría al renovar el suyo). Se lee `supabaseResponse`
+   * al llamar, no antes: `setAll` lo reemplaza.
+   */
+  const redirigir = (destino: string) => {
     const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
+    const corte = destino.indexOf("?");
+    url.pathname = corte === -1 ? destino : destino.slice(0, corte);
+    url.search = corte === -1 ? "" : destino.slice(corte);
+    const respuesta = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach((cookie) => respuesta.cookies.set(cookie));
+    return respuesta;
+  };
+
+  const entrada: EntradaDeNavegacion = {
+    pathname,
+    search: request.nextUrl.search,
+    haySesion: Boolean(session),
+    rol,
+    prefetch: esPrecarga(request),
+  };
+
+  let decision = decidirNavegacion(entrada, undefined);
+  if (decision.tipo === "consultar") {
+    decision = decidirNavegacion(entrada, await consultarEstadoDeAcceso(supabase));
   }
 
-  if (session && isLogin) {
-    const url = request.nextUrl.clone();
-    url.pathname = caja ? "/inventario" : "/";
-    return NextResponse.redirect(url);
-  }
-
-  if (caja && !rutaPermitidaParaCaja(pathname)) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/inventario";
-    url.search = "";
-    return NextResponse.redirect(url);
-  }
-
+  if (decision.tipo === "redirige") return redirigir(decision.destino);
   return supabaseResponse;
 }

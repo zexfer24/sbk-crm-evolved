@@ -1,0 +1,81 @@
+/* ==========================================================================
+   Pantalla «Esta computadora no está autorizada» (/equipo)
+   Reusa el lienzo y la tarjeta de la pantalla de acceso (`login.css`); acá solo
+   lo que ella no tiene: el código grande, los botones y los avisos.
+   ========================================================================== */
+
+.equipo-card {
+  max-width: 400px;
+  /* Sin la entrada de 360 ms de login: acá se pasa mucho rato mirándola. */
+  animation: none;
+}
+
+.equipo-titulo {
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.2;
+}
+
+.equipo-texto {
+  margin: 10px 0 0;
+  max-width: 34ch;
+  color: var(--lm-ink-soft);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* El código: lo que alguien le dicta a quien administra los accesos. Grande,
+   monoespaciado y con letras separadas para que una O no se lea como un 0. */
+.equipo-codigo {
+  display: block;
+  margin: 22px 0 6px;
+  padding: 14px 10px;
+  width: 100%;
+  border-radius: var(--lm-radius-card);
+  background: var(--lm-canvas);
+  color: var(--lm-ink);
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: clamp(30px, 11vw, 42px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  /* El guion visual no debe partir el código en dos líneas. */
+  white-space: nowrap;
+  user-select: all;
+}
+
+.equipo-cuenta {
+  margin: 14px 0 0;
+  max-width: 100%;
+  color: var(--lm-muted);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.equipo-acciones {
+  display: flex;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.equipo-acciones > * {
+  flex: 1 1 140px;
+}
+
+.equipo-aviso {
+  margin: 14px 0 0;
+  color: var(--lm-hot-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.equipo-estado {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 18px 0 0;
+  color: var(--lm-ink-soft);
+  font-size: 14px;
+}

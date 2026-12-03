@@ -4,6 +4,7 @@ import { Toast } from "@heroui/react";
 import "./globals.css";
 import { APP_TITLE } from "@/lib/brand";
 import { THEME_BOOT_SCRIPT } from "@/lib/use-theme";
+import { GuardiaDeEquipo } from "@/components/acceso/guardia-de-equipo";
 
 // Las tres fuentes se sirven desde `src/app/fuentes/`, no desde Google Fonts.
 // Con `next/font/google` el build de producción estuvo roto desde el 8/11/2026:
@@ -68,6 +69,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full h-full flex flex-col bg-background text-foreground">
         {children}
+        {/* Vigila que esta computadora siga autorizada (T3, 2/12/2026). Devuelve
+            `null`: no agrega ningún nodo hijo a `body`. Con la exigencia de
+            equipo apagada es silenciosa. */}
+        <GuardiaDeEquipo />
         <Toast.Provider placement="top end" />
       </body>
     </html>
