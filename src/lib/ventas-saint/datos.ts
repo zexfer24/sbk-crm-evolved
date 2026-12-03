@@ -49,6 +49,12 @@ const OPCIONES: OpcionesBloque = {
   detalleInexistente: `Falta aplicar la migración ${MIGRACION} en esta base.`,
   porCodigo: {
     SV001: { motivo: "no_disponible", detalle: "Las ventas de SAINT no están disponibles en esta base." },
+    // SV002: `facturado_productos` con módulo exige la vista `ventas_por_producto_modulo`
+    // (V-T3, 3/12/2026), que LiminalReplicant todavía no publica.
+    SV002: {
+      motivo: "no_disponible",
+      detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene. Míralos en Resumen.",
+    },
   },
 };
 

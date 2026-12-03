@@ -190,6 +190,15 @@ describe("lecturas de «Ventas SAINT»", () => {
       });
     });
 
+    it("SV002 (productos por pestaña sin la vista por módulo) es no_disponible con su texto", async () => {
+      const { sb } = fakeRpc({ data: null, error: { code: "SV002", message: "falta ventas_por_producto_modulo" } });
+      expect(await fetchProductos(sb, RANGO, "online")).toEqual({
+        ok: false,
+        motivo: "no_disponible",
+        detalle: "Los productos por pestaña necesitan una vista que LiminalReplicant todavía no tiene. Míralos en Resumen.",
+      });
+    });
+
     it("la función inexistente (PGRST202 / 42883) es no_disponible y nombra la migración", async () => {
       for (const code of ["PGRST202", "42883"]) {
         const { sb } = fakeRpc({ data: null, error: { code, message: "no existe" } });
