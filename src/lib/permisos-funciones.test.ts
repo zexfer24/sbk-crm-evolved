@@ -458,8 +458,8 @@ describe("permisos de funciones security definer (guardián estático)", () => {
     .map(([nombre]) => nombre)
     .sort();
 
-  it("detecta exactamente las 58 funciones security definer conocidas", () => {
-    // Si esto falla con MENOS de las 58, el parser se está comiendo alguna
+  it("detecta exactamente las 60 funciones security definer conocidas", () => {
+    // Si esto falla con MENOS de las 60, el parser se está comiendo alguna
     // (regex de cabecera roto, `$$` no encontrado, etc.) y el resto de este
     // archivo no protege nada aunque pase en verde. Si falla con MÁS,
     // apareció una función security definer nueva: hay que sumarla a esta

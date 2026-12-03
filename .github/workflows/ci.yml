@@ -698,9 +698,22 @@ jobs:
       # función. Termina en rollback.
       - name: acceso_por_equipo -- el CRM solo abre en equipos autorizados
         run: |
-          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \r
-            -v ON_ERROR_STOP=1 \r
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -v ON_ERROR_STOP=1 \
             -f supabase/tests/acceso_por_equipo.sql
+
+      # Revisión F1 del acceso por equipo (2/12/2026): la salida de emergencia
+      # `scripts/sql/acceso-revertir.sql`, para cuando falla el PROPIO mecanismo y
+      # apagar la exigencia no alcanza. El test corre ese mismo archivo con `\i`
+      # (por eso la ruta relativa a la raíz del repo) y mide como `authenticated`
+      # que un asesor sin equipo vuelve a ver sus filas, que `seguridad` y una
+      # cuenta bloqueada siguen en cero y que cambiar una clave vuelve a pasar.
+      # Termina en rollback.
+      - name: acceso_revertir -- la reversión de emergencia del acceso por equipo
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -v ON_ERROR_STOP=1 \
+            -f supabase/tests/acceso_revertir.sql
 
       # A2 T7, plan "Seba no cotiza lo que no es" (30/9/2026): el ARNÉS del
       # catálogo. Corre el `buildCatalogTool` REAL de Seba sobre los ~149 casos de

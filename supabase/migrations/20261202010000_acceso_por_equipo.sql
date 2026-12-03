@@ -119,21 +119,64 @@
 -- `psql -1 -v ON_ERROR_STOP=1` -- mismo motivo que las anteriores: `set local
 -- lock_timeout` fuera de una transacción es un NO-OP silencioso. Toca `agents`,
 -- que `is_agent()` lee en TODAS las políticas: sin tope de espera, un lock
--- largo congelaría el CRM entero. No lleva `begin/commit` propios (no hace
--- `lock table`).
+-- largo congelaría el CRM entero.
+--
+-- BEGIN/COMMIT PROPIOS Y TODOS LOS BLOQUEOS AL INICIO (2/12/2026, revisión
+-- del plan, hallazgo F1; mismo patrón que `20260916010000` y `20260917010000`).
+-- Hasta esa revisión el archivo tomaba ACCESS EXCLUSIVE de `agents` en la
+-- sección 1 y recién al final tocaba `auth.users` (dos triggers) y `notes`,
+-- `ai_lessons` y `stickers` (cinco políticas): una consulta en vuelo que lee
+-- `notes` y DESPUÉS `agents` (`is_agent()` está en las políticas de casi todo)
+-- queda esperando `agents` mientras la migración, ya dueña de `agents`, espera
+-- `notes`: interbloqueo. Reproducido contra la base local con dos sesiones
+-- (una `begin; select … from notes; pg_sleep(3); select … from agents;` y la
+-- migración vieja con `psql -1`): `deadlock detected`, y la víctima la elige
+-- Postgres, o sea que puede ser la consulta del negocio o la migración.
+-- Ahora todos los `lock table` van PRIMERO, en un orden fijo (notes,
+-- ai_lessons, stickers, auth.users, agents) y cada uno en el modo que sus
+-- sentencias posteriores necesitan: pedir uno más débil y subirlo después es el
+-- mismo interbloqueo con otra forma (medido: `drop policy` y `drop trigger`
+-- suben solos a ACCESS EXCLUSIVE). `lock table` exige un bloque de transacción
+-- real, que la CLI de Supabase NO abre sola; de ahí el `begin;` explícito y el
+-- `commit;` del final. Con `psql -1` salen dos WARNING inofensivos ("already a
+-- transaction in progress" y "no transaction in progress"). Consecuencia: ya
+-- no hace falta `-1` para que `set local lock_timeout` valga (el `begin;` lo
+-- abre), pero se sigue recomendando para que un error deje TODO en reversa.
 --
 -- Idempotente: se puede aplicar dos veces sin fallar.
 -- ============================================================================
+begin;
+
 set local lock_timeout = '5s';
 
 -- Guarda contra el no-op silencioso de `set local` (hallazgo 10, revisión
--- `/code-review high` del 19/9/2026): falla cerrado sin `psql -1`.
+-- `/code-review high` del 19/9/2026): falla cerrado si algo lo dejó en 0.
 do $$
 begin
   if current_setting('lock_timeout') in ('0', '0ms') then
     raise exception 'Esta migración se aplica dentro de una transacción (psql -1 -v ON_ERROR_STOP=1): sin ella, set local lock_timeout es un no-op y el DDL correría sin límite de espera.';
   end if;
 end $$;
+
+-- Bloqueos, en este orden y no en otro (mismo orden en `acceso-revertir.sql`):
+--  · `notes`, `ai_lessons`, `stickers`: ACCESS EXCLUSIVE, porque `drop policy`
+--    lo exige (la sección 13 las reemplaza).
+--  · `auth.users`: SHARE ROW EXCLUSIVE, lo que pide `create or replace
+--    trigger` (sección 12). A propósito SIN `drop trigger if exists` antes:
+--    ese `drop` sube a ACCESS EXCLUSIVE y frenaría todos los inicios de sesión
+--    y lecturas de `auth.users` mientras la transacción siga abierta. En
+--    producción esto corre como `postgres`, que NO es dueño de `auth.users`
+--    (lo es `supabase_auth_admin`) pero sí tiene el privilegio para este lock
+--    y para crear los triggers: comprobado en local como `postgres`.
+--  · `agents`: ACCESS EXCLUSIVE (`alter table … drop constraint`, `drop
+--    policy`, `drop trigger`). Va ÚLTIMO a propósito: así la migración nunca
+--    sostiene `agents` mientras espera otra tabla, que es el ciclo de arriba.
+-- Las tablas `acceso_*` son nuevas: nadie más las toca todavía.
+lock table public.notes in access exclusive mode;
+lock table public.ai_lessons in access exclusive mode;
+lock table public.stickers in access exclusive mode;
+lock table auth.users in share row exclusive mode;
+lock table public.agents in access exclusive mode;
 
 -- ---------------------------------------------------------------------------
 -- 1. agents.role admite 'seguridad'
@@ -1601,8 +1644,9 @@ comment on function public.acceso_guardia_clave() is
 revoke execute on function public.acceso_guardia_clave() from public;
 revoke execute on function public.acceso_guardia_clave() from anon, authenticated;
 
-drop trigger if exists acceso_guardia_clave on auth.users;
-create trigger acceso_guardia_clave
+-- `create or replace trigger` (PG 14+) y no `drop` + `create`: ver el bloque de
+-- `lock table` del inicio (el `drop` subiría el lock de `auth.users`).
+create or replace trigger acceso_guardia_clave
   before update of encrypted_password on auth.users
   for each row
   when (old.encrypted_password is distinct from new.encrypted_password)
@@ -1634,8 +1678,7 @@ comment on function public.acceso_registrar_clave_cambiada() is
 revoke execute on function public.acceso_registrar_clave_cambiada() from public;
 revoke execute on function public.acceso_registrar_clave_cambiada() from anon, authenticated;
 
-drop trigger if exists acceso_registrar_clave_cambiada on auth.users;
-create trigger acceso_registrar_clave_cambiada
+create or replace trigger acceso_registrar_clave_cambiada
   after update of encrypted_password on auth.users
   for each row
   when (old.encrypted_password is distinct from new.encrypted_password)
@@ -1858,3 +1901,6 @@ $$;
 -- Sin esto PostgREST puede seguir sirviendo el esquema cacheado hasta que
 -- alguien lo recargue a mano (hallazgo M1, 19/9/2026).
 notify pgrst, 'reload schema';
+
+-- Cierra el `begin;` de la cabecera (ver el bloque de `lock table`).
+commit;

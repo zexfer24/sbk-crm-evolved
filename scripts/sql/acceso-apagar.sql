@@ -2,11 +2,19 @@
 -- Apagar la exigencia de equipo autorizado (2/12/2026, plan "El CRM solo abre
 -- en las computadoras del negocio", T1, decisión D11: la salida de emergencia).
 --
--- CUÁNDO: si la exigencia está encendida y el negocio no puede entrar (se
--- perdió el único equipo aprobado, la cuenta de seguridad no responde, un
--- error del propio mecanismo...). Apagarla devuelve el acceso de las cuentas
--- NO bloqueadas a lo de antes de la migración; no borra equipos, sesiones ni
+-- CUÁNDO: si la exigencia está encendida y el negocio no puede entrar porque
+-- la exigencia en sí estorba (se perdió el único equipo aprobado, la cuenta de
+-- seguridad no responde). Apagarla devuelve el acceso de las cuentas NO
+-- bloqueadas a lo de antes de la migración; no borra equipos, sesiones ni
 -- historial, y volver a encenderla es `acceso_exigir(true)` desde /seguridad.
+--
+-- QUÉ NO CUBRE: un error del PROPIO mecanismo. Este script solo pone
+-- `exigir = false`; las puertas (`is_agent()`, `is_supervisor_or_admin()`,
+-- `can_read_inventory()`) siguen llamando a `acceso_rol()`/`acceso_ok()`/
+-- `acceso_token_cerrado()`, y los triggers de `auth.users` siguen puestos. Si
+-- el CRM da error (o va lento) con la exigencia ya apagada, o cambiar una
+-- contraseña falla por el trigger, hay que usar `scripts/sql/acceso-revertir.sql`,
+-- que devuelve las puertas, las políticas y los triggers a su forma anterior.
 --
 -- CÓMO: lo corre el Claude del VPS como `postgres`, a mano:
 --   docker exec -i <contenedor-db> psql -U postgres -d postgres -v ON_ERROR_STOP=1 -1 \
