@@ -108,6 +108,7 @@ export function VentasSaintView({
 
           {vista === "resumen" && (
             <ResumenVentas
+              ahora={ahora}
               periodo={periodo}
               totales={totales ?? ausente()}
               anterior={anterior}

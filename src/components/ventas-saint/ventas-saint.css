@@ -96,3 +96,168 @@
     flex: 1 1 130px;
   }
 }
+
+/* ==========================================================================
+   Tarjetas, gráfico y rankings de las pestañas (V-T6, 2/12/2026). Todo se arma
+   con `pn-card`/`pn-kpi__*`/`pn-bento`/`pn-tabla` de paneles.css; acá solo lo
+   que esas clases no traen. Sin colores literales: solo tokens, para que los
+   dos temas funcionen solos.
+   ========================================================================== */
+
+/* Las cifras en Bs son largas (`Bs 10.782.500,00`) y la tarjeta mide ~245 px a
+   1440: más chica que la de los paneles, y si aun así no cabe, parte la línea
+   en vez de ensanchar la página. */
+.vs-cifra {
+  font-size: clamp(18px, 1.6vw, 22px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* La divisa va debajo, en pequeño: es la moneda secundaria. */
+.vs-divisa {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+
+.vs-ultimo {
+  margin: 0 4px;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+
+.vs-aviso svg {
+  flex-shrink: 0;
+}
+
+.vs-detalle {
+  font-size: 13px;
+  color: var(--lm-ink-soft);
+  max-width: 100%;
+  min-width: 0;
+}
+.vs-detalle > summary {
+  cursor: pointer;
+  padding: 4px;
+}
+.vs-detalle[open] > summary {
+  margin-bottom: 6px;
+}
+
+/* Cuarta tarjeta del Resumen: la barra de reparto y sus montos. */
+.vs-reparto {
+  margin-top: 2px;
+}
+.vs-reparto-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.vs-reparto-lista li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vs-reparto-monto {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--lm-ink-soft);
+}
+.vs-porclasificar {
+  overflow-wrap: anywhere;
+}
+
+/* Tarjetas anchas (gráfico, rankings): título a la izquierda y CSV a la derecha. */
+.vs-card-cab {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.vs-card-cab > div {
+  min-width: 0;
+}
+.vs-card-cab .pn-eyebrow {
+  margin-bottom: 2px;
+}
+.vs-panel {
+  min-width: 0;
+}
+.vs-grafico {
+  min-width: 0;
+  max-width: 100%;
+}
+.vs-grafico .pn-leyenda {
+  margin-top: 10px;
+}
+
+/* El botón de CSV lo pinta `BotonCsv` con `.vs-csv` y `.vs-boton`. */
+.vs-card-cab .vs-csv {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--pn-critico);
+}
+.vs-card-cab .vs-boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink);
+  background: var(--lm-sunken);
+  cursor: pointer;
+}
+.vs-card-cab .vs-boton:hover {
+  background: var(--lm-line);
+}
+.vs-card-cab .vs-boton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Rankings: el nombre con su barra proporcional, el código y la divisa debajo. */
+.vs-nombre {
+  display: block;
+}
+.vs-codigo {
+  display: block;
+  font-size: 11px;
+  color: var(--lm-muted);
+}
+.vs-pista {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  max-width: 140px;
+  border-radius: 2px;
+  background: var(--lm-sunken);
+  overflow: hidden;
+}
+.vs-pista > b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--lm-ink-soft);
+}
+.vs-divisa-fila {
+  display: block;
+  font-size: 11px;
+  color: var(--lm-muted);
+}
+.vs-panel .pn-tabla .vs-nombre {
+  white-space: normal;
+}

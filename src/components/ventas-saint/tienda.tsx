@@ -1,8 +1,13 @@
 import { PanelBloque } from "@/components/paneles/panel-marco";
 import type { Bloque } from "@/lib/paneles-data";
-import { formatoBs } from "@/lib/ventas-saint/moneda";
+import { aCsv, nombreArchivoCsv } from "@/lib/ventas-saint/csv";
 import type { PeriodoResuelto } from "@/lib/ventas-saint/periodos";
 import type { FacturadoTienda, FacturadoTotales, ProductoVendido } from "@/lib/ventas-saint/tipos";
+import { BotonCsv } from "./boton-csv";
+import { GraficoPorHora, GraficoVentas } from "./grafico-ventas";
+import { COLUMNAS_CSV_PERSONAS, filasCsv, RankingPersonas, RankingProductos } from "./ranking";
+import { AvisoComparacionPorModulo, TarjetaCajaTop, TarjetaPanel, TarjetasVentas } from "./tarjetas";
+import { comparaPorModulo, textoContra } from "./variacion";
 
 export interface TiendaVentasProps {
   periodo: PeriodoResuelto;
@@ -14,28 +19,70 @@ export interface TiendaVentasProps {
 }
 
 /**
- * Pestaña «Tienda» (lo facturado en el mostrador: `directa` y `caja`). V-T5 deja el
- * contrato y un marcador; V-T6 pinta cajas, cajeros y la venta por hora.
+ * Pestaña «Tienda» (lo facturado en el mostrador: `directa` y `caja`), V-T6, 2/12/2026:
+ * las cuatro tarjetas del módulo (la cuarta es la caja que más vendió), la venta en el
+ * tiempo SOLO de la tienda, el ranking por caja y por cajero, la venta por hora y los
+ * productos. Antes del 3/12/2026 no hay variación (V6) y un aviso lo explica.
  */
-export function TiendaVentas({ totales, tienda, productos }: TiendaVentasProps) {
+export function TiendaVentas({ periodo, totales, anterior, tienda, productos }: TiendaVentasProps) {
+  const anteriorDato = anterior?.ok ? anterior.dato : null;
+
   return (
     <section className="vs-pestana" aria-label="Tienda">
       <PanelBloque bloque={totales} nombre="Totales de ventas">
-        {(t) => (
-          <p className="vs-marcador">
-            Venta sin IVA de la tienda: <b>{formatoBs(t.modulos.tienda.base)}</b>
-          </p>
-        )}
+        {(t) => {
+          const comparable = comparaPorModulo(periodo, t, anteriorDato);
+          return (
+            <>
+              {!comparable && <AvisoComparacionPorModulo />}
+              <TarjetasVentas
+                resumen={t.modulos.tienda}
+                anterior={comparable ? (anteriorDato?.modulos.tienda ?? null) : null}
+                sinVariacion={!comparable}
+                contra={textoContra(periodo)}
+                cuarta={<TarjetaCajaTop tienda={tienda} />}
+              />
+            </>
+          );
+        }}
       </PanelBloque>
+
+      <div className="pn-bento">
+        {totales.ok && (
+          <TarjetaPanel titulo="Venta de la tienda en el tiempo" eyebrow="Venta sin IVA" className="pn-c8">
+            <GraficoVentas serie={totales.dato.serie} grano={totales.dato.grano} modulo="tienda" />
+          </TarjetaPanel>
+        )}
+        <TarjetaPanel titulo="Productos más vendidos" className={totales.ok ? "pn-c4" : "pn-c12"}>
+          <PanelBloque bloque={productos} nombre="Productos más vendidos">
+            {(p) => <RankingProductos productos={p} />}
+          </PanelBloque>
+        </TarjetaPanel>
+      </div>
+
       <PanelBloque bloque={tienda} nombre="Ventas de la tienda">
         {(d) => (
-          <p className="vs-marcador">
-            {d.porCaja.length} {d.porCaja.length === 1 ? "caja" : "cajas"}
-          </p>
+          <div className="pn-bento">
+            <TarjetaPanel
+              titulo="Venta por caja"
+              className="pn-c6"
+              acciones={
+                <BotonCsv
+                  archivo={nombreArchivoCsv("cajas y cajeros", periodo.desde, periodo.hasta)}
+                  generar={() => aCsv(COLUMNAS_CSV_PERSONAS, [...filasCsv("Caja", d.porCaja), ...filasCsv("Cajero", d.porCajero)])}
+                />
+              }
+            >
+              <RankingPersonas titulo="Venta por caja" etiquetaNombre="Caja" filas={d.porCaja} />
+            </TarjetaPanel>
+            <TarjetaPanel titulo="Venta por cajero" className="pn-c6">
+              <RankingPersonas titulo="Venta por cajero" etiquetaNombre="Cajero" filas={d.porCajero} />
+            </TarjetaPanel>
+            <TarjetaPanel titulo="Venta por hora" eyebrow="Hora de Caracas" className="pn-c12">
+              <GraficoPorHora horas={d.porHora} />
+            </TarjetaPanel>
+          </div>
         )}
-      </PanelBloque>
-      <PanelBloque bloque={productos} nombre="Productos más vendidos">
-        {(p) => <p className="vs-marcador">{p.length} productos</p>}
       </PanelBloque>
     </section>
   );
