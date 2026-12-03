@@ -205,4 +205,16 @@ Responde también, con palabras:
   crea, se pierden los permisos que les demos.
 - Último `fechae` copiado frente a la hora actual (el atraso real de la copia) y las columnas de `liminal.agent_status`.
 
+## Cierre: documentos con divisa nula (agregado el 3/12/2026)
+```sql
+-- Un documento con venta_divisa nula suma su base pero no su divisa: la divisa y la meta en divisa salen más bajas.
+select count(*) as documentos,
+       count(*) filter (where venta_divisa is null) as con_divisa_nula,
+       coalesce(sum(venta_base) filter (where venta_divisa is null), 0) as base_sin_divisa
+from public.ventas_por_documento
+where fechae >= (now() at time zone 'America/Caracas')::date - 29;
+```
+(El dueño de las vistas y de las funciones de `liminal` ya se pide en la sección 5: si es `liminal_replicator`, avisar al
+operador de que su código corre con los privilegios de `postgres` cuando gerencia abre la pantalla.)
+
 No incluyas en el reporte nombres de clientes, cédulas ni teléfonos.

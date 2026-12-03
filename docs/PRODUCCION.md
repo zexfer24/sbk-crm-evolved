@@ -3772,3 +3772,73 @@ Todos los números salen de `evaluarEntrenamiento` (`src/lib/seba2/autorrevision
 ### 25.9 Vuelta atrás
 
 Igual que §24.8: `update public.agent_settings set seba_v2_modo = 'apagado' where id;`. Las dos migraciones no se revierten: las columnas y tablas nuevas se quedan quietas. Volver el código atrás con las migraciones aplicadas no rompe nada; la pestaña «Entrenamiento» desaparece y las guardas nuevas dejan de existir.
+
+---
+
+## 26. Ventas SAINT: lo facturado (3/12/2026)
+
+Entrada nueva del menú, `/ventas-saint`: lo que de verdad se **facturó** en SAINT, leído de las vistas que
+LiminalReplicant copia a esta base. Gerencia ve Resumen, Online y Tienda; un asesor, solo «Mis pedidos». Los
+paneles de hoy pasan a decir «enviado a SAINT» y la meta diaria se mudó aquí. Una migración (solo funciones),
+tres scripts. Reporte completo, con la tabla de commits y la comprobación a mano:
+`docs/entregas/2026-12-03-ventas-saint.md`. Plan: `docs/planes/2026-12-02-ventas-saint.md`.
+
+### 26.1 Antes de empezar
+
+El reporte de solo lectura (`docs/planes/2026-12-02-ventas-saint-prompt-vps.md`) tiene que estar hecho, y la
+copia del histórico de SAINT tiene que haber **terminado y cuadrado**. Sin eso no se sigue. Si falta alguna
+vista de LiminalReplicant (`venta_diaria_detalle`, `venta_diaria`, `ventas_por_documento`,
+`ventas_por_producto`, `pedidos_crm_estado`, `esperas_crm_productos`) o el esquema `liminal`: avisar al
+operador; no se crea ni se sustituye.
+
+### 26.2 Orden
+
+1. **Permisos** — `psql "<url>" -1 -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-permisos.sql`, como
+   dueño de las vistas o superusuario, **y nunca sin el visto bueno del operador al SQL** (revoca lecturas).
+   Espera el `NOTICE` «permisos: listo…». Idempotente. Cierra también `esperas_crm_seguimiento` si existe.
+2. **Migración** `20261203010000_ventas_saint_facturado.sql` — `PGOPTIONS="-c lock_timeout=5s" psql -1 -v
+   ON_ERROR_STOP=1`, como `postgres`; registrarla en `schema_migrations` como en §7. Espera «autoverificación de
+   las funciones facturado_* correcta». **Aborta a propósito** si a una vista le falta una columna, si `postgres`
+   no puede leerla, si `anon` o `authenticated` pueden leer una vista o una tabla base de SAINT, o si se aplica
+   sin `-1`. Si aborta, no avanzar: volver a correr el paso 1 o avisar.
+3. **Verificación** — `psql "<url>" -v ON_ERROR_STOP=1 -f scripts/sql/2026-12-ventas-saint-verificacion.sql` (solo
+   lectura). **Como `postgres`, nunca como superusuario** (un superusuario se salta los permisos y el bloque C
+   no probaría nada). Bloques 0 (con qué rol corre), A (cuadre de los tres módulos), B (documentos contra la
+   vista diaria), C (permisos), D (¿la divisa lleva IVA?), E (facturas ligadas a más de un borrador), F (tiempos
+   de las siete lecturas y la alerta) y G (documentos con `divisa` nula, debe dar 0); cada uno dice qué leer.
+   Un cuadre distinto de 0 o un permiso abierto frena la entrega.
+4. Avanzar `main` y **deploy manual** en Dokploy.
+
+### 26.3 Supuestos que el VPS confirma
+
+- Nombres y signo de los montos de `ventas_por_documento`: se corrigen SOLO en la función auxiliar
+  `facturado_documentos` de la migración, antes de aplicarla, avisando al operador.
+- Si `venta_divisa` incluye IVA: hoy la interfaz supone que NO
+  (`DIVISA_DE_LA_SERIE_INCLUYE_IVA = false`, `src/components/ventas-saint/meta-de-hoy.tsx`). Lo dice el bloque D.
+- Con qué `origen` sale la devolución de una factura que vino del CRM.
+- **Quién es dueño de las vistas y de `liminal.ventas_cfg` / `liminal.borrador_de_espera`.** Si es
+  `liminal_replicator`, su código corre con los privilegios de `postgres` cuando gerencia abre la pantalla:
+  **avisar al operador antes de seguir** (no se cambia solo).
+- Cuántos documentos de 30 días traen `venta_divisa` nula (bloque G): esos suman base pero no divisa, y la
+  divisa y la meta en divisa salen más bajas de lo real.
+- «Pedidos del CRM por asesor» no descuenta devoluciones (suma facturas brutas; las devoluciones se restan en
+  «Sin asignar», que puede quedar negativo): la tarjeta lo dice. No es un cuadre roto.
+- La comparación con el período anterior corta a la misma hora en TODO período que termina hoy (el último día
+  del anterior, a la hora del último documento copiado); no solo en «Hoy».
+- Tiempos de `facturado_totales`: menos de 1,5 s a 30 días y de 3 s a un año; si no, se pasa al enfoque B del
+  plan (tabla diaria refrescada por `pg_cron`, mismas firmas).
+
+### 26.4 Después de un cambio en las vistas
+
+Si LiminalReplicant recrea sus vistas, o se vuelve a correr `vps_2` o su script 08, se pierden los permisos de
+`postgres` o se devuelve `SELECT` a `authenticated`: hay que volver a correr el script del paso 1 (la sección
+dice «No disponible» mientras tanto). Lo mismo cuando LiminalReplicant publique la vista opcional
+`public.ventas_por_producto_modulo(dia, origen, tipo_facturacion, coditem, descripcion, cantidad_neta,
+venta_neta)`: mientras no exista, los productos de Online y Tienda dicen «No disponible» (el Resumen sigue
+funcionando). Que su instalador incluya los permisos a `postgres` y no devuelva `SELECT` a `authenticated`.
+
+### 26.5 Vuelta atrás
+
+Volver al contenedor anterior. La migración es aditiva (solo funciones) y puede quedarse, igual que los
+permisos del paso 1. Al volver el código atrás, «Ventas SAINT» desaparece y la meta diaria vuelve al Dashboard
+y a Analíticas.
