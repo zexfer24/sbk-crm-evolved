@@ -61,7 +61,11 @@ import { describe, expect, it } from "vitest";
 
 const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 
-// Las 43 funciones `security definer` conocidas (42 + ventas_saint_para_reproduccion,
+// Las 50 funciones `security definer` conocidas (43 + las siete `facturado_*` de
+// «Ventas SAINT», 20261203010000, 3/12/2026: leen las vistas del replicador con
+// el rol comprobado UNA vez en `facturado_alcance()`, los dos revokes y grant a
+// authenticated/service_role; sus siete auxiliares son `security invoker` y no
+// cuentan). Las 43 anteriores: 42 + ventas_saint_para_reproduccion,
 // 20261130010000, 30/11/2026: lee `liminal.saint_borradores` `creado` para el
 // generador de casos de reproducción; solo service_role, los dos revokes). Las
 // 42 anteriores: 41 + sombra_entrenamiento,
@@ -284,6 +288,18 @@ const FUNCIONES_SECURITY_DEFINER_CONOCIDAS = [
   // sobre él. Los dos revokes y grant SOLO a service_role (jamás a
   // authenticated: expondría ventas y chats de clientes); nunca a LISTA_BLANCA.
   "ventas_saint_para_reproduccion",
+  // 3/12/2026 (20261203010000_ventas_saint_facturado.sql, V-T3 de «Ventas
+  // SAINT»): lo FACTURADO en SAINT, no lo enviado. Definer porque las vistas de
+  // LiminalReplicant no se abren a `authenticated` (el rol se comprueba UNA vez
+  // y quien no puede recibe 42501; sin las vistas, SV001). Los dos revokes y
+  // grant a authenticated/service_role; nunca a LISTA_BLANCA.
+  "facturado_totales",
+  "facturado_online",
+  "facturado_tienda",
+  "facturado_productos",
+  "facturado_pedidos",
+  "facturado_pedido_productos",
+  "facturado_alertas",
 ].sort();
 
 const DIR_MIGRACIONES = path.resolve(__dirname, "../../supabase/migrations");
@@ -417,8 +433,8 @@ describe("permisos de funciones security definer (guardián estático)", () => {
     .map(([nombre]) => nombre)
     .sort();
 
-  it("detecta exactamente las 43 funciones security definer conocidas", () => {
-    // Si esto falla con MENOS de las 43, el parser se está comiendo alguna
+  it("detecta exactamente las 50 funciones security definer conocidas", () => {
+    // Si esto falla con MENOS de las 50, el parser se está comiendo alguna
     // (regex de cabecera roto, `$$` no encontrado, etc.) y el resto de este
     // archivo no protege nada aunque pase en verde. Si falla con MÁS,
     // apareció una función security definer nueva: hay que sumarla a esta

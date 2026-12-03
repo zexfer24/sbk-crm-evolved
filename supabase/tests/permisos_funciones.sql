@@ -207,7 +207,21 @@ declare
     -- de supervisor/admin (security definer con is_supervisor_or_admin() UNA vez;
     -- quien no lo es recibe 42501); cerrada a anon, abierta a authenticated y
     -- service_role.
-    'public.sombra_resumen(timestamptz, timestamptz)'
+    'public.sombra_resumen(timestamptz, timestamptz)',
+    -- Las siete `facturado_*` (3/12/2026, migración 20261203010000, plan «Ventas
+    -- SAINT», V-T3): las pantallas de /ventas-saint las llaman con sesión de
+    -- supervisor/admin (las tres de pedidos, también de asesor); security definer
+    -- con el rol comprobado UNA vez (quien no puede recibe 42501). Cerradas a
+    -- anon, abiertas a authenticated y service_role. Sus siete auxiliares
+    -- (`facturado_alcance`, `facturado_exigir_vistas`…) NO van aquí: son
+    -- security invoker y la API no las ejecuta.
+    'public.facturado_totales(date, date, time)',
+    'public.facturado_online(date, date)',
+    'public.facturado_tienda(date, date)',
+    'public.facturado_productos(date, date, text, integer)',
+    'public.facturado_pedidos(date, date, text[], uuid, boolean, integer, timestamptz, uuid)',
+    'public.facturado_pedido_productos(uuid)',
+    'public.facturado_alertas()'
   ];
   f text;
   errores text := '';
