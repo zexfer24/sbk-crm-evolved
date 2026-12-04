@@ -7,16 +7,14 @@ import {
   activas,
   canal,
   conversaciones,
-  METAS,
+  lecturaBase,
   ok,
   propsBase,
   ventas,
-  ventasHoy,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import { TEXTO_INICIO_PANELES, TEXTO_SIN_PREVIO } from "@/lib/paneles/periodos";
-import { rangosDeAnaliticas, rangosDelDashboard } from "@/lib/paneles/rangos";
-import type { PanelVentas } from "@/lib/paneles/parse";
+import { rangosDeAnaliticas } from "@/lib/paneles/rangos";
 
 /**
  * Plan «Los paneles cuentan desde el lunes 16/11/2026 y se refrescan solos»
@@ -54,174 +52,32 @@ beforeEach(() => {
 
 // Sábado 21/11/2026, 9:20 am en Caracas: la tienda no abre.
 const SABADO_21 = new Date("2026-11-21T09:20:00-04:00");
-// Viernes 27/11/2026, 11:00 am: la tienda abre y ya hay 10 días con ventas posibles desde el 16/11.
-const VIERNES_27 = new Date("2026-11-27T11:00:00-04:00");
 // Lunes 30/11/2026: «7 días» ya cabe entero desde el piso, así que su previo existe.
 const LUNES_30 = new Date("2026-11-30T11:00:00-04:00");
 
-const seccion = (nombre: string) => screen.getByRole("region", { name: nombre });
 const textoDeLaPagina = () => document.body.textContent ?? "";
 
 // ---------------------------------------------------------------------------
 // Dashboard
 // ---------------------------------------------------------------------------
 
-describe("Dashboard sin período anterior comparable (reloj del 21/11)", () => {
-  it("«Hoy»: las tarjetas dicen que no hay período anterior y no pintan ningún porcentaje", () => {
-    const rangos = rangosDelDashboard("hoy", SABADO_21);
-    expect(rangos.previo).toBeNull();
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null })} />);
+// 3/12/2026 (V-T15): el Dashboard ya no mide lo ENVIADO (que sí empezó a contar el 16/11/2026) sino lo FACTURADO en
+// SAINT, que cubre todo el historial: el piso de los paneles (`INICIO_PANELES`) no le aplica. Salieron de aquí los
+// tests del Dashboard viejo —«sin período anterior comparable» de las tarjetas de envíos, la proyección que esperaba
+// 10 días con envíos desde el piso y el tablero mensual que arrancaba en el mes del piso—: esas tarjetas ya no existen.
+// Lo que sigue protegiendo este archivo del Dashboard es lo contrario: que NO vuelva a hablar del piso.
+describe("Dashboard: el piso del 16/11/2026 es de los paneles de envíos, no de lo facturado", () => {
+  it("«Hoy» y «7 días» no avisan que se cuenta desde el 16/11 ni dicen «Sin período anterior comparable»", () => {
+    const { unmount } = render(<DashboardView {...propsBase({ ahora: SABADO_21 })} />);
+    expect(document.body.textContent).not.toMatch(new RegExp(TEXTO_INICIO_PANELES));
+    expect(document.body.textContent).not.toContain(TEXTO_SIN_PREVIO);
+    unmount();
 
-    for (const nombre of ["Enviado a SAINT", "Unidades vendidas"]) {
-      const tarjeta = seccion(nombre);
-      expect(within(tarjeta).getByText(TEXTO_SIN_PREVIO)).toBeInTheDocument();
-      expect(within(tarjeta).queryByText(/vs\./)).toBeNull();
-    }
-    expect(textoDeLaPagina()).not.toMatch(/−100|∞|Sin referencia previa/);
-  });
-
-  it("el chip sin período anterior es neutro y ocupa el lugar de la variación", () => {
-    const rangos = rangosDelDashboard("hoy", SABADO_21);
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null })} />);
-    const chip = within(seccion("Enviado a SAINT")).getByText(TEXTO_SIN_PREVIO);
-    expect(chip.closest(".pn-chip")).toHaveClass("pn-chip--neutro");
-  });
-
-  it("«7 días»: avisa que los paneles cuentan desde el lunes 16/11/2026", () => {
-    const rangos = rangosDelDashboard("7d", SABADO_21);
-    expect(rangos.periodoRecortado).toBe(true);
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, periodo: "7d", ventasPrevio: null })} />);
-    expect(within(seccion("Enviado a SAINT")).getByText(new RegExp(TEXTO_INICIO_PANELES))).toBeInTheDocument();
-  });
-
-  it("«Hoy» no está recortado: no repite el aviso", () => {
-    const rangos = rangosDelDashboard("hoy", SABADO_21);
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null })} />);
-    expect(within(seccion("Enviado a SAINT")).queryByText(new RegExp(TEXTO_INICIO_PANELES))).toBeNull();
-  });
-
-  it("con el reloj del 30/11 y «7 días» el previo existe y vuelve el chip de variación", () => {
-    const rangos = rangosDelDashboard("7d", LUNES_30);
-    expect(rangos.previo).not.toBeNull();
-    render(<DashboardView {...propsBase({ ahora: LUNES_30, rangos, periodo: "7d" })} />);
-    const enviado = seccion("Enviado a SAINT");
-    expect(within(enviado).getByText(/\+12,2 %/)).toBeInTheDocument();
-    expect(within(enviado).queryByText(TEXTO_SIN_PREVIO)).toBeNull();
-    expect(within(enviado).queryByText(new RegExp(TEXTO_INICIO_PANELES))).toBeNull();
-  });
-});
-
-describe("Dashboard: la proyección espera 10 días con ventas desde el piso (D2, A2)", () => {
-  /** Un día con ventas a las 10 y a las 15. */
-  const perfil = (dia: string) => {
-    const online = Array<number>(24).fill(0);
-    online[10] = 100;
-    online[15] = 100;
-    return { dia, online, tienda: Array<number>(24).fill(0) };
-  };
-  const sinVentas = (dia: string) => ({ dia, online: Array<number>(24).fill(0), tienda: Array<number>(24).fill(0) });
-  const historiaDe = (perfiles: ReturnType<typeof perfil>[], serie: PanelVentas["serie"] = []) => ventas({ serie, perfil_horario: perfiles });
-  const dias = (desde: number, hasta: number) =>
-    Array.from({ length: hasta - desde + 1 }, (_, i) => `2026-11-${String(desde + i).padStart(2, "0")}`);
-
-  function dibujar(historia: PanelVentas) {
-    const rangos = rangosDelDashboard("hoy", VIERNES_27);
     render(
-      <DashboardView
-        {...propsBase({
-          ahora: VIERNES_27,
-          rangos,
-          ventasPrevio: null,
-          ventasHoy: ok(ventasHoy()),
-          ventasHistoria: ok(historia),
-        })}
-      />
+      <DashboardView {...propsBase({ ahora: LUNES_30, periodo: "7d", lectura: lecturaBase("7d", {}, LUNES_30) })} />
     );
-    return seccion("Rendimiento de ventas");
-  }
-
-  it("con 9 días con ventas desde el piso dice «van 9» y no proyecta", () => {
-    const hero = dibujar(historiaDe(dias(16, 24).map(perfil)));
-    expect(within(hero).getByText("La proyección aparece con 10 días con ventas desde el 16/11 (van 9)")).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías el día en");
-  });
-
-  it("con 10 días con ventas desde el piso aparece la proyección", () => {
-    const hero = dibujar(historiaDe(dias(16, 25).map(perfil)));
-    expect(within(hero).getByText(/cerrarías el día en/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("La proyección aparece con");
-  });
-
-  it("los días sin ventas no cuentan: 12 días con 3 en cero son 9 con ventas", () => {
-    const perfiles = [...dias(16, 24).map(perfil), ...dias(25, 27).map(sinVentas)];
-    const hero = dibujar(historiaDe(perfiles));
-    expect(within(hero).getByText(/\(van 9\)/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías");
-  });
-
-  it("los días anteriores al piso no cuentan: 9 desde el piso y 5 de antes dicen «van 9»", () => {
-    const perfiles = [...dias(11, 15).map(perfil), ...dias(16, 24).map(perfil)];
-    const hero = dibujar(historiaDe(perfiles));
-    expect(within(hero).getByText(/\(van 9\)/)).toBeInTheDocument();
-    expect(hero).not.toHaveTextContent("cerrarías");
-  });
-
-  it("mientras no hay curva no se pinta ningún monto proyectado", () => {
-    const hero = dibujar(historiaDe(dias(16, 18).map(perfil)));
-    expect(within(hero).getByText(/\(van 3\)/)).toBeInTheDocument();
-    expect(hero.textContent).not.toMatch(/cerrarías|llegarías a la meta/);
-  });
-
-  it("la racha no suma ni corta con un día anterior al piso que llegue en la historia", () => {
-    // Meta del resumen: 3.000. Los dos días del 12 y el 13/11 (anteriores al piso) la cumplen: sin el filtro la racha sería 11.
-    const fila = (dia: string, online: number, tienda: number) => ({
-      t: `${dia}T00:00:00-04:00`,
-      online,
-      tienda,
-      envios_online: 1,
-      envios_tienda: 1,
-    });
-    const desdeElPiso = ["16", "17", "18", "19", "20", "23", "24", "25", "26"].map((d) => fila(`2026-11-${d}`, 2000, 1000));
-    const anteriores = ["12", "13"].map((d) => fila(`2026-11-${d}`, 2000, 1000));
-    const hero = dibujar(historiaDe(dias(16, 25).map(perfil), [...anteriores, ...desdeElPiso]));
-    expect(within(hero).getByText(/Racha: 9 días/)).toBeInTheDocument();
-  });
-});
-
-describe("Dashboard: el tablero mensual arranca en el mes del piso", () => {
-  const anio = ok(
-    ventas({
-      granularidad: "dia",
-      serie: [
-        { t: "2026-10-28T00:00:00-04:00", online: 2000, tienda: 800, envios_online: 20, envios_tienda: 8 },
-        { t: "2026-11-17T00:00:00-04:00", online: 800, tienda: 434.5, envios_online: 8, envios_tienda: 5 },
-      ],
-    })
-  );
-
-  it("empieza en noviembre «desde el 16», conserva diciembre y explica por qué", () => {
-    const rangos = rangosDelDashboard("hoy", SABADO_21);
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null, ventasAnio: anio })} />);
-    const tablero = seccion("Ingresos por mes");
-
-    expect(within(tablero).getAllByRole("rowheader").map((c) => c.textContent)).toEqual([
-      "noviembre (desde el 16)",
-      "diciembre",
-    ]);
-    expect(within(tablero).getByText("Nov (desde el 16)")).toBeInTheDocument();
-    expect(within(tablero).queryByText("Oct")).toBeNull();
-    expect(
-      within(tablero).getByText(`${TEXTO_INICIO_PANELES}: por eso el tablero empieza en noviembre.`)
-    ).toBeInTheDocument();
-  });
-
-  it("sin piso arranca en el primer mes con envíos, como antes", () => {
-    const rangos = rangosDelDashboard("hoy", SABADO_21, null);
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos, ventasPrevio: null, ventasAnio: anio })} />);
-    const tablero = seccion("Ingresos por mes");
-    expect(within(tablero).getAllByRole("rowheader")[0].textContent).toBe("octubre");
-    expect(within(tablero).queryByText(/desde el 16/)).toBeNull();
-    expect(within(tablero).queryByText(new RegExp(TEXTO_INICIO_PANELES))).toBeNull();
+    expect(document.body.textContent).not.toMatch(new RegExp(TEXTO_INICIO_PANELES));
+    expect(document.body.textContent).not.toContain(TEXTO_SIN_PREVIO);
   });
 });
 
@@ -240,9 +96,7 @@ function propsAnaliticas(extra: Partial<AnaliticasViewProps> = {}): AnaliticasVi
     conversaciones: conversaciones(),
     conversacionesPrevio: null,
     ventasAnio: ok(ventas()),
-    ventasUltimos40: ok(ventas({ serie: [] })),
     ventasActivas: ok(activas()),
-    metas: ok(METAS),
     horario: DEFAULT_BUSINESS_HOURS,
     tasaBcv: 40,
     ...extra,
@@ -269,14 +123,14 @@ describe("Analíticas sin período anterior comparable (reloj del 21/11)", () =>
 
   it("los cinco KPI muestran «Sin período anterior comparable» y ningún porcentaje", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
-    for (const nombre of ["Enviado a SAINT", "Envíos", "Ticket promedio", "Tasa de conversión", "Clientes que regresan"]) {
+    for (const nombre of ["Enviado a SAINT", "Envíos", "Promedio por envío", "Tasa de conversión", "Clientes que regresan"]) {
       expect(within(kpi(nombre)).getByText("Sin período anterior comparable")).toBeInTheDocument();
     }
     expect(textoDeLaPagina()).not.toMatch(/−100|∞|vs\./);
     expect(document.querySelector(".pn-linea--previa")).toBeNull();
   });
 
-  it("«Ingresos en el tiempo» pinta el texto en su bloque «Variación» y no dibuja la línea previa", () => {
+  it("«Enviado en el tiempo» pinta el texto en su bloque «Variación» y no dibuja la línea previa", () => {
     render(<AnaliticasView {...propsAnaliticas()} />);
     const ingresos = document.getElementById("ingresos")!;
     const variacion = within(ingresos).getByText("Variación").parentElement!;
@@ -318,76 +172,6 @@ describe("Analíticas sin período anterior comparable (reloj del 21/11)", () =>
     expect(screen.queryByText("Sin período anterior comparable")).toBeNull();
     expect(document.querySelector(".an-contexto")).toHaveTextContent("Contra:");
     expect(within(kpi("Enviado a SAINT")).getByText(/%/)).toBeInTheDocument();
-  });
-});
-
-describe("Analíticas: el calendario de rendimiento y el piso", () => {
-  const fila = (dia: string, online: number, tienda: number) => ({
-    t: `${dia}T00:00:00-04:00`,
-    online,
-    tienda,
-    envios_online: 1,
-    envios_tienda: 1,
-  });
-  // La serie ya viene recortada al piso: 16/11 a 20/11 (lunes a viernes). Meta del resumen: 3.000.
-  const serie = [
-    fila("2026-11-16", 2000, 1000),
-    fila("2026-11-17", 2000, 1000),
-    fila("2026-11-18", 2000, 1000),
-    fila("2026-11-19", 100, 0),
-    fila("2026-11-20", 100, 0),
-  ];
-
-  function dibujar() {
-    render(<AnaliticasView {...propsAnaliticas({ ventasUltimos40: ok(ventas({ serie })) })} />);
-    return document.getElementById("rendimiento")!;
-  }
-
-  it("los días hábiles del 10/11 al 13/11 salen «sin datos», sin ícono ni monto", () => {
-    const seccionRend = dibujar();
-    const sinDatos = within(seccionRend).getAllByLabelText(/sin datos \(los paneles cuentan desde el 16\/11\)/);
-    const dia = (n: number) => sinDatos.find((li) => li.getAttribute("aria-label")!.includes(` ${n} `) || li.getAttribute("aria-label")!.includes(`${n} nov`));
-    for (const n of [10, 11, 12, 13]) expect(dia(n)).toBeDefined();
-    for (const li of sinDatos) {
-      expect(li).toHaveClass("an-dia--sin-datos");
-      expect(li.querySelector("svg")).toBeNull();
-      expect(li.querySelector("b")).toBeNull();
-    }
-  });
-
-  it("no cuentan en «Cumplidas», «Racha» ni «Mejor día»; los del 16/11 en adelante se evalúan como siempre", () => {
-    const seccionRend = dibujar();
-    expect(within(within(seccionRend).getByLabelText("Cumplidas")).getByText("3 de 5")).toBeInTheDocument();
-    expect(within(seccionRend).getAllByLabelText(/Meta cumplida/)).toHaveLength(3);
-    expect(within(seccionRend).getAllByLabelText(/No se cumplió/)).toHaveLength(2);
-    // Los dos últimos días fallaron: sin racha.
-    expect(within(within(seccionRend).getByLabelText("Racha")).getByText("0")).toBeInTheDocument();
-    expect(within(within(seccionRend).getByLabelText("Mejor día")).getByText("$3.000,00")).toBeInTheDocument();
-  });
-
-  it("la leyenda agrega «Sin datos» solo cuando hay días en ese estado", () => {
-    const seccionRend = dibujar();
-    expect(within(seccionRend).getByText("Sin datos")).toBeInTheDocument();
-  });
-
-  it("sin días hábiles pero con un calendario sin datos, no cae en el mensaje de «todavía no hay una meta»", () => {
-    render(<AnaliticasView {...propsAnaliticas({ ventasUltimos40: ok(ventas({ serie: [] })) })} />);
-    const seccionRend = document.getElementById("rendimiento")!;
-    expect(within(seccionRend).queryByText(/Todavía no hay una meta diaria/)).toBeNull();
-    expect(within(seccionRend).getAllByLabelText(/sin datos/).length).toBeGreaterThan(0);
-  });
-
-  it("sin metas y sin piso conserva el mensaje de vacío de siempre", () => {
-    render(
-      <AnaliticasView
-        {...propsAnaliticas({
-          metas: ok([]),
-          rangos: rangosDeAnaliticas("7d", SABADO_21, null),
-          ventasUltimos40: ok(ventas({ serie })),
-        })}
-      />
-    );
-    expect(within(document.getElementById("rendimiento")!).getByText(/Todavía no hay una meta diaria/)).toBeInTheDocument();
   });
 });
 
@@ -444,7 +228,7 @@ describe("Analíticas: «Mes a mes» desde el mes del piso", () => {
 
 describe("los textos y constantes del 26/10/2026 ya no existen en pantalla", () => {
   it("ni el Dashboard ni Analíticas los pintan", () => {
-    render(<DashboardView {...propsBase({ ahora: SABADO_21, rangos: rangosDelDashboard("30d", SABADO_21), ventasPrevio: null })} />);
+    render(<DashboardView {...propsBase({ ahora: SABADO_21, periodo: "30d", lectura: lecturaBase("30d", {}, SABADO_21) })} />);
     expect(textoDeLaPagina()).not.toMatch(/26\/10|26 de octubre/);
   });
 });

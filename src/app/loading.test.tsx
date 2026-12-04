@@ -10,6 +10,7 @@ import RecorridoLoading from "@/app/loading";
 import DashboardLoading from "@/app/panel/loading";
 import AnaliticasLoading from "@/app/panel/analiticas/loading";
 import AsesoresLoading from "@/app/panel/asesores/loading";
+import VentasSaintLoading from "@/app/ventas-saint/loading";
 
 // El rail cierra sesión con el router, que fuera de Next no existe.
 // `usePathname`/`useSearchParams`: con `verPaneles` el rail los lee (15/11/2026).
@@ -51,6 +52,7 @@ const PANTALLAS = [
   ["bandeja", InboxLoading],
   ["clientes", ClientesLoading],
   ["ventas", VentasLoading],
+  ["ventas SAINT", VentasSaintLoading],
   ["inventario", InventarioLoading],
   ["control de IA", ControlLoading],
   ["recorrido", RecorridoLoading],
@@ -97,5 +99,17 @@ describe("esqueletos de los paneles", () => {
   it("el Recorrido (esqueleto raíz) marca Recorrido, no un panel", () => {
     render(<RecorridoLoading />);
     expect(screen.getByLabelText("Recorrido").getAttribute("data-active")).toBe("true");
+  });
+});
+
+// «Ventas SAINT» (2/12/2026): el esqueleto marca SU entrada. No sabe el rol (un
+// `loading.tsx` no lee la sesión), así que pinta el rail del asesor; la
+// gerencia ve un parpadeo de tres entradas que se suman al llegar la página.
+describe("esqueleto de Ventas SAINT", () => {
+  it("marca su propia entrada del rail y solo esa", () => {
+    const { container } = render(<VentasSaintLoading />);
+
+    expect(screen.getByLabelText("Ventas SAINT").getAttribute("data-active")).toBe("true");
+    expect(container.querySelectorAll(".dash-rail [data-active]").length).toBe(1);
   });
 });

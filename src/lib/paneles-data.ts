@@ -61,7 +61,7 @@ export function bloqueConTopeAntesDelInicio<T>(): BloqueConTope<T> {
 }
 
 /** Función de la RPC inexistente: la migración M4 no está aplicada en esa base. */
-const FUNCION_INEXISTENTE = new Set(["PGRST202", "42883"]);
+export const FUNCION_INEXISTENTE = new Set(["PGRST202", "42883"]);
 /** Tabla inexistente (o fuera del caché de esquema de PostgREST). */
 const TABLA_INEXISTENTE = new Set(["42P01", "PGRST205"]);
 
@@ -78,15 +78,28 @@ function errorNoAutorizado(origen: unknown): Error & { code: string } {
 }
 
 /**
+ * Variaciones opcionales de `aBloque` para quien lee otra familia de funciones
+ * (plan «Ventas SAINT», 2/12/2026: `facturado_*`). Sin ellas el comportamiento
+ * de los paneles es exactamente el de siempre.
+ */
+export interface OpcionesBloque {
+  /** Texto de `no_disponible` cuando el código está en `inexistentes`. */
+  detalleInexistente?: string;
+  /** Códigos propios de la función (p. ej. `SV001`) con el bloque que producen; se miran antes que `inexistentes`. */
+  porCodigo?: Record<string, { motivo: "no_disponible" | "error"; detalle: string }>;
+}
+
+/**
  * Convierte la respuesta cruda de la base en un `Bloque`. `inexistentes` dice
  * qué códigos significan "esto todavía no existe en esta base" para esa lectura
  * (una función, o una tabla).
  */
-function aBloque<T>(
+export function aBloque<T>(
   etiqueta: string,
   inexistentes: Set<string>,
   leer: () => Promise<{ data: unknown; error: unknown }>,
-  parsear: (json: unknown) => T
+  parsear: (json: unknown) => T,
+  opciones: OpcionesBloque = {}
 ): Promise<Bloque<T>> {
   return (async (): Promise<Bloque<T>> => {
     let respuesta: { data: unknown; error: unknown };
@@ -101,12 +114,17 @@ function aBloque<T>(
     if (respuesta.error) {
       const code = codigoDe(respuesta.error);
       if (code === "42501") throw errorNoAutorizado(respuesta.error);
+      const propio = code !== null ? opciones.porCodigo?.[code] : undefined;
+      if (propio) {
+        console.error(`No se pudo leer ${etiqueta} (${code}):`, respuesta.error);
+        return { ok: false, ...propio };
+      }
       if (code !== null && inexistentes.has(code)) {
         console.error(`No se pudo leer ${etiqueta} (la migración de los paneles no está aplicada):`, respuesta.error);
         return {
           ok: false,
           motivo: "no_disponible",
-          detalle: `Falta aplicar la migración de los paneles en esta base (${etiqueta}).`,
+          detalle: opciones.detalleInexistente ?? `Falta aplicar la migración de los paneles en esta base (${etiqueta}).`,
         };
       }
       console.error(`No se pudo leer ${etiqueta}:`, respuesta.error);
@@ -140,7 +158,7 @@ function rpcConRango<T>(
 
 /** Ventas del rango `[desde, hasta)`: totales por canal, serie, personas, repuestos, estado. */
 export function fetchPanelVentas(sb: SupabaseClient, desde: Date, hasta: Date): Promise<Bloque<PanelVentas>> {
-  return rpcConRango(sb, "panel_ventas", "las ventas", desde, hasta, parsePanelVentas);
+  return rpcConRango(sb, "panel_ventas", "los envíos a SAINT", desde, hasta, parsePanelVentas);
 }
 
 /**
@@ -177,7 +195,7 @@ export function fetchPanelCola(sb: SupabaseClient): Promise<Bloque<PanelCola>> {
 /** Presupuestos y carritos todavía sin enviar a SAINT, valuados al precio de hoy. */
 export function fetchPanelVentasActivas(sb: SupabaseClient): Promise<Bloque<PanelVentasActivas>> {
   return aBloque(
-    "las ventas en curso",
+    "las ventas activas",
     FUNCION_INEXISTENTE,
     async () => sb.rpc("panel_ventas_activas"),
     parsePanelVentasActivas
@@ -187,7 +205,7 @@ export function fetchPanelVentasActivas(sb: SupabaseClient): Promise<Bloque<Pane
 /** Las metas diarias por canal (RLS de supervisor/admin), de la más vieja a la más nueva. */
 export function fetchMetasVenta(sb: SupabaseClient): Promise<Bloque<MetaVenta[]>> {
   return aBloque(
-    "las metas de venta",
+    "las metas diarias",
     TABLA_INEXISTENTE,
     async () => sb.from("metas_venta").select("canal, vigente_desde, monto_usd").order("vigente_desde", { ascending: true }),
     parseMetasVenta

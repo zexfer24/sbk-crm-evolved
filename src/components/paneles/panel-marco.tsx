@@ -5,9 +5,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { AppRail } from "@/components/app-rail";
 import { PanelBarraSuperior } from "@/components/paneles/panel-barra-superior";
+import type { PanelActivo } from "@/lib/paneles/panel-activo";
 import { SlidingPills } from "@/components/sliding-pills";
 import { PERIODOS, type PeriodoId } from "@/lib/paneles/periodos";
-import { VISTAS, type Vista } from "@/lib/paneles/canal";
+import { VISTAS_DEL_SELECTOR, type Vista } from "@/lib/paneles/canal";
 import { CRM_TIME_ZONE } from "@/lib/time-zone";
 import { useRefrescoDelPanel } from "@/components/paneles/use-refresco-del-panel";
 import type { Bloque } from "@/lib/paneles-data";
@@ -36,7 +37,9 @@ import "@/components/paneles/paneles.css";
  * vuelve a leer — la URL es la fuente de verdad y se puede compartir.
  */
 
-export type PanelId = "dashboard" | "analiticas" | "asesores";
+// 2/12/2026 («Ventas SAINT», V-T5): el marco también sirve a `/ventas-saint`, que
+// vive fuera de `/panel`; `PanelActivo` es la lista de pantallas que lo usan.
+export type PanelId = PanelActivo;
 
 /** Dólares con separador de miles; `null` es "no se puede calcular" y se pinta «—», nunca $0. */
 export function formatoUsd(valor: number | null | undefined): string {
@@ -75,6 +78,7 @@ export function PanelMarco({
   titulo,
   ahora,
   controles,
+  verPaneles = true,
   children,
 }: {
   panel: PanelId;
@@ -83,6 +87,12 @@ export function PanelMarco({
   ahora: Date;
   /** Slot de controles (período, vista…) a la derecha de la cabecera. */
   controles?: ReactNode;
+  /**
+   * `false` para quien no es supervisor/admin (un asesor en «Ventas SAINT»): ni el rail ni
+   * la barra superior ofrecen las entradas de los paneles. Los tres paneles de siempre
+   * no la pasan y siguen con `true`. Es de pantalla; el candado de verdad está en la base.
+   */
+  verPaneles?: boolean;
   children: ReactNode;
 }) {
   // Relectura automática cada 60 s con la pestaña visible (T5, 21/11/2026).
@@ -90,11 +100,11 @@ export function PanelMarco({
   return (
     <div className="dash">
       <div className="dash-frame">
-        <AppRail active={panel} verPaneles />
+        <AppRail active={panel} verPaneles={verPaneles} />
 
         <main className="dash-main">
           <div className="dash-content pn-contenido">
-            <PanelBarraSuperior activo={panel} />
+            <PanelBarraSuperior activo={panel} verPaneles={verPaneles} />
             <header className="pn-cab">
               <div className="pn-cab__titulos">
                 <p className="pn-eyebrow">{fechaLargaDeHoy(ahora)}</p>
@@ -155,6 +165,8 @@ export function ControlPeriodo({ periodo }: { periodo: PeriodoId }) {
   );
 }
 
+// 3/12/2026 (V-T13): ofrece SIEMPRE Resumen · Online · En tienda (`VISTAS_DEL_SELECTOR`), también con el canal
+// «tienda» de lo enviado oculto: «En tienda» pinta lo facturado en el mostrador.
 export function ControlVista({ vista }: { vista: Vista }) {
   const cambiar = useCambiarParametro();
   return (
@@ -164,7 +176,7 @@ export function ControlVista({ vista }: { vista: Vista }) {
         tone="segmented"
         value={vista}
         onChange={(v) => cambiar("vista", v)}
-        items={VISTAS.map((v) => ({ value: v.id, label: v.etiqueta }))}
+        items={VISTAS_DEL_SELECTOR.map((v) => ({ value: v.id, label: v.etiqueta }))}
       />
     </div>
   );

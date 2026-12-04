@@ -53,7 +53,7 @@ function Kpi({
 }
 
 const EXPLICACION_ESTIMADOS =
-  "Estas ventas se reconstruyeron después de enviarse (antes del 13/11/2026 el CRM no guardaba la foto del envío): su canal y su monto salen del precio y la tasa del día, no de los del momento exacto del envío.";
+  "Estos envíos se reconstruyeron después de salir (antes del 13/11/2026 el CRM no guardaba la foto del envío): su canal y su monto salen del precio y la tasa del día, no de los del momento exacto del envío.";
 
 export function KpisDeAnaliticas({
   ventas,
@@ -88,7 +88,7 @@ export function KpisDeAnaliticas({
   if (!ventas.ok) {
     return (
       <>
-        <PanelBloque bloque={ventas} nombre="Ventas del período">
+        <PanelBloque bloque={ventas} nombre="Envíos del período">
           {() => null}
         </PanelBloque>
         {conversion}
@@ -96,7 +96,7 @@ export function KpisDeAnaliticas({
     );
   }
   return (
-    <PanelBloque bloque={ventas} nombre="Ventas del período">
+    <PanelBloque bloque={ventas} nombre="Envíos del período">
       {(dato) => {
         const canal = canalesDeVista(dato, vista);
         const anterior = comparar && previo?.ok ? canalesDeVista(previo.dato, vista) : null;
@@ -113,7 +113,7 @@ export function KpisDeAnaliticas({
               cifra={<Cifra valor={canal.ingresos} formato={formatoUsd} />}
               sub={
                 <>
-                  en espera de facturar{canal.ingresos !== null && bs !== "—" ? ` · ${bs}` : ""}
+                  documentos en espera creados{canal.ingresos !== null && bs !== "—" ? ` · ${bs}` : ""}
                 </>
               }
               chips={
@@ -134,7 +134,7 @@ export function KpisDeAnaliticas({
                   )}
                 </>
               }
-              viz={<Sparkline valores={valoresPrevios(dato, vista, "ingresos")} ariaLabel="Ingresos del período, por tramo" />}
+              viz={<Sparkline valores={valoresPrevios(dato, vista, "ingresos")} ariaLabel="Monto enviado del período, por tramo" />}
             />
             <Kpi
               indice={1}
@@ -152,9 +152,9 @@ export function KpisDeAnaliticas({
             />
             <Kpi
               indice={2}
-              nombre="Ticket promedio"
+              nombre="Promedio por envío"
               cifra={<Cifra valor={canal.ticket} formato={formatoUsd} />}
-              sub="por envío con monto"
+              sub="solo los que tienen monto"
               chips={
                 sinPrevio ? (
                   <ChipVariacion actual={null} previo={null} sinPrevio />
@@ -171,7 +171,7 @@ export function KpisDeAnaliticas({
               sub={
                 regreso.compradores > 0
                   ? `${formatoEntero(regreso.regresan)} de ${formatoEntero(regreso.compradores)} ya eran clientes`
-                  : "Sin compradores en el período"
+                  : "Sin clientes con envío en el período"
               }
               chips={
                 sinPrevio ? (
@@ -219,7 +219,7 @@ function KpiConversion({
             cifra={<Cifra valor={tasa.fraccion === null ? null : tasa.fraccion * 100} formato={(n) => `${Math.round(n)} %`} />}
             sub={
               tasa.atendidas > 0
-                ? `${formatoEntero(tasa.compraron)} de ${formatoEntero(tasa.atendidas)} conversaciones compraron`
+                ? `${formatoEntero(tasa.compraron)} de ${formatoEntero(tasa.atendidas)} conversaciones con envío a SAINT`
                 : "Sin conversaciones atendidas"
             }
             chips={

@@ -1,0 +1,325 @@
+/* ==========================================================================
+   «Ventas SAINT» (plan del 2/12/2026). Prefijo `vs-`. El marco, las tarjetas y
+   los carriles con scroll (`.pn-scroll`) vienen de dashboard.css y paneles.css;
+   acá solo lo propio: el control de período con su rango libre, el pie y los
+   marcadores que V-T6/V-T7 reemplazan por las tarjetas reales.
+
+   Regla heredada (30/9/2026): a `.lm-pills` NUNCA se le pone `overflow`
+   directo — la copia activa (`.lm-pills-active`, `position: absolute; inset: 0`)
+   mediría solo la parte visible y el recorte del `clip-path` quedaría corrido.
+   Las tiras de pestañas y de períodos van dentro de un `.pn-scroll`.
+   Colores solo con tokens `--pn-*`/`--lm-*` (sirven en los dos temas).
+   ========================================================================== */
+
+.vs-periodo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vs-fechas {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.vs-fecha {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--lm-muted);
+  min-width: 0;
+}
+
+.vs-fecha input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--lm-ink);
+  background: var(--lm-surface, transparent);
+  border: 1px solid var(--lm-line);
+  border-radius: 9px;
+  padding: 6px 8px;
+  min-width: 0;
+}
+
+.vs-aviso {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  /* La tinta del ámbar, no el ámbar de relleno (--pn-alerta, 2,3:1 como texto): ver el final de la hoja. */
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
+}
+
+.vs-pestana {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.vs-subtitulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+
+.vs-marcador {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lm-ink);
+}
+
+.vs-pie {
+  margin: 4px 4px 0;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+
+@media (max-width: 760px) {
+  .vs-periodo {
+    align-items: stretch;
+    width: 100%;
+  }
+  .vs-fechas {
+    width: 100%;
+  }
+  .vs-fecha {
+    flex: 1 1 130px;
+  }
+}
+
+/* ==========================================================================
+   Tarjetas, gráfico y rankings de las pestañas (V-T6, 2/12/2026). Todo se arma
+   con `pn-card`/`pn-kpi__*`/`pn-bento`/`pn-tabla` de paneles.css; acá solo lo
+   que esas clases no traen. Sin colores literales: solo tokens, para que los
+   dos temas funcionen solos.
+   ========================================================================== */
+
+/* Las cifras en Bs son largas (`Bs 10.782.500,00`) y la tarjeta mide ~245 px a
+   1440: más chica que la de los paneles, y si aun así no cabe, parte la línea
+   en vez de ensanchar la página. */
+.vs-cifra {
+  font-size: clamp(18px, 1.6vw, 22px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* La divisa va debajo, en pequeño: es la moneda secundaria. */
+.vs-divisa {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+
+.vs-ultimo {
+  margin: 0 4px;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+
+.vs-aviso svg {
+  flex-shrink: 0;
+}
+
+.vs-detalle {
+  font-size: 13px;
+  color: var(--lm-ink-soft);
+  max-width: 100%;
+  min-width: 0;
+}
+.vs-detalle > summary {
+  cursor: pointer;
+  padding: 4px;
+}
+.vs-detalle[open] > summary {
+  margin-bottom: 6px;
+}
+
+/* Cuarta tarjeta del Resumen: la barra de reparto y sus montos. */
+.vs-reparto {
+  margin-top: 2px;
+}
+.vs-reparto-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.vs-reparto-lista li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.vs-reparto-monto {
+  margin-left: auto;
+  text-align: right;
+  overflow-wrap: anywhere;
+  color: var(--lm-ink-soft);
+}
+.vs-porclasificar {
+  overflow-wrap: anywhere;
+}
+
+/* Tarjetas anchas (gráfico, rankings): título a la izquierda y CSV a la derecha. */
+.vs-card-cab {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.vs-card-cab > div {
+  min-width: 0;
+}
+.vs-card-cab .pn-eyebrow {
+  margin-bottom: 2px;
+}
+.vs-panel {
+  min-width: 0;
+}
+.vs-grafico {
+  min-width: 0;
+  max-width: 100%;
+}
+.vs-grafico .pn-leyenda {
+  margin-top: 10px;
+}
+
+/* El botón de CSV lo pinta `BotonCsv` con `.vs-csv` y `.vs-boton`. */
+.vs-card-cab .vs-csv {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--pn-critico);
+}
+.vs-card-cab .vs-boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink);
+  background: var(--lm-sunken);
+  cursor: pointer;
+}
+.vs-card-cab .vs-boton:hover {
+  background: var(--lm-line);
+}
+.vs-card-cab .vs-boton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* Rankings: el nombre con su barra proporcional, el código y la divisa debajo. */
+.vs-nombre {
+  display: block;
+}
+.vs-codigo {
+  display: block;
+  font-size: 11px;
+  color: var(--lm-muted);
+}
+.vs-pista {
+  display: block;
+  height: 3px;
+  margin-top: 5px;
+  max-width: 140px;
+  border-radius: 2px;
+  background: var(--lm-sunken);
+  overflow: hidden;
+}
+.vs-pista > b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--lm-ink-soft);
+}
+.vs-divisa-fila {
+  display: block;
+  font-size: 11px;
+  color: var(--lm-muted);
+}
+.vs-panel .pn-tabla .vs-nombre {
+  white-space: normal;
+}
+
+/* ==========================================================================
+   Revisión visual (3/12/2026), medida en el navegador a 1440 y a 390 px, en
+   claro y oscuro. jsdom no calcula layout: `revision-visual-css.test.ts` fija
+   cada regla mirando esta hoja. Reglas limitadas a este módulo, con tokens
+   existentes o `color-mix`; ningún color literal.
+   ========================================================================== */
+
+/* b) Ningún monto se parte («Bs» y su cifra juntos). La columna que cede es la del
+   producto: `overflow-wrap: anywhere` baja su ancho mínimo (a diferencia de
+   `break-word`), así que el navegador la encoge antes de cortar un monto. */
+.vs-pestana .pn-tabla td.lm-num {
+  white-space: nowrap;
+}
+.vs-pestana .pn-tabla th.pn-der {
+  white-space: nowrap;
+}
+.vs-pestana .pn-tabla td:first-child {
+  min-width: 9ch;
+  overflow-wrap: anywhere;
+}
+/* El texto de las demás columnas (estación, usuario) también cede antes que un monto. */
+.vs-pestana .pn-tabla td:not(.lm-num) {
+  overflow-wrap: anywhere;
+}
+
+/* d) Contraste ≥ 4,5:1 en claro. Los chips «bien» y «alerta» de paneles.css dan 4,1:1
+   sobre las tarjetas hundidas de los pedidos, y el aviso ámbar (--pn-alerta, el ámbar
+   de RELLENO) da 2,3:1 como texto. Se oscurece la tinta; en oscuro `--lm-stock-in-ink`
+   vale lo mismo que `--lm-good-ink` y la mezcla con `--lm-ink` (casi blanca) aclara. */
+.vs-pestana .pn-chip--bien {
+  color: var(--lm-stock-in-ink);
+}
+.vs-pestana .pn-chip--alerta {
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
+}
+
+/* e) El chip de variación mide lo que mide su texto, no el ancho de la tarjeta
+   (`.pn-kpi` es una columna flex y lo estiraba). */
+.vs-tarjetas .pn-kpi > .pn-chip {
+  align-self: flex-start;
+}
+
+/* h) «No disponible» dentro de una tarjeta no es una caja dentro de otra caja. */
+.vs-panel .pn-degradado {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+/* 390 px: tablas y tarjetas más apretadas para que cada monto se vea entero. */
+@media (max-width: 560px) {
+  .vs-panel {
+    padding: 18px;
+  }
+  .vs-pestana .pn-tabla th,
+  .vs-pestana .pn-tabla td {
+    padding-inline: 6px;
+  }
+}

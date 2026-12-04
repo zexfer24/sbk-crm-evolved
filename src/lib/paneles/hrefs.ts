@@ -1,5 +1,5 @@
 import { periodoDeAsesores, periodoDesdeParam } from "@/lib/paneles/periodos";
-import { VISTAS, vistaDesdeParam } from "@/lib/paneles/canal";
+import { VISTAS_DEL_SELECTOR, vistaDelSelector } from "@/lib/paneles/canal";
 
 /**
  * A dónde llevan las tres entradas de los paneles del menú (15/11/2026, plan
@@ -35,10 +35,12 @@ export function hrefsDePaneles(
 
   const periodo = periodoDesdeParam(searchParams?.get("periodo") ?? undefined);
   const vistaCruda = searchParams?.get("vista") ?? undefined;
-  const hayVista = VISTAS.some((v) => v.id === vistaCruda);
+  // 3/12/2026 (V-T13): se arrastra la vista del SELECTOR, «tienda» incluida (lo facturado en
+  // el mostrador), aunque el canal «tienda» de lo enviado siga oculto.
+  const hayVista = VISTAS_DEL_SELECTOR.some((v) => v.id === vistaCruda);
 
   const conVista = new URLSearchParams({ periodo });
-  if (hayVista) conVista.set("vista", vistaDesdeParam(vistaCruda));
+  if (hayVista) conVista.set("vista", vistaDelSelector(vistaCruda));
   const soloPeriodo = new URLSearchParams({ periodo: periodoDeAsesores(periodo) });
 
   return {

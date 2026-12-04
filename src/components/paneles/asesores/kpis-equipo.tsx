@@ -114,14 +114,14 @@ export function KpisEquipo({
               icono={<Send size={16} />}
               etiqueta="Enviado a SAINT"
               cifra={formatoUsd(total.ingresos)}
-              sub={`${total.envios.toLocaleString("es-VE")} envíos · en espera de facturar`}
+              sub={`${total.envios.toLocaleString("es-VE")} ${total.envios === 1 ? "envío · documento en espera creado" : "envíos · documentos en espera creados"}`}
               pie={
                 total.estimados > 0 || enviosTienda > 0 ? (
                   <>
                     {total.estimados > 0 && (
                       <span
                         className="pn-chip pn-chip--alerta"
-                        title="Incluye envíos cuyo monto es una estimación: la foto de la venta no pudo calcularse con el precio exacto."
+                        title="Incluye envíos cuyo monto es una estimación: la foto del envío no pudo calcularse con el precio exacto."
                       >
                         Estimado
                       </span>

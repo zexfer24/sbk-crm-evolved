@@ -26,7 +26,7 @@ import { ChipVariacion } from "./piezas";
  */
 
 const MEDIDAS: { value: Medida; label: string }[] = [
-  { value: "ingresos", label: "Ingresos" },
+  { value: "ingresos", label: "Monto" },
   { value: "envios", label: "Envíos" },
 ];
 
@@ -56,7 +56,7 @@ export function IngresosEnElTiempo({
 
   return (
     <div className="pn-c12">
-      <PanelBloque bloque={ventas} nombre="Ingresos en el tiempo">
+      <PanelBloque bloque={ventas} nombre="Enviado en el tiempo">
         {(dato) => {
           const conPrevio = !sinPrevio && comparar && previo?.ok ? previo.dato : null;
           const { series, valores } = serieDeMedida(dato, vista, medida, conPrevio !== null && vista === "resumen");
@@ -89,16 +89,16 @@ export function IngresosEnElTiempo({
           const tramoPico = todos.indexOf(pico);
           const resumen =
             puntos.length === 0 || !(pico > 0)
-              ? `${medida === "ingresos" ? "Ingresos" : "Envíos"} por ${POR_TRAMO[dato.granularidad].tramo}: sin movimiento en el período.`
-              : `${medida === "ingresos" ? "Ingresos" : "Envíos"} por ${POR_TRAMO[dato.granularidad].tramo}, ${rangos.periodo.etiqueta}: total ${formatoTotal(total)}, máximo ${formatoGrafico(pico)} en ${puntos[tramoPico].etiqueta}.`;
+              ? `${medida === "ingresos" ? "Monto enviado" : "Envíos"} por ${POR_TRAMO[dato.granularidad].tramo}: sin movimiento en el período.`
+              : `${medida === "ingresos" ? "Monto enviado" : "Envíos"} por ${POR_TRAMO[dato.granularidad].tramo}, ${rangos.periodo.etiqueta}: total ${formatoTotal(total)}, máximo ${formatoGrafico(pico)} en ${puntos[tramoPico].etiqueta}.`;
 
           return (
             <section className="pn-card pn-card--panel" aria-labelledby="an-ingresos-titulo">
               <div className="pn-card__cab">
                 <div>
-                  <p className="pn-eyebrow">Enviado a SAINT · en espera de facturar</p>
+                  <p className="pn-eyebrow">Enviado a SAINT · documentos en espera creados</p>
                   <h2 className="pn-card__titulo" id="an-ingresos-titulo">
-                    {medida === "ingresos" ? "Ingresos en el tiempo" : "Envíos en el tiempo"}
+                    {medida === "ingresos" ? "Enviado en el tiempo" : "Envíos en el tiempo"}
                   </h2>
                   <div className="an-tot">
                     <div>
@@ -166,7 +166,7 @@ export function IngresosEnElTiempo({
                   </b>
                   En tránsito
                 </li>
-                <li data-nivel={dato.estado.error.envios > 0 ? "critico" : undefined} title="Envíos que SAINT no pudo crear: no cuentan como ventas.">
+                <li data-nivel={dato.estado.error.envios > 0 ? "critico" : undefined} title="Envíos que SAINT no pudo crear: no entran en el total.">
                   <b>{formatoEntero(dato.estado.error.envios)}</b>
                   Con error
                 </li>
@@ -178,7 +178,7 @@ export function IngresosEnElTiempo({
                   <b>{formatoEntero(dato.estado.sin_foto)}</b>
                   Sin foto del envío
                 </li>
-                <li data-nivel={canal.estimados > 0 ? "alerta" : undefined} title="Ventas reconstruidas después de enviarse; su monto es aproximado.">
+                <li data-nivel={canal.estimados > 0 ? "alerta" : undefined} title="Envíos reconstruidos después de salir; su monto es aproximado.">
                   <b>{formatoEntero(canal.estimados)}</b>
                   Estimados
                 </li>

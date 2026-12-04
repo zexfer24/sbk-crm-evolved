@@ -1,0 +1,383 @@
+/* ==========================================================================
+   Pedidos enviados a SAINT, su detalle y sus alertas (plan del 2/12/2026,
+   V-T7). Prefijo `pe-`. Las píldoras, los chips, la tabla y la hoja vienen de
+   paneles.css; acá solo lo propio de la lista.
+
+   Escritorio: una fila por pedido con columnas fijas (`--pe-columnas`). Hasta
+   900 px (y siempre en el teléfono) cada pedido es una TARJETA con sus
+   etiquetas: una tabla de ocho columnas a 390 px desborda la página.
+   Regla heredada (30/9/2026): las píldoras van dentro de un `.pn-scroll`.
+   Colores solo con tokens `--pn-*`/`--lm-*` (sirven en los dos temas).
+   ========================================================================== */
+
+.pe-lista-pedidos {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.pe-titulo {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--lm-ink);
+}
+
+.pe-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pe-barra .pn-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* El botón de CSV lo pinta `BotonCsv` con `.vs-boton`; acá se le da el aspecto de los demás botones. */
+.pe-barra .vs-boton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lm-ink);
+  background: var(--lm-sunken);
+  cursor: pointer;
+}
+.pe-barra .vs-boton:hover {
+  background: var(--lm-line);
+}
+.pe-barra .vs-boton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.pe-aviso {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: var(--lm-radius-card);
+  background: color-mix(in srgb, var(--lm-wait) 12%, var(--lm-surface));
+  color: var(--lm-ink);
+  font-size: 13px;
+}
+.pe-aviso > svg {
+  color: var(--lm-wait-ink);
+  flex-shrink: 0;
+}
+.pe-aviso__txt {
+  flex: 1 1 220px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* --- Lista ---------------------------------------------------------------- */
+
+.pe-tabla {
+  container-type: inline-size;
+  --pe-columnas: 88px minmax(0, 1.3fr) minmax(0, 1fr) 116px 170px 104px 128px minmax(0, 0.8fr);
+  min-width: 0;
+}
+.pe-tabla--sin-envio {
+  --pe-columnas: 88px minmax(0, 1.4fr) 116px 170px 104px 128px minmax(0, 0.8fr);
+}
+
+.pe-lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.pe-lista[aria-busy="true"] {
+  opacity: 0.55;
+}
+
+.pe-cab,
+.pe-fila {
+  display: grid;
+  grid-template-columns: var(--pe-columnas);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pe-cab {
+  padding: 8px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lm-muted);
+  border-bottom: 1px solid var(--lm-line);
+}
+.pe-cab .pn-der,
+.pe-fila .pn-der {
+  text-align: right;
+}
+
+.pe-fila {
+  width: 100%;
+  padding: 10px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--lm-ink);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--lm-line);
+  cursor: pointer;
+}
+.pe-fila:hover {
+  background: var(--lm-sunken);
+}
+.pe-fila:focus-visible {
+  outline: 2px solid var(--lm-ink);
+  outline-offset: -2px;
+}
+
+.pe-celda {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-celda--estado {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  white-space: normal;
+  overflow: visible;
+}
+.pe-celda--vacia {
+  color: var(--lm-muted);
+}
+.pe-numero {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.pe-resumen {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lm-muted);
+}
+.pe-vacio {
+  margin: 0;
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--lm-muted);
+}
+.pe-mas {
+  display: flex;
+  justify-content: center;
+}
+
+/* --- Hoja de un pedido ---------------------------------------------------- */
+
+.pe-hoja {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.pe-datos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+.pe-dato {
+  min-width: 0;
+}
+.pe-dato dt {
+  margin-bottom: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lm-muted);
+}
+.pe-dato dd {
+  margin: 0;
+  font-size: 13.5px;
+  overflow-wrap: anywhere;
+}
+.pe-estado {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pe-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  background: rgb(var(--lm-hot-rgb) / 0.12);
+  color: var(--lm-hot-ink);
+}
+.pe-error > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.pe-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pe-nota {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lm-muted);
+}
+.pe-producto {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.pe-codigo {
+  display: block;
+  font-size: 11.5px;
+  color: var(--lm-muted);
+}
+.pe-diferencia {
+  margin-left: 8px;
+}
+
+/* --- Alertas -------------------------------------------------------------- */
+
+.pe-alertas {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pe-alerta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  color: var(--lm-ink);
+  background: var(--lm-sunken);
+  min-width: 0;
+}
+button.pe-alerta {
+  cursor: pointer;
+}
+button.pe-alerta:hover {
+  background: var(--lm-line);
+}
+button.pe-alerta:focus-visible {
+  outline: 2px solid var(--lm-ink);
+  outline-offset: 2px;
+}
+.pe-alerta--cero {
+  background: transparent;
+  color: var(--lm-muted);
+}
+.pe-alerta__punto {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--pn-alerta);
+}
+.pe-alerta--critica .pe-alerta__punto {
+  background: var(--pn-critico);
+}
+.pe-sin-alertas {
+  margin: 0;
+  font-size: 13px;
+  color: var(--lm-muted);
+}
+
+/* --- Tarjeta (teléfono, pantallas angostas y hojas) --------------------------
+   Se decide por el ancho de LA TABLA (`container-type` en `.pe-tabla`) y no por el
+   de la ventana: la misma lista entra en una hoja de 480 px, donde una fila de
+   ocho columnas tampoco cabe aunque la pantalla sea de 1440. */
+
+@container (max-width: 980px) {
+  .pe-cab {
+    display: none;
+  }
+  .pe-lista {
+    gap: 10px;
+  }
+  .pe-fila {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+    padding: 14px;
+    border: 0;
+    border-radius: 16px;
+    background: var(--lm-sunken);
+  }
+  .pe-fila:hover {
+    background: var(--lm-line);
+  }
+  .pe-fila .pn-der {
+    text-align: left;
+  }
+  .pe-celda {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .pe-celda[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--lm-muted);
+  }
+  .pe-celda--primera,
+  .pe-celda--estado {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .pe-datos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
+   Contraste (3/12/2026, revisión visual): los chips «bien» y «alerta» de
+   paneles.css dan ~4,1:1 sobre el fondo hundido de cada pedido y sobre la
+   hoja. Tinta más oscura en claro; en oscuro no empeora (ver ventas-saint.css).
+   ========================================================================== */
+.pe-fila .pn-chip--bien,
+.pe-hoja .pn-chip--bien {
+  color: var(--lm-stock-in-ink);
+}
+.pe-fila .pn-chip--alerta,
+.pe-hoja .pn-chip--alerta {
+  color: color-mix(in srgb, var(--lm-wait-ink) 75%, var(--lm-ink));
+}

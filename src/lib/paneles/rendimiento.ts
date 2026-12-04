@@ -1,11 +1,11 @@
 import type { BusinessHours, DayKey } from "@/lib/business-hours";
 import { todayKey } from "@/lib/sales-day";
-import { canalesVisibles } from "./canal";
 import type { CanalId, MetaVenta } from "./parse";
 
 /**
- * Metas, curva horaria, proyección y racha del Dashboard de ventas (plan
- * "Paneles", 13/11/2026). Puro: sin React ni Supabase, y nada lee el reloj.
+ * Curva horaria y proyección del Dashboard de ventas (plan "Paneles",
+ * 13/11/2026) y metas diarias y racha de «Ventas SAINT» (V-T8a, 2/12/2026: la
+ * meta salió de `/panel` y la lógica pura se quedó acá). Puro: sin React ni Supabase, y nada lee el reloj.
  * `null` significa "no se puede calcular" y la pantalla pinta "—", nunca 0.
  */
 
@@ -35,15 +35,18 @@ function metaVigente(metas: MetaVenta[], canal: CanalId, dia: string): number | 
 }
 
 /**
- * La meta de ventas de un día. La vigente de un canal es la fila con el
- * `vigente_desde` más alto que no pase de ese día. Un día cerrado según el
- * horario de atención no tiene meta (`null`), igual que un día anterior a
- * toda meta. "resumen" suma las de los canales VISIBLES y, si solo uno tiene
- * meta, vale esa: no hay razón para esconder la meta que sí existe. Con la
- * tienda oculta (D1, 21/11/2026) "resumen" es la meta online sola, aunque haya
- * una meta de tienda guardada: esa fila no se toca, solo no se suma.
+ * La meta diaria de un día, en divisa, para la sección «Ventas SAINT» (V-T8a,
+ * 2/12/2026; reemplaza a `metaDelDia`, que solo servía a los paneles). La
+ * vigente de un canal es la fila con el `vigente_desde` más alto que no pase de
+ * ese día. Un día cerrado según el horario de atención no tiene meta (`null`),
+ * igual que un día anterior a toda meta. "resumen" es SIEMPRE la suma de las
+ * metas online y tienda vigentes ese día (si solo una tiene meta, vale esa) y
+ * NO mira `CANAL_TIENDA_VISIBLE`: ese ocultamiento es de los paneles de envíos
+ * (D1, 21/11/2026), pero el Resumen de «Ventas SAINT» se mide contra lo
+ * facturado de TODA la tienda, así que una meta de 2.600 sola no es comparable
+ * (plan «Ventas SAINT», V8). Ocultar la tienda tampoco borra su fila guardada.
  */
-export function metaDelDia(
+export function metaDiariaDelDia(
   metas: MetaVenta[],
   canal: CanalId | "resumen",
   dia: string,
@@ -53,7 +56,7 @@ export function metaDelDia(
 
   if (canal !== "resumen") return metaVigente(metas, canal, dia);
 
-  const vigentes = canalesVisibles()
+  const vigentes = (["online", "tienda"] as const)
     .map((c) => metaVigente(metas, c, dia))
     .filter((m): m is number => m !== null);
   if (vigentes.length === 0) return null;
@@ -165,12 +168,6 @@ export function racha(dias: { dia: string; logrado: number; meta: number | null 
     else break;
   }
   return seguidos;
-}
-
-/** Lo que falta para la meta; nunca negativo. `null` si falta un dato. */
-export function faltante(logrado: number | null, meta: number | null): number | null {
-  if (logrado === null || meta === null) return null;
-  return redondearCentavos(Math.max(0, meta - logrado));
 }
 
 /**

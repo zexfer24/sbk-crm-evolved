@@ -40,11 +40,11 @@ export function canalesVisibles(): CanalId[] {
 
 const TODAS_LAS_VISTAS: { id: Vista; etiqueta: string; contexto: string }[] = [
   { id: "resumen", etiqueta: "Resumen", contexto: "Online y tienda juntos" },
-  { id: "online", etiqueta: "Online", contexto: "Ventas armadas desde el chat por los asesores" },
-  { id: "tienda", etiqueta: "En tienda", contexto: "Ventas del flujo de Inventario (caja)" },
+  { id: "online", etiqueta: "Online", contexto: "Envíos armados desde el chat por los asesores" },
+  { id: "tienda", etiqueta: "En tienda", contexto: "Envíos del flujo de Inventario (caja)" },
 ];
 
-const CONTEXTO_RESUMEN_SIN_TIENDA = "Ventas armadas desde el chat (el mostrador no pasa por el CRM)";
+const CONTEXTO_RESUMEN_SIN_TIENDA = "Envíos armados desde el chat (el mostrador no pasa por el CRM)";
 
 /** Las vistas que se ofrecen: las tres, o solo Resumen y Online con la tienda oculta. */
 export const VISTAS: { id: Vista; etiqueta: string; contexto: string }[] = CANAL_TIENDA_VISIBLE
@@ -53,10 +53,32 @@ export const VISTAS: { id: Vista; etiqueta: string; contexto: string }[] = CANAL
 
 /**
  * La vista que viene en `?vista=`; cualquier valor desconocido es "resumen" (y
- * `tienda` también mientras el canal está oculto).
+ * `tienda` también mientras el canal está oculto). Gobierna el desglose de lo
+ * ENVIADO a SAINT (`VISTAS`); el selector de la pantalla usa `vistaDelSelector`.
  */
 export function vistaDesdeParam(valor: string | undefined): Vista {
   return VISTAS.find((v) => v.id === valor)?.id ?? "resumen";
+}
+
+/**
+ * Las tres vistas que ofrece SIEMPRE el selector «Resumen · Online · En tienda» de
+ * Dashboard y Analíticas (3/12/2026, plan «Ventas SAINT», V-T13). Pedido del operador:
+ * «a juro tiene que verse el "en tienda"». Hay DOS «tiendas» y no se confunden: la de
+ * `VISTAS` es lo ENVIADO a SAINT desde Inventario (siempre ~$0 desde el 11/11, por eso
+ * `CANAL_TIENDA_VISIBLE` sigue en `false` y sigue gobernando ese desglose); la de este
+ * selector, al elegirla, pinta lo FACTURADO en el mostrador (lectura de SAINT, la misma
+ * de «Ventas SAINT»). Resumen es la suma de online y tienda. `VISTAS` y `vistaDesdeParam`
+ * no cambian: lo enviado sigue sin canal «tienda».
+ */
+export const VISTAS_DEL_SELECTOR: { id: Vista; etiqueta: string }[] = [
+  { id: "resumen", etiqueta: "Resumen" },
+  { id: "online", etiqueta: "Online" },
+  { id: "tienda", etiqueta: "En tienda" },
+];
+
+/** La vista del selector que viene en `?vista=`; cualquier valor desconocido es "resumen". */
+export function vistaDelSelector(valor: string | undefined): Vista {
+  return VISTAS_DEL_SELECTOR.find((v) => v.id === valor)?.id ?? "resumen";
 }
 
 /**
@@ -68,18 +90,22 @@ export function enviosDeTiendaOcultos(envios: number): number {
   return CANAL_TIENDA_VISIBLE ? 0 : envios;
 }
 
-/** El texto del chip de alerta de envíos de tienda dentro del total. */
+/**
+ * El texto del chip de alerta de envíos de tienda dentro del total. Hasta el 2/12/2026
+ * decía «(el canal está oculto)»; desde V-T13 «En tienda» sí se ve (lo facturado), así que
+ * el chip nombra el ORIGEN de esos envíos —Inventario— en vez de decir que algo está oculto.
+ */
 export function textoTiendaOculta(n: number): string {
   return n === 1
-    ? "1 envío de tienda incluido en el total (el canal está oculto)"
-    : `${n} envíos de tienda incluidos en el total (el canal está oculto)`;
+    ? "1 envío desde Inventario incluido en el total"
+    : `${n} envíos desde Inventario incluidos en el total`;
 }
 
 /**
- * El chip de la tarjeta «Ventas activas» cuando la tienda está oculta (D1) pero
- * una caja armó presupuestos: el equipo «Tienda (caja)» no puede desaparecer
- * del desglose, y el chip recuerda por qué no hay canal «tienda».
+ * El chip de la tarjeta «Ventas activas» cuando el canal de lo enviado está oculto (D1) pero
+ * una caja armó presupuestos: el equipo «Tienda (caja)» no puede desaparecer del desglose.
+ * Desde V-T13 ya no dice «(la tienda está oculta)»: «En tienda» se ve en el selector.
  */
 export function textoEquipoTiendaOculto(n: number): string {
-  return n === 1 ? "1 armado por la caja (la tienda está oculta)" : `${n} armados por la caja (la tienda está oculta)`;
+  return n === 1 ? "1 armado por la caja" : `${n} armados por la caja`;
 }

@@ -6,8 +6,10 @@ import { useAnchoMedido } from "@/components/paneles/use-ancho-medido";
 import { formatoUsd } from "@/components/paneles/panel-marco";
 
 /**
- * Ritmo del día por hora (plan "Paneles", C4, 13/11/2026): lo acumulado real
- * contra la meta acumulada, en la tarjeta oscura. Es propio y no `LineaArea`
+ * Ritmo del día por hora (plan "Paneles", C4, 13/11/2026): lo acumulado real, en
+ * la tarjeta oscura. Con `meta` (acumulada) dibuja además su línea punteada; desde
+ * el 2/12/2026 (V-T8a) el Dashboard no la pasa —la meta diaria se mudó a «Ventas
+ * SAINT»— y el gráfico queda con la línea real sola. Es propio y no `LineaArea`
  * porque la línea real SE CORTA en la hora actual (las horas que faltan no
  * son 0, son futuro) y `LineaArea` no admite huecos.
  *
@@ -36,8 +38,8 @@ export function GraficoRitmo({
 }: {
   /** Lo vendido hasta el cierre de cada hora 0..`horaActual`. */
   real: number[];
-  /** La meta acumulada al cierre de cada hora (24 valores). */
-  meta: number[];
+  /** La meta acumulada al cierre de cada hora (24 valores). Sin ella no hay línea punteada. */
+  meta?: number[];
   /** Primera y última hora del eje X (inclusive). */
   desdeHora: number;
   hastaHora: number;
@@ -50,7 +52,7 @@ export function GraficoRitmo({
 
   const horas = Array.from({ length: Math.max(hastaHora - desdeHora + 1, 1) }, (_, i) => desdeHora + i);
 
-  const maximo = Math.max(...horas.map((h) => meta[h] ?? 0), ...real, 1);
+  const maximo = Math.max(...(meta ? horas.map((h) => meta[h] ?? 0) : []), ...real, 1);
   const pico = Math.ceil(maximo / 100) * 100 || 1;
   const etiquetaY = (valor: number) => formatoUsd(valor).replace(",00", "");
   const anchoY = Math.max(0, ...gridValuesFor(pico).map((v) => anchoDeEtiqueta(etiquetaY(v))));
@@ -65,7 +67,7 @@ export function GraficoRitmo({
   const trazo = (valores: { h: number; v: number }[]) =>
     valores.map(({ h, v }, i) => `${i === 0 ? "M" : "L"}${xDe(h).toFixed(1)} ${yDe(v).toFixed(1)}`).join(" ");
 
-  const puntosMeta = horas.map((h) => ({ h, v: meta[h] ?? 0 }));
+  const puntosMeta = meta ? horas.map((h) => ({ h, v: meta[h] ?? 0 })) : null;
   const puntosReal = horas.filter((h) => h <= horaActual && real[h] !== undefined).map((h) => ({ h, v: real[h] }));
 
   const lectura =
@@ -74,10 +76,10 @@ export function GraficoRitmo({
       : {
           hora: activa,
           real: activa <= horaActual ? (real[activa] ?? 0) : null,
-          meta: meta[activa] ?? 0,
+          meta: meta ? (meta[activa] ?? 0) : null,
         };
   const textoLectura = lectura
-    ? `${String(lectura.hora).padStart(2, "0")}:00. Real ${lectura.real === null ? "—" : formatoUsd(lectura.real)}, meta ${formatoUsd(lectura.meta)}.`
+    ? `${String(lectura.hora).padStart(2, "0")}:00. Real ${lectura.real === null ? "—" : formatoUsd(lectura.real)}${lectura.meta === null ? "" : `, meta ${formatoUsd(lectura.meta)}`}.`
     : "";
 
   function elegirPorPuntero(evento: PointerEvent<SVGRectElement>) {
@@ -135,14 +137,18 @@ export function GraficoRitmo({
               ) : null
             )}
           </g>
-          <path className="pd-ritmo__meta" d={trazo(puntosMeta)} fill="none" strokeWidth={2} strokeDasharray="5 5" strokeLinecap="round" />
+          {puntosMeta && (
+            <path className="pd-ritmo__meta" d={trazo(puntosMeta)} fill="none" strokeWidth={2} strokeDasharray="5 5" strokeLinecap="round" />
+          )}
           {puntosReal.length > 0 && (
             <path className="pd-ritmo__real" d={trazo(puntosReal)} fill="none" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" />
           )}
           {lectura && (
             <g aria-hidden="true">
               <line className="pd-ritmo__cursor" x1={xDe(lectura.hora)} x2={xDe(lectura.hora)} y1={MARGEN_SUP} y2={MARGEN_SUP + plotH} />
-              <circle className="pd-ritmo__punto-meta" cx={xDe(lectura.hora)} cy={yDe(lectura.meta)} r={4} />
+              {lectura.meta !== null && (
+                <circle className="pd-ritmo__punto-meta" cx={xDe(lectura.hora)} cy={yDe(lectura.meta)} r={4} />
+              )}
               {lectura.real !== null && <circle className="pd-ritmo__punto-real" cx={xDe(lectura.hora)} cy={yDe(lectura.real)} r={4} />}
             </g>
           )}

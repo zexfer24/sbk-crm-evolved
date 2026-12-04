@@ -66,7 +66,7 @@ function TablaConversion({ dato, ventas }: { dato: PanelConversaciones; ventas: 
                   Atendidas
                 </th>
                 <th scope="col" className="pn-der">
-                  Compraron
+                  Con envío a SAINT
                 </th>
                 <th scope="col">Conversión</th>
                 <th scope="col" className="pn-der an-oculta-m">
@@ -106,7 +106,7 @@ function TablaConversion({ dato, ventas }: { dato: PanelConversaciones; ventas: 
         </div>
       )}
       <p className="pn-subtitulo" style={{ marginTop: 12 }}>
-        Una venta cuenta para cada persona que respondió en esa conversación, por eso las filas pueden sumar más que el
+        Un envío cuenta para cada persona que respondió en esa conversación, por eso las filas pueden sumar más que el
         equipo. Se mira hasta 7 días después de su primera respuesta.
       </p>
     </section>
@@ -178,20 +178,20 @@ function ClientesQueRegresan({ dato, vista }: { dato: PanelVentas; vista: Vista 
     <section className="pn-card pn-card--panel" aria-labelledby="an-regresan-titulo">
       <div className="pn-card__cab">
         <div>
-          <p className="pn-eyebrow">Compradores</p>
+          <p className="pn-eyebrow">Clientes con envío</p>
           <h2 className="pn-card__titulo" id="an-regresan-titulo">
             Nuevos y que regresan
           </h2>
         </div>
       </div>
       {total === 0 ? (
-        <p className="pn-vacio">Sin compradores en este período.</p>
+        <p className="pn-vacio">Sin clientes con envío en este período.</p>
       ) : (
         <div className="an-regresan">
           <div
             className="pn-apilada"
             role="img"
-            aria-label={`${regreso.regresan} de ${total} compradores ya eran clientes y ${nuevos} son nuevos.`}
+            aria-label={`De ${total} clientes con envío, ${regreso.regresan} ya eran clientes y ${nuevos} son nuevos.`}
           >
             <span className="pn-apilada__seg" style={{ width: `${(nuevos * 100) / total}%`, background: "var(--an-nuevos)" }} />
             <span className="pn-apilada__seg" style={{ width: `${(regreso.regresan * 100) / total}%`, background: "var(--pn-seba)" }} />
@@ -209,10 +209,10 @@ function ClientesQueRegresan({ dato, vista }: { dato: PanelVentas; vista: Vista 
             </div>
           </div>
           <p className="pn-subtitulo">
-            «Regresa» quien ya había comprado antes del período o ya existía en SAINT.
+            «Regresa» quien ya tenía un envío antes del período o ya existía en SAINT.
             {dato.recurrentes.genericos_excluidos > 0 &&
               ` No se cuentan ${formatoEntero(dato.recurrentes.genericos_excluidos)} clientes genéricos${tiendaVisible() ? " del mostrador" : ""}.`}
-            {vista === "resumen" && tiendaVisible() && " En el resumen, quien compró en los dos canales cuenta en cada uno."}
+            {vista === "resumen" && tiendaVisible() && " En el resumen, quien tuvo envíos en los dos canales cuenta en cada uno."}
           </p>
         </div>
       )}

@@ -102,6 +102,46 @@ describe("PanelMarco", () => {
     expect(screen.getByTestId("topnav")).toHaveAttribute("data-active", panel);
   });
 
+  // «Ventas SAINT» (2/12/2026, plan «Ventas SAINT», V-T5): el marco también sirve a
+  // una página que vive FUERA de /panel y que un asesor sí puede abrir. `verPaneles`
+  // (por defecto `true`, como siempre) decide si el rail y la barra superior ofrecen
+  // las entradas de los paneles; el asesor nunca las ve.
+  describe("para «Ventas SAINT» (fuera de /panel)", () => {
+    it("marca su propia entrada y sigue entregando dos hijos directos", () => {
+      const { container } = render(
+        <PanelMarco panel="ventas-saint" titulo="Ventas SAINT" ahora={AHORA}>
+          <p>contenido</p>
+        </PanelMarco>
+      );
+      expect(screen.getByTestId("rail")).toHaveAttribute("data-active", "ventas-saint");
+      expect(screen.getByTestId("topnav")).toHaveAttribute("data-active", "ventas-saint");
+      expect(container.querySelector(".dash-frame")!.childElementCount).toBe(2);
+    });
+
+    it("con verPaneles={false} ni el rail ni la barra superior piden las entradas de los paneles", () => {
+      const { container } = render(
+        <PanelMarco panel="ventas-saint" titulo="Ventas SAINT" ahora={AHORA} verPaneles={false}>
+          <p>contenido</p>
+        </PanelMarco>
+      );
+      expect(screen.getByTestId("rail")).toHaveAttribute("data-ver-paneles", "false");
+      expect(screen.getByTestId("topnav")).toHaveAttribute("data-ver-paneles", "false");
+      // La barra superior sigue ahí: en el teléfono es la única salida del asesor.
+      expect(container.querySelector("header.dash-topbar")).not.toBeNull();
+      expect(container.querySelector(".dash-frame")!.childElementCount).toBe(2);
+    });
+
+    it("sin la prop verPaneles sigue siendo true (los tres paneles de siempre no cambian)", () => {
+      render(
+        <PanelMarco panel="asesores" titulo="Asesores" ahora={AHORA}>
+          <p>contenido</p>
+        </PanelMarco>
+      );
+      expect(screen.getByTestId("rail")).toHaveAttribute("data-ver-paneles", "true");
+      expect(screen.getByTestId("topnav")).toHaveAttribute("data-ver-paneles", "true");
+    });
+  });
+
   it("pone la fecha de hoy en Caracas como eyebrow y el título como h1", () => {
     render(
       <PanelMarco panel="dashboard" titulo="Dashboard de ventas" ahora={AHORA}>

@@ -119,6 +119,157 @@ describe("BarrasVerticales", () => {
     expect(container.querySelector("[aria-live='polite']")).toHaveTextContent(/Mié.*Online.*\$300/);
   });
 
+  // Plan «Ventas SAINT» (2/12/2026): un día con más devoluciones que ventas es
+  // negativo y se truncaba a 0. Los valores negativos cuelgan bajo la línea base.
+  describe("valores negativos", () => {
+    const geom = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll<SVGRectElement>(".pn-barra")).map((r) => ({
+        y: Number(r.getAttribute("y")),
+        h: Number(r.getAttribute("height")),
+        neg: r.getAttribute("data-negativo") === "true",
+      }));
+    /** La `y` de la línea de referencia cuyo rótulo es «0». */
+    const yBase = (container: HTMLElement) => {
+      const grupos = Array.from(container.querySelectorAll(".pn-rejilla > g"));
+      const cero = grupos.find((g) => g.querySelector("text")?.textContent === "0")!;
+      return Number(cero.querySelector("line")!.getAttribute("y1"));
+    };
+
+    it("todo negativo: la barra cuelga bajo la línea base y no se trunca a 0", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [-50] }, { etiqueta: "Mar", valores: [-100] }]} series={[ONLINE]} ariaLabel="x" />
+      );
+      const [lun, mar] = geom(container);
+      const base = yBase(container);
+      expect(lun.neg).toBe(true);
+      expect(lun.h).toBeGreaterThan(0);
+      expect(lun.y).toBeCloseTo(base, 5);
+      expect(mar.y).toBeCloseTo(base, 5);
+      // La más negativa es más larga, en proporción exacta.
+      expect(mar.h).toBeCloseTo(lun.h * 2, 5);
+    });
+
+    it("mezcla: lo positivo sube desde la base, lo negativo baja desde ella, a la misma escala", () => {
+      const { container } = render(
+        <BarrasVerticales
+          categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [-100] }]}
+          series={[ONLINE]}
+          ariaLabel="x"
+        />
+      );
+      const [pos, neg] = geom(container);
+      const base = yBase(container);
+      expect(pos.neg).toBe(false);
+      expect(pos.y + pos.h).toBeCloseTo(base, 5);
+      expect(neg.y).toBeCloseTo(base, 5);
+      expect(neg.h).toBeCloseTo(pos.h, 5);
+      // Todo cabe dentro del lienzo.
+      const alto = 180;
+      expect(pos.y).toBeGreaterThanOrEqual(0);
+      expect(neg.y + neg.h).toBeLessThanOrEqual(alto);
+    });
+
+    it("la rejilla rotula también el lado negativo", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [-40] }]} series={[ONLINE]} ariaLabel="x" />
+      );
+      const rotulos = Array.from(container.querySelectorAll(".pn-rejilla text")).map((t) => t.textContent);
+      expect(rotulos).toContain("0");
+      expect(rotulos.some((t) => t!.startsWith("-"))).toBe(true);
+    });
+
+    it("la lectura exacta y el aviso para lectores de pantalla dan el valor negativo con su signo", () => {
+      const menos = (n: number) => (n < 0 ? `−$${Math.abs(n).toFixed(0)}` : `$${n.toFixed(0)}`);
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Mar", valores: [-120, 20] }]} series={[ONLINE, TIENDA]} apiladas formato={menos} ariaLabel="x" />
+      );
+      fireEvent.pointerEnter(container.querySelectorAll(".pn-zona")[0]);
+      const tip = screen.getByRole("tooltip");
+      expect(tip).toHaveTextContent("−$120");
+      expect(tip).toHaveTextContent("$20");
+      // El total apilado es el neto: 20 − 120.
+      expect(tip).toHaveTextContent(/Total.*−\$100/);
+      expect(container.querySelector("[aria-live='polite']")).toHaveTextContent(/Mar.*Online −\$120/);
+    });
+
+    it("apiladas: los positivos se apilan hacia arriba y los negativos hacia abajo de la misma base", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [60, -30] }]} series={[ONLINE, TIENDA]} apiladas ariaLabel="x" />
+      );
+      const [pos, neg] = geom(container);
+      const base = yBase(container);
+      expect(pos.y + pos.h).toBeCloseTo(base, 5);
+      expect(neg.y).toBeCloseTo(base, 5);
+    });
+
+    it("apiladas con dos negativos: el segundo cuelga debajo del primero", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [-20, -30] }]} series={[ONLINE, TIENDA]} apiladas ariaLabel="x" />
+      );
+      const [a, b] = geom(container);
+      expect(b.y).toBeCloseTo(a.y + a.h, 5);
+    });
+
+    it("sin ningún negativo el DOM no cambia: ni marca de negativo ni rótulos con signo", () => {
+      const { container } = render(<BarrasVerticales categorias={categorias} series={[ONLINE, TIENDA]} ariaLabel="x" />);
+      expect(container.querySelector("[data-negativo]")).toBeNull();
+      const rotulos = Array.from(container.querySelectorAll(".pn-rejilla text")).map((t) => t.textContent);
+      expect(rotulos.every((t) => !t!.startsWith("-"))).toBe(true);
+      // La base (0) sigue en el fondo del área de trazado: alto 180 − margen inferior 24.
+      expect(yBase(container)).toBeCloseTo(156, 5);
+    });
+
+    // 3/12/2026 (revisión visual de «Ventas SAINT»): con un pico de 50 M y un negativo de −1,8 M,
+    // las marcas «−2 M», «−1 M» y «0» caían a 2-4 px unas de otras y el eje se leía «−2 0 M».
+    // Si dos marcas quedan a menos de 14 px, se omite la que no es 0 ni el máximo.
+    const rotulosDe = (container: HTMLElement) =>
+      Array.from(container.querySelectorAll(".pn-rejilla text")).map((t) => t.textContent);
+    const marcas = (n: number) => `${n}`;
+
+    it("omite las marcas negativas que quedan a menos de 14 px del 0 y deja el 0 y el máximo", () => {
+      const { container } = render(
+        <BarrasVerticales
+          categorias={[{ etiqueta: "Lun", valores: [50_000_000] }, { etiqueta: "Mar", valores: [-1_800_000] }]}
+          series={[ONLINE]}
+          formato={marcas}
+          alto={240}
+          ariaLabel="x"
+        />
+      );
+
+      expect(rotulosDe(container)).toEqual(["0", "25000000", "50000000"]);
+    });
+
+    it("con marcas bien separadas conserva todas, también las negativas", () => {
+      const { container } = render(
+        <BarrasVerticales
+          categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [-100] }]}
+          series={[ONLINE]}
+          formato={marcas}
+          alto={240}
+          ariaLabel="x"
+        />
+      );
+
+      expect(rotulosDe(container)).toEqual(["-50", "-100", "0", "50", "100"]);
+    });
+
+    it("sin negativos el eje es el de siempre: 0, la mitad y el tope", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [100] }, { etiqueta: "Mar", valores: [60] }]} series={[ONLINE]} formato={marcas} alto={180} ariaLabel="x" />
+      );
+
+      expect(rotulosDe(container)).toEqual(["0", "50", "100"]);
+    });
+
+    it("un valor no finito se trata como 0 y no deja NaN en el DOM", () => {
+      const { container } = render(
+        <BarrasVerticales categorias={[{ etiqueta: "Lun", valores: [Number.NaN, -10] }]} series={[ONLINE, TIENDA]} ariaLabel="x" />
+      );
+      expect(container.innerHTML).not.toMatch(/NaN|Infinity/);
+    });
+  });
+
   it("sin datos no revienta", () => {
     const { container } = render(<BarrasVerticales categorias={[]} series={[ONLINE]} ariaLabel="Sin ventas" />);
     expect(container.querySelector("svg")).toBeTruthy();

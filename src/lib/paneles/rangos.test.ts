@@ -53,12 +53,11 @@ describe("rangosDelDashboard", () => {
 describe("rangosDeAnaliticas", () => {
   const r = rangosDeAnaliticas("30d", AHORA, null);
 
-  it("lleva período, previo, año y los últimos 40 días INCLUYENDO hoy (calendario de rendimiento)", () => {
+  it("lleva período, previo y año; ya no pide los últimos 40 días (el calendario de metas se mudó, V-T8a)", () => {
     expect(r.periodo.desde).toEqual(rangoDe("30d", AHORA, null).desde);
     expect(r.previo!.desde.getTime()).toBe(r.periodo.desde.getTime() - 30 * DIA_MS);
     expect(r.anio.desde).toEqual(new Date("2026-01-01T04:00:00Z"));
-    expect(r.ultimos40.hasta).toEqual(AHORA);
-    expect(r.ultimos40.desde.getTime()).toBe(MEDIANOCHE_HOY.getTime() - 39 * DIA_MS);
+    expect(r).not.toHaveProperty("ultimos40");
   });
 });
 
@@ -84,11 +83,9 @@ describe("con el piso de los paneles (21/11/2026 09:20 en Caracas)", () => {
     expect(r.hoyClave).toBe("2026-11-21");
   });
 
-  it("Analíticas: el año y los últimos 40 días arrancan el 16/11; el previo no existe y el piso viaja", () => {
+  it("Analíticas: el año arranca el 16/11; el previo no existe y el piso viaja", () => {
     const r = rangosDeAnaliticas("30d", AHORA_21);
     expect(r.anio.desde).toEqual(PISO);
-    expect(r.ultimos40.desde).toEqual(PISO);
-    expect(r.ultimos40.hasta).toEqual(AHORA_21);
     expect(r.periodo.desde).toEqual(PISO);
     expect(r.previo).toBeNull();
     expect(r.piso).toEqual(INICIO_PANELES);

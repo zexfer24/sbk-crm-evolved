@@ -59,6 +59,21 @@ describe("hrefsDePaneles", () => {
     });
   });
 
+  // 3/12/2026 (V-T13): la vista «tienda» del selector (lo facturado en el mostrador) viaja entre Dashboard y Analíticas
+  // aunque el canal «tienda» de lo enviado siga oculto (`CANAL_TIENDA_VISIBLE=false`).
+  it("arrastra vista=tienda entre Dashboard y Analíticas también con el canal de lo enviado oculto", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: false }));
+    const { hrefsDePaneles: hrefsOculta } = await import("@/lib/paneles/hrefs");
+    expect(hrefsOculta("/panel/analiticas", q("periodo=7d&vista=tienda"))).toEqual({
+      dashboard: "/panel?periodo=7d&vista=tienda",
+      analiticas: "/panel/analiticas?periodo=7d&vista=tienda",
+      asesores: "/panel/asesores?periodo=7d",
+    });
+    vi.doUnmock("@/lib/paneles/canal-config");
+    vi.resetModules();
+  });
+
   it("un período o vista inválidos se normalizan: nunca se copia basura de la URL", () => {
     expect(hrefsDePaneles("/panel", q("periodo=zzz&vista=otra"))).toEqual({
       dashboard: "/panel?periodo=hoy",

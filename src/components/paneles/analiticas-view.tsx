@@ -6,7 +6,7 @@ import type { Bloque, BloqueConTope } from "@/lib/paneles-data";
 import { VISTAS, enviosDeTiendaOcultos, textoTiendaOculta, type Vista } from "@/lib/paneles/canal";
 import { TEXTO_INICIO_PANELES, TEXTO_SIN_PREVIO, type PeriodoId } from "@/lib/paneles/periodos";
 import type { RangosDeAnaliticas } from "@/lib/paneles/rangos";
-import type { MetaVenta, PanelConversaciones, PanelVentas, PanelVentasActivas } from "@/lib/paneles/parse";
+import type { PanelConversaciones, PanelVentas, PanelVentasActivas } from "@/lib/paneles/parse";
 import { todayKey } from "@/lib/sales-day";
 import { ControlPeriodo, ControlVista, PanelMarco } from "@/components/paneles/panel-marco";
 import { etiquetaDeDia } from "@/components/paneles/analiticas/datos";
@@ -16,7 +16,6 @@ import { EmbudoConversacional } from "@/components/paneles/analiticas/embudo";
 import { VentasActivasAnaliticas } from "@/components/paneles/analiticas/ventas-activas";
 import { UnidadesYPrecio } from "@/components/paneles/analiticas/unidades";
 import { ConversionYClientes } from "@/components/paneles/analiticas/conversion";
-import { RendimientoDeMetas } from "@/components/paneles/analiticas/rendimiento";
 import { IngresosMensuales } from "@/components/paneles/analiticas/mensual";
 import { NavSecciones, useNavegacionDeSecciones } from "@/components/paneles/analiticas/navegacion";
 import { Seccion } from "@/components/paneles/analiticas/piezas";
@@ -25,8 +24,9 @@ import "@/components/paneles/analiticas/analiticas.css";
 /**
  * Analíticas (plan "Paneles", C5, 13/11/2026): vista, período y «Comparar con el
  * período anterior»; un menú fijo que sigue a la sección visible; cinco KPI y
- * siete secciones (`#ingresos`, `#embudo`, `#ventas-activas`, `#unidades`,
- * `#conversion`, `#rendimiento`, `#mensual`). Las props son el contrato con
+ * seis secciones (`#ingresos`, `#embudo`, `#ventas-activas`, `#unidades`,
+ * `#conversion`, `#mensual`; la de «Rendimiento», el calendario de la meta
+ * diaria, se mudó a «Ventas SAINT» el 2/12/2026, V-T8a). Las props son el contrato con
  * `src/app/panel/analiticas/page.tsx`; cada bloque se degrada solo si su
  * lectura cayó (`PanelBloque`).
  *
@@ -47,10 +47,7 @@ export interface AnaliticasViewProps {
   conversacionesPrevio: BloqueConTope<PanelConversaciones> | null;
   /** Del 1/1 a ahora, por mes: el tablero mensual. */
   ventasAnio: Bloque<PanelVentas>;
-  /** Los últimos 40 días incluyendo hoy, por día: el calendario de rendimiento. */
-  ventasUltimos40: Bloque<PanelVentas>;
   ventasActivas: Bloque<PanelVentasActivas>;
-  metas: Bloque<MetaVenta[]>;
   horario: BusinessHours;
   /** Bolívares por dólar; 0 = sin tasa (pintar «—»). */
   tasaBcv: number;
@@ -72,9 +69,7 @@ export function AnaliticasView({
   conversaciones,
   conversacionesPrevio,
   ventasAnio,
-  ventasUltimos40,
   ventasActivas,
-  metas,
   horario,
   tasaBcv,
 }: AnaliticasViewProps) {
@@ -161,17 +156,7 @@ export function AnaliticasView({
         <Seccion id="conversion" indice={7}>
           <ConversionYClientes conversaciones={conversaciones} ventas={ventas} vista={vista} />
         </Seccion>
-        <Seccion id="rendimiento" indice={8}>
-          <RendimientoDeMetas
-            ventasUltimos40={ventasUltimos40}
-            metas={metas}
-            vista={vista}
-            horario={horario}
-            ahora={ahora}
-            piso={rangos.piso}
-          />
-        </Seccion>
-        <Seccion id="mensual" indice={9}>
+        <Seccion id="mensual" indice={8}>
           <IngresosMensuales ventasAnio={ventasAnio} vista={vista} ahora={ahora} piso={rangos.piso} />
         </Seccion>
       </div>

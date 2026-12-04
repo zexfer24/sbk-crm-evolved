@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import {
-  acumuladoPorHora,
   antiguedadTexto,
   cantidadPorVencer,
   cuentaRegresiva,
@@ -11,16 +10,12 @@ import {
   ETIQUETA_VENTANA,
   estadoVentanaEnVivo,
   filasDeDondeTarjeta,
-  ingresosPorMes,
   itemsDeVista,
-  metaAcumuladaPorHora,
   origenesConFila,
   origenesDeVista,
   ORIGENES_DE_CANAL,
   proximaApertura,
-  serieDeVista,
   textoVentana,
-  variacion,
   ventanaDeHoy,
   ventanaEscribible,
 } from "@/components/paneles/dashboard/calculos";
@@ -31,31 +26,8 @@ import {
   activas,
   activasComoHoy,
   activasConDesglose,
-  ventas,
-  ventasHoy,
 } from "@/components/paneles/dashboard/dashboard-fixtures";
 import { EQUIPOS_ACTIVA, ORIGENES_ACTIVA, VENTANAS_ACTIVA, type PanelVentasActivas } from "@/lib/paneles/parse";
-
-describe("variacion", () => {
-  it("da el cambio porcentual con un decimal", () => {
-    expect(variacion(1234.5, 1100)).toBe(12.2);
-    expect(variacion(50, 100)).toBe(-50);
-  });
-  it("no se puede calcular sin período previo o con previo en cero: null, nunca 0", () => {
-    expect(variacion(100, null)).toBeNull();
-    expect(variacion(100, 0)).toBeNull();
-    expect(variacion(null, 100)).toBeNull();
-  });
-});
-
-describe("serieDeVista", () => {
-  it("suma los canales en el resumen y toma uno solo en su vista", () => {
-    const v = ventas();
-    expect(serieDeVista(v, "resumen", "ingresos")).toEqual([300, 450, 484.5]);
-    expect(serieDeVista(v, "online", "ingresos")).toEqual([200, 300, 300]);
-    expect(serieDeVista(v, "tienda", "envios")).toEqual([1, 2, 2]);
-  });
-});
 
 describe("desgloseActivas", () => {
   it("en el resumen usa el total y el reparto presupuestos/carritos", () => {
@@ -168,52 +140,6 @@ describe("proximaApertura", () => {
     expect(proximaApertura(DEFAULT_BUSINESS_HOURS, new Date("2026-11-13T10:00:00-04:00"))).toBeNull();
     const cerrada = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     expect(proximaApertura(cerrada, AHORA_DOMINGO)).toBeNull();
-  });
-});
-
-describe("acumuladoPorHora", () => {
-  it("acumula las ventas de hoy hora a hora hasta la hora actual", () => {
-    const acumulado = acumuladoPorHora(ventasHoy(), "resumen", 12);
-    expect(acumulado).toHaveLength(13);
-    expect(acumulado[8]).toBe(0);
-    expect(acumulado[9]).toBe(100);
-    expect(acumulado[11]).toBe(350);
-    expect(acumulado[12]).toBe(350);
-    expect(acumuladoPorHora(ventasHoy(), "tienda", 12)[11]).toBe(50);
-  });
-});
-
-describe("metaAcumuladaPorHora", () => {
-  it("con curva, sigue la forma habitual del día", () => {
-    const curva = Array.from({ length: 24 }, (_, h) => (h < 10 ? 0 : h < 15 ? 0.5 : 1));
-    const meta = metaAcumuladaPorHora(1000, curva, { desde: 8, hasta: 18 });
-    expect(meta[9]).toBe(0);
-    expect(meta[12]).toBe(500);
-    expect(meta[20]).toBe(1000);
-  });
-  it("sin curva, avanza en línea recta durante el horario de atención", () => {
-    const meta = metaAcumuladaPorHora(1000, null, { desde: 8, hasta: 18 });
-    expect(meta[7]).toBe(0);
-    expect(meta[12]).toBe(500);
-    expect(meta[17]).toBe(1000);
-    expect(meta[22]).toBe(1000);
-  });
-});
-
-describe("ingresosPorMes", () => {
-  it("agrupa por mes de Caracas aunque la serie venga por día", () => {
-    const v = ventas({
-      serie: [
-        { t: "2026-10-31T23:00:00-04:00", online: 10, tienda: 1, envios_online: 1, envios_tienda: 1 },
-        { t: "2026-11-01T00:00:00-04:00", online: 20, tienda: 2, envios_online: 1, envios_tienda: 1 },
-        { t: "2026-11-02T00:00:00-04:00", online: 30, tienda: 3, envios_online: 1, envios_tienda: 1 },
-      ],
-    });
-    const meses = ingresosPorMes(v, 2026);
-    expect(meses).toHaveLength(12);
-    expect(meses[9]).toEqual({ mes: 10, online: 10, tienda: 1 });
-    expect(meses[10]).toEqual({ mes: 11, online: 50, tienda: 5 });
-    expect(meses[0]).toEqual({ mes: 1, online: 0, tienda: 0 });
   });
 });
 

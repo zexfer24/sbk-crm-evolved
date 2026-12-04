@@ -715,6 +715,17 @@ jobs:
             -v ON_ERROR_STOP=1 \
             -f supabase/tests/acceso_revertir.sql
 
+      # 20261203010000 (3/12/2026), V-T3 de «Ventas SAINT»: las siete funciones
+      # `facturado_*` que leen lo FACTURADO en SAINT. Las vistas del replicador no
+      # existen en esta base: el test arma una fixture (documentos y renglones, y
+      # las vistas se derivan de ellas, con un dueño temporal) y cubre el cuadre de
+      # los tres módulos, los permisos (asesor, caja, sin fila, anon), el SV001/SV002
+      # sin vistas, el alcance de los pedidos, el cursor, las alertas y que la
+      # columna de margen no salga nunca. Termina en rollback.
+      - name: ventas_saint_facturado -- las siete funciones facturado_* sobre una fixture de las vistas de SAINT
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/ventas_saint_facturado.sql
+
       # A2 T7, plan "Seba no cotiza lo que no es" (30/9/2026): el ARNÉS del
       # catálogo. Corre el `buildCatalogTool` REAL de Seba sobre los ~149 casos de
       # `casos-a2.ts` contra la base que este mismo job acaba de reconstruir desde

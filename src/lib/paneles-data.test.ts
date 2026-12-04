@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  aBloque,
   bloqueAntesDelInicio,
   bloqueConTopeAntesDelInicio,
   fetchMetasVenta,
@@ -9,6 +10,7 @@ import {
   fetchPanelConversaciones,
   fetchPanelVentas,
   fetchPanelVentasActivas,
+  FUNCION_INEXISTENTE,
 } from "./paneles-data";
 
 /**
@@ -202,5 +204,40 @@ describe("bloques para un rango anterior al piso de datos (21/11/2026)", () => {
       detalle: "Los paneles cuentan desde el lunes 16/11/2026",
       recortado: false,
     });
+  });
+});
+
+describe("aBloque con opciones propias (lo usa «Ventas SAINT»)", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const leerCon = (error: { code: string }, opciones?: Parameters<typeof aBloque>[4]) =>
+    aBloque("lo que sea", FUNCION_INEXISTENTE, async () => ({ data: null, error }), () => 1, opciones);
+
+  it("un código propio gana sobre «inexistente» y pone su motivo y su texto", async () => {
+    const r = await leerCon(
+      { code: "PGRST202" },
+      { porCodigo: { PGRST202: { motivo: "error", detalle: "texto propio" } } }
+    );
+    expect(r).toEqual({ ok: false, motivo: "error", detalle: "texto propio" });
+  });
+
+  it("detalleInexistente reemplaza el texto de «migración de los paneles»", async () => {
+    const r = await leerCon({ code: "42883" }, { detalleInexistente: "otra migración" });
+    expect(r).toEqual({ ok: false, motivo: "no_disponible", detalle: "otra migración" });
+  });
+
+  it("el 42501 se relanza aunque haya un código propio", async () => {
+    await expect(leerCon({ code: "42501" }, { porCodigo: { "42501": { motivo: "error", detalle: "x" } } })).rejects.toMatchObject({
+      code: "42501",
+    });
+  });
+
+  it("sin opciones el texto es el de siempre", async () => {
+    const r = await leerCon({ code: "PGRST202" });
+    expect(r).toMatchObject({ ok: false, motivo: "no_disponible" });
+    if (!r.ok) expect(r.detalle).toContain("migración de los paneles");
   });
 });

@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { GraficoRitmo } from "./grafico-ritmo";
 
 /**
@@ -52,5 +52,30 @@ describe("GraficoRitmo", () => {
     expect(angosto * 24).toBeLessThanOrEqual(390);
     medir(1440);
     expect(horas().length).toBeGreaterThan(angosto);
+  });
+
+  // 2/12/2026 (V-T8a): la meta salió de /panel; el ritmo por hora se dibuja igual con solo lo acumulado real.
+  it("sin `meta` dibuja solo la línea real: ni trazo de meta ni «meta» en la lectura", () => {
+    const { container } = render(
+      <GraficoRitmo real={real} desdeHora={0} hastaHora={23} horaActual={10} ariaLabel="Ritmo del día" />
+    );
+    medir(390);
+    expect(container.querySelector(".pd-ritmo__real")).not.toBeNull();
+    expect(container.querySelector(".pd-ritmo__meta")).toBeNull();
+    expect(container.querySelector(".pd-ritmo__rejilla")).not.toBeNull();
+  });
+
+  it("la lectura por teclado dice solo lo real cuando no hay meta", () => {
+    const { container, getByRole } = render(
+      <GraficoRitmo real={real} desdeHora={0} hastaHora={23} horaActual={10} ariaLabel="Ritmo del día" />
+    );
+    medir(390);
+    act(() => {
+      getByRole("img", { name: "Ritmo del día" }).focus();
+    });
+    fireEvent.keyDown(getByRole("img", { name: "Ritmo del día" }), { key: "ArrowRight" });
+    const lectura = container.querySelector(".pd-ritmo__lectura");
+    expect(lectura).toHaveTextContent("00:00. Real $0,00.");
+    expect(lectura).not.toHaveTextContent(/meta/i);
   });
 });

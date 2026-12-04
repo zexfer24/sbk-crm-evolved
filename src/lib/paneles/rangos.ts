@@ -41,7 +41,8 @@ export interface RangosDelDashboard {
   hoy: RangoPanel;
   /**
    * Los 40 días ANTERIORES a hoy, sin hoy: su `perfil_horario` alimenta la
-   * curva horaria de la proyección y su `serie`, la racha de metas cumplidas.
+   * curva horaria de la proyección (la racha de metas se mudó a «Ventas SAINT»,
+   * V-T8a, 2/12/2026).
    */
   historia: RangoPanel;
   /** Del 1/1 a ahora: el tablero mensual. */
@@ -80,8 +81,6 @@ export interface RangosDeAnaliticas {
   /** `true` si el período, sin piso, habría empezado antes de él (el recorte cambió el tramo). */
   periodoRecortado: boolean;
   anio: RangoPanel;
-  /** Los últimos 40 días INCLUYENDO hoy: el calendario de rendimiento. */
-  ultimos40: RangoPanel;
 }
 
 export function rangosDeAnaliticas(
@@ -89,13 +88,11 @@ export function rangosDeAnaliticas(
   ahora: Date = new Date(),
   piso: Date | null = INICIO_PANELES
 ): RangosDeAnaliticas {
-  const medianocheHoy = rangoDe("hoy", ahora, null).desde;
   return {
     periodo: rangoDe(periodo, ahora, piso),
     previo: rangoPrevio(periodo, ahora, piso),
     piso,
     periodoRecortado: seRecorta(periodo, ahora, piso),
     anio: rangoDe("anio", ahora, piso),
-    ultimos40: rango(new Date(medianocheHoy.getTime() - 39 * DIA_MS), ahora, "Últimos 40 días", piso),
   };
 }

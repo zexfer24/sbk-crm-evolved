@@ -16,12 +16,11 @@ import { SlidingPills } from "@/components/sliding-pills";
  */
 
 export const SECCIONES = [
-  { id: "ingresos", etiqueta: "Ingresos" },
+  { id: "ingresos", etiqueta: "Enviado" },
   { id: "embudo", etiqueta: "Embudo" },
   { id: "ventas-activas", etiqueta: "Ventas activas" },
   { id: "unidades", etiqueta: "Unidades" },
   { id: "conversion", etiqueta: "Conversión" },
-  { id: "rendimiento", etiqueta: "Rendimiento" },
   { id: "mensual", etiqueta: "Mensual" },
 ] as const;
 

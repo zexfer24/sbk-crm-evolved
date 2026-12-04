@@ -82,7 +82,7 @@ export function TarjetaMostrador({ personas, ventas }: { personas: PanelAsesores
       </div>
 
       {filas.length === 0 ? (
-        <p className="pn-vacio">Nadie envió ventas de tienda en este período.</p>
+        <p className="pn-vacio">Nadie envió nada de tienda en este período.</p>
       ) : (
         <ul className="pn-lista">
           {filas.map((p) => (

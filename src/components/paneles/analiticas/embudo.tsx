@@ -27,8 +27,8 @@ import { MapaDeCalor } from "./calor";
  * del reclamo queda al final, separado del verde por tres segmentos.
  */
 const RESULTADOS = [
-  { id: "compraron", etiqueta: "Compraron", color: "var(--pn-bien)" },
-  { id: "carrito_sin_compra", etiqueta: "Carrito sin compra", color: "var(--pn-alerta)" },
+  { id: "compraron", etiqueta: "Con envío a SAINT", color: "var(--pn-bien)" },
+  { id: "carrito_sin_compra", etiqueta: "Carrito sin envío", color: "var(--pn-alerta)" },
   { id: "solo_preguntaron", etiqueta: "Solo preguntaron", color: "var(--pn-online)" },
   { id: "sin_respuesta", etiqueta: "Sin respuesta", color: "var(--an-neutro)" },
   { id: "reclamo", etiqueta: "Reclamo", color: "var(--pn-critico)" },
@@ -56,8 +56,8 @@ export function EmbudoConversacional({
           <p className="an-nota">
             <Info size={16} aria-hidden="true" />
             <span>
-              <b>El embudo mide el chat.</b> Las ventas en tienda no pasan por una conversación de WhatsApp, así que
-              no hay quién escribió, respondió ni compró que contar. Cambia a Resumen u Online para verlo.
+              <b>El embudo mide el chat.</b> Los envíos de tienda no salen de una conversación de WhatsApp, así que
+              no hay mensajes, respuestas ni envíos que contar. Cambia a Resumen u Online para verlo.
             </span>
           </p>
         </section>
@@ -176,27 +176,27 @@ export function EmbudoConversacional({
                       <dd>Se creó o cambió algún renglón del carrito de esa conversación dentro del período.</dd>
                     </div>
                     <div>
-                      <dt>Compraron</dt>
+                      <dt>Con envío a SAINT</dt>
                       <dd>Hay un envío a SAINT de esa conversación dentro del período.</dd>
                     </div>
                   </dl>
                   <h3>En qué terminaron (en este orden de prioridad)</h3>
                   <dl className="an-definiciones">
                     <div>
-                      <dt>Compraron</dt>
+                      <dt>Con envío a SAINT</dt>
                       <dd>Tienen un envío a SAINT en el período.</dd>
                     </div>
                     <div>
                       <dt>Reclamo</dt>
-                      <dd>El contacto tiene una etiqueta que empieza por «reclamo» y no compró.</dd>
+                      <dd>El contacto tiene una etiqueta que empieza por «reclamo» y no tiene envío.</dd>
                     </div>
                     <div>
-                      <dt>Carrito sin compra</dt>
+                      <dt>Carrito sin envío</dt>
                       <dd>Armaron un carrito pero no hay envío.</dd>
                     </div>
                     <div>
                       <dt>Solo preguntaron</dt>
-                      <dd>Les respondieron, no armaron carrito y no compraron.</dd>
+                      <dd>Les respondieron, no armaron carrito y no tienen envío.</dd>
                     </div>
                     <div>
                       <dt>Sin respuesta</dt>

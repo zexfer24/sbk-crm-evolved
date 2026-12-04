@@ -6,11 +6,15 @@
  * «Paneles» única). Una ruta desconocida cae en el Dashboard, que es la raíz de
  * `/panel`.
  */
-export type PanelActivo = "dashboard" | "analiticas" | "asesores";
+export type PanelActivo = "dashboard" | "analiticas" | "asesores" | "ventas-saint";
 
 export function panelActivoDeRuta(pathname: string | null | undefined): PanelActivo {
   const ruta = (pathname ?? "").split("?")[0].replace(/\/+$/, "");
   if (ruta === "/panel/analiticas" || ruta.startsWith("/panel/analiticas/")) return "analiticas";
   if (ruta === "/panel/asesores" || ruta.startsWith("/panel/asesores/")) return "asesores";
+  // «Ventas SAINT» (2/12/2026, plan «Ventas SAINT», V-T5) vive FUERA de `/panel`
+  // pero comparte el marco de los paneles (`PanelMarco`), así que su ruta también
+  // marca su propia entrada. Un asesor la abre; por eso NO cuelga de `/panel`.
+  if (ruta === "/ventas-saint" || ruta.startsWith("/ventas-saint/")) return "ventas-saint";
   return "dashboard";
 }

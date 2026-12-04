@@ -45,7 +45,7 @@ function TipoDePrecio({ dato, vista }: { dato: PanelVentas; vista: Vista }) {
             Promoción o estándar
           </h2>
           <p className="pn-subtitulo" style={{ marginTop: 4 }}>
-            Unidades vendidas según el precio con que salieron.
+            Unidades enviadas, según su precio.
           </p>
         </div>
       </div>
@@ -88,15 +88,15 @@ function TopRepuestos({ dato, vista }: { dato: PanelVentas; vista: Vista }) {
     <section className="pn-card pn-card--panel pn-c7" aria-labelledby="an-top-titulo">
       <div className="pn-card__cab">
         <div>
-          <p className="pn-eyebrow">Unidades vendidas</p>
+          <p className="pn-eyebrow">Unidades enviadas</p>
           <h2 className="pn-card__titulo" id="an-top-titulo">
-            Repuestos más vendidos
+            Repuestos más enviados
           </h2>
         </div>
         <span className="pn-chip pn-chip--neutro">{formatoEntero(total)} unidades en total</span>
       </div>
       {filas.length === 0 ? (
-        <p className="pn-vacio">Sin repuestos vendidos en este período.</p>
+        <p className="pn-vacio">Sin repuestos enviados en este período.</p>
       ) : (
         <div className="pn-tabla-wrap">
           <table className="pn-tabla an-tabla">
@@ -109,7 +109,7 @@ function TopRepuestos({ dato, vista }: { dato: PanelVentas; vista: Vista }) {
                 </th>
                 {conIngresos && (
                   <th scope="col" className="pn-der">
-                    Ingresos
+                    Monto
                   </th>
                 )}
                 {conIngresos && tiendaVisible() && (

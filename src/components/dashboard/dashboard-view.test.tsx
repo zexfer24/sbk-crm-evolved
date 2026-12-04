@@ -195,6 +195,7 @@ describe("DashboardView: barra superior", () => {
       ["Clientes", "/clientes"],
       ["Casos", "/casos"],
       ["Ventas", "/ventas"],
+      ["Ventas SAINT", "/ventas-saint"],
       ["Inventario", "/inventario"],
       ["Control de IA", "/agent-control"],
       ["Recorrido", "/recorrido"],
@@ -206,13 +207,14 @@ describe("DashboardView: barra superior", () => {
     expect(container.querySelector('nav.dash-nav a[href="/"]')).toBeNull();
   });
 
-  it("un supervisor suma Dashboard, Analíticas y Asesores al principio", () => {
+  it("un supervisor suma Dashboard, Analíticas, Asesores y Ventas SAINT al principio", () => {
     const { container } = renderView({ currentAgent: SUPERVISOR });
 
-    expect(enlaces(container).slice(0, 4)).toEqual([
+    expect(enlaces(container).slice(0, 5)).toEqual([
       ["Dashboard", "/panel"],
       ["Analíticas", "/panel/analiticas"],
       ["Asesores", "/panel/asesores"],
+      ["Ventas SAINT", "/ventas-saint"],
       ["Bandeja", "/inbox"],
     ]);
     expect(enlaces(container).at(-3)).toEqual(["Recorrido", "/recorrido"]);

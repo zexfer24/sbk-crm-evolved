@@ -3,17 +3,14 @@ import type { Vista } from "@/lib/paneles/canal";
 import {
   EQUIPOS_ACTIVA,
   ORIGENES_ACTIVA,
-  sumaCanales,
   type CanalId,
-  type CanalVentas,
   type EquipoActiva,
   type MontoCantidad,
   type OrigenActiva,
-  type PanelVentas,
   type PanelVentasActivas,
   type VentanaActiva,
 } from "@/lib/paneles/parse";
-import { crmDayKey, shiftDayKey, todayKey } from "@/lib/sales-day";
+import { shiftDayKey, todayKey } from "@/lib/sales-day";
 import { crmMinuteOfDay, crmWeekday } from "@/lib/time-zone";
 
 /**
@@ -25,31 +22,6 @@ import { crmMinuteOfDay, crmWeekday } from "@/lib/time-zone";
 
 function centavos(n: number): number {
   return Math.round(n * 100) / 100;
-}
-
-/** Los totales del canal elegido; "resumen" suma los dos. */
-export function canalDeVista(v: PanelVentas, vista: Vista): CanalVentas {
-  return vista === "resumen" ? sumaCanales(v) : v.canales[vista];
-}
-
-/** La medida de cada tramo de la serie, para la vista elegida. */
-export function serieDeVista(v: PanelVentas, vista: Vista, medida: "ingresos" | "envios"): number[] {
-  return v.serie.map((p) => {
-    const online = medida === "ingresos" ? p.online : p.envios_online;
-    const tienda = medida === "ingresos" ? p.tienda : p.envios_tienda;
-    if (vista === "online") return online;
-    if (vista === "tienda") return tienda;
-    return centavos(online + tienda);
-  });
-}
-
-/**
- * Cambio porcentual con un decimal. `null` si falta el actual o el previo, o si
- * el previo es 0 (no se divide: "creció infinito" no es una cifra).
- */
-export function variacion(actual: number | null, previo: number | null): number | null {
-  if (actual === null || previo === null || !(previo > 0)) return null;
-  return Math.round((actual / previo - 1) * 1000) / 10;
 }
 
 // ---------------------------------------------------------------------------
@@ -396,9 +368,10 @@ export function ventanaDeHoy(horario: BusinessHours, ahora: Date): { desde: numb
  * La próxima apertura de la tienda (15/11/2026, para la tarjeta de rendimiento
  * en un día cerrado): el día `YYYY-MM-DD` de Caracas en que abre y cómo decirlo
  * («el lunes», «8:00 am»). El texto sale de `businessStatus` —que ya sabe leer el
- * horario y no se duplica—; acá solo se le añade la fecha, que la tarjeta
- * necesita para preguntarle a `metaDelDia` qué meta regirá ese día. `null` si la
- * tienda está abierta ahora o si no abre ningún día de la semana.
+ * horario y no se duplica—; acá solo se le añade la fecha. Hasta el 2/12/2026
+ * (V-T8a) la tarjeta la usaba para preguntar qué meta regía ese día; la meta se
+ * mudó y hoy solo se pinta la etiqueta y la hora. `null` si la tienda está
+ * abierta ahora o si no abre ningún día de la semana.
  */
 export function proximaApertura(
   horario: BusinessHours,
@@ -419,98 +392,14 @@ export function proximaApertura(
   return null;
 }
 
-/** Un horario que abre todos los días: para leer la meta vigente de HOY aunque hoy sea cerrado. */
-export const HORARIO_SIEMPRE_ABIERTO: BusinessHours = {
-  mon: [["00:00", "23:59"]],
-  tue: [["00:00", "23:59"]],
-  wed: [["00:00", "23:59"]],
-  thu: [["00:00", "23:59"]],
-  fri: [["00:00", "23:59"]],
-  sat: [["00:00", "23:59"]],
-  sun: [["00:00", "23:59"]],
-};
-
 /** La hora de Caracas de un instante, entera (0–23). */
 export function horaEnteraDeCaracas(instante: Date): number {
   return Math.floor(crmMinuteOfDay(instante) / 60);
 }
 
-/** Lo vendido hasta el cierre de cada hora (0..`hastaHora`), para la vista elegida: la línea real del ritmo. */
-export function acumuladoPorHora(v: PanelVentas, vista: Vista, hastaHora: number): number[] {
-  const porHora = Array<number>(hastaHora + 1).fill(0);
-  const valores = serieDeVista(v, vista, "ingresos");
-  v.serie.forEach((p, i) => {
-    const hora = horaEnteraDeCaracas(new Date(p.t));
-    if (hora >= 0 && hora <= hastaHora) porHora[hora] += valores[i];
-  });
-  let suma = 0;
-  return porHora.map((monto) => {
-    suma += monto;
-    return centavos(suma);
-  });
-}
-
-/**
- * La meta acumulada al cierre de cada hora (24 valores). Con curva horaria es
- * la forma habitual del día; sin ella, una recta de 0 a la meta durante el
- * horario de atención. Sin ninguna de las dos (día cerrado), ceros.
- */
-export function metaAcumuladaPorHora(
-  meta: number,
-  curva: number[] | null,
-  ventana: { desde: number; hasta: number } | null
-): number[] {
-  return Array.from({ length: 24 }, (_, h) => {
-    if (curva) return centavos(meta * curva[h]);
-    if (!ventana) return 0;
-    const fraccion = Math.min(1, Math.max(0, (h + 1 - ventana.desde) / (ventana.hasta - ventana.desde)));
-    return centavos(meta * fraccion);
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Tablero mensual
-// ---------------------------------------------------------------------------
-
-/**
- * Los 12 meses del año con lo enviado por canal. La serie puede llegar por día
- * (el año tiene menos de 93 días hasta principios de abril) o por mes: se
- * agrupa por el mes de Caracas de cada tramo en los dos casos.
- */
-export function ingresosPorMes(v: PanelVentas, anio: number): { mes: number; online: number; tienda: number }[] {
-  const meses = Array.from({ length: 12 }, (_, i) => ({ mes: i + 1, online: 0, tienda: 0 }));
-  for (const p of v.serie) {
-    const [a, m] = crmDayKey(p.t).split("-").map(Number);
-    if (a !== anio) continue;
-    meses[m - 1].online = centavos(meses[m - 1].online + p.online);
-    meses[m - 1].tienda = centavos(meses[m - 1].tienda + p.tienda);
-  }
-  return meses;
-}
-
 // ---------------------------------------------------------------------------
 // Personas
 // ---------------------------------------------------------------------------
-
-/** Quien armó y envió, sumado entre canales en el resumen o solo el canal de la vista. */
-export function enviosPorPersona(
-  v: PanelVentas,
-  vista: Vista
-): { agent_id: string; nombre: string; rol: string; envios: number; ingresos: number | null; canal: CanalId | null }[] {
-  const mapa = new Map<string, { agent_id: string; nombre: string; rol: string; envios: number; ingresos: number | null; canal: CanalId | null }>();
-  for (const p of v.personas) {
-    if (vista !== "resumen" && p.canal !== vista) continue;
-    const previa = mapa.get(p.agent_id);
-    if (!previa) {
-      mapa.set(p.agent_id, { agent_id: p.agent_id, nombre: p.nombre, rol: p.rol, envios: p.envios, ingresos: p.ingresos, canal: p.canal });
-      continue;
-    }
-    previa.envios += p.envios;
-    previa.ingresos = previa.ingresos === null && p.ingresos === null ? null : centavos((previa.ingresos ?? 0) + (p.ingresos ?? 0));
-    previa.canal = null;
-  }
-  return [...mapa.values()].sort((a, b) => b.envios - a.envios || (b.ingresos ?? 0) - (a.ingresos ?? 0));
-}
 
 /** "AB" para "Ana Borges"; "?" sin nombre. */
 export function iniciales(nombre: string): string {

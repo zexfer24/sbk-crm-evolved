@@ -119,13 +119,19 @@
   color: var(--lm-muted);
   min-width: 0;
 }
-.pn-boton--refrescar {
+/* 3/12/2026: con UNA sola clase esta regla perdía contra `.pn-boton` (más abajo en la hoja, mismo peso):
+   su `padding: 7px 14px` sumaba 28 px a un botón de 26 y el svg quedaba en 0 px, un círculo vacío en
+   los dos temas. Dos clases le ganan sin depender del orden (`paneles-css.test.ts`). */
+.pn-boton.pn-boton--refrescar {
   flex-shrink: 0;
   justify-content: center;
   width: 26px;
   height: 26px;
   padding: 0;
   color: var(--lm-muted);
+}
+.pn-boton--refrescar > svg {
+  flex-shrink: 0;
 }
 .pn-boton--refrescar:hover:not(:disabled) {
   color: var(--lm-ink);

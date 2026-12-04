@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { DEFAULT_BUSINESS_HOURS } from "@/lib/business-hours";
 import type { MetaVenta } from "./parse";
 import { INICIO_PANELES } from "./periodos";
@@ -6,16 +6,14 @@ import {
   MIN_DIAS_CURVA,
   curvaHoraria,
   diasConVentasParaCurva,
-  faltante,
-  metaDelDia,
+  metaDiariaDelDia,
   porcentaje,
   proyeccion,
   racha,
 } from "./rendimiento";
 
-// Estos tests describen el canal «tienda» visible (D1, 21/11/2026: hoy está oculto); `tienda-oculta.test.tsx` cubre el caso oculto.
-vi.mock("@/lib/paneles/canal-config", () => ({ CANAL_TIENDA_VISIBLE: true }));
-
+// Sin `vi.mock` de `canal-config` a propósito (V-T8a, 2/12/2026): `metaDiariaDelDia` NO depende de
+// `CANAL_TIENDA_VISIBLE` (hoy `false`), y estos tests lo prueban con el valor real.
 // 2026-11-13 es viernes; 2026-11-15 es domingo (cerrado en el horario por defecto).
 const metas: MetaVenta[] = [
   { canal: "online", vigente_desde: "2026-01-01", monto_usd: 500 },
@@ -23,44 +21,45 @@ const metas: MetaVenta[] = [
   { canal: "tienda", vigente_desde: "2026-01-01", monto_usd: 1000 },
 ];
 
-describe("metaDelDia", () => {
+describe("metaDiariaDelDia", () => {
   it("usa la fila con el vigente_desde más alto que no pase del día", () => {
-    expect(metaDelDia(metas, "online", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(800);
-    expect(metaDelDia(metas, "online", "2026-11-09", DEFAULT_BUSINESS_HOURS)).toBe(500);
+    expect(metaDiariaDelDia(metas, "online", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(800);
+    expect(metaDiariaDelDia(metas, "online", "2026-11-09", DEFAULT_BUSINESS_HOURS)).toBe(500);
   });
 
   it("el día vigente_desde cuenta (es inclusivo)", () => {
-    expect(metaDelDia(metas, "online", "2026-11-10", DEFAULT_BUSINESS_HOURS)).toBe(800);
+    expect(metaDiariaDelDia(metas, "online", "2026-11-10", DEFAULT_BUSINESS_HOURS)).toBe(800);
   });
 
   it("domingo cerrado → null", () => {
-    expect(metaDelDia(metas, "online", "2026-11-15", DEFAULT_BUSINESS_HOURS)).toBeNull();
-    expect(metaDelDia(metas, "resumen", "2026-11-15", DEFAULT_BUSINESS_HOURS)).toBeNull();
+    expect(metaDiariaDelDia(metas, "online", "2026-11-15", DEFAULT_BUSINESS_HOURS)).toBeNull();
+    expect(metaDiariaDelDia(metas, "resumen", "2026-11-15", DEFAULT_BUSINESS_HOURS)).toBeNull();
   });
 
-  it("resumen = online + tienda", () => {
-    expect(metaDelDia(metas, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(1800);
+  it("resumen = online + tienda, siempre: con la tienda oculta en los paneles también suma las dos", () => {
+    expect(metaDiariaDelDia(metas, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(1800);
   });
 
   it("resumen con un solo canal con meta suma lo que haya", () => {
-    expect(
-      metaDelDia(
-        metas.filter((m) => m.canal === "tienda"),
-        "resumen",
-        "2026-11-13",
-        DEFAULT_BUSINESS_HOURS
-      )
-    ).toBe(1000);
+    const soloTienda = metas.filter((m) => m.canal === "tienda");
+    const soloOnline = metas.filter((m) => m.canal === "online");
+    expect(metaDiariaDelDia(soloTienda, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(1000);
+    expect(metaDiariaDelDia(soloOnline, "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBe(800);
+  });
+
+  it("cada canal suma SU meta vigente de ESE día", () => {
+    // El 9/11 la online todavía era 500 (la de 800 rige desde el 10/11).
+    expect(metaDiariaDelDia(metas, "resumen", "2026-11-09", DEFAULT_BUSINESS_HOURS)).toBe(1500);
   });
 
   it("sin meta vigente → null", () => {
-    expect(metaDelDia(metas, "online", "2025-12-31", DEFAULT_BUSINESS_HOURS)).toBeNull();
-    expect(metaDelDia([], "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBeNull();
+    expect(metaDiariaDelDia(metas, "online", "2025-12-31", DEFAULT_BUSINESS_HOURS)).toBeNull();
+    expect(metaDiariaDelDia([], "resumen", "2026-11-13", DEFAULT_BUSINESS_HOURS)).toBeNull();
   });
 
   it("un sábado abierto sí tiene meta", () => {
     const horario = { ...DEFAULT_BUSINESS_HOURS, sat: [["08:00", "13:00"]] as [string, string][] };
-    expect(metaDelDia(metas, "tienda", "2026-11-14", horario)).toBe(1000);
+    expect(metaDiariaDelDia(metas, "tienda", "2026-11-14", horario)).toBe(1000);
   });
 });
 
@@ -230,12 +229,7 @@ describe("racha", () => {
   });
 });
 
-describe("faltante y porcentaje", () => {
-  it("faltante es lo que resta para la meta, nunca negativo", () => {
-    expect(faltante(300, 800)).toBe(500);
-    expect(faltante(900, 800)).toBe(0);
-  });
-
+describe("porcentaje", () => {
   it("porcentaje del logrado sobre la meta, con un decimal", () => {
     expect(porcentaje(300, 800)).toBe(37.5);
     expect(porcentaje(1000, 800)).toBe(125);
@@ -243,8 +237,6 @@ describe("faltante y porcentaje", () => {
   });
 
   it("sin meta o sin logrado → null; meta 0 → null (no divide)", () => {
-    expect(faltante(300, null)).toBeNull();
-    expect(faltante(null, 800)).toBeNull();
     expect(porcentaje(300, null)).toBeNull();
     expect(porcentaje(null, 800)).toBeNull();
     expect(porcentaje(300, 0)).toBeNull();
