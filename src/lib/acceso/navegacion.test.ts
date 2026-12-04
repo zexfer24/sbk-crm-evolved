@@ -247,8 +247,42 @@ describe("permitido: true", () => {
   });
 });
 
+describe("/ventas-saint: cruce con acceso por equipo y roles", () => {
+  it("rol seguridad redirige a /seguridad sin consultar el estado", () => {
+    expect(decidirNavegacion(entrada("/ventas-saint", "seguridad"), undefined)).toEqual({
+      tipo: "redirige",
+      destino: "/seguridad",
+    });
+  });
+
+  it("rol caja redirige a /inventario sin consultar el estado", () => {
+    expect(decidirNavegacion(entrada("/ventas-saint", "caja"), undefined)).toEqual({
+      tipo: "redirige",
+      destino: "/inventario",
+    });
+  });
+
+  it.each(["agent", "supervisor"] as const)(
+    "%s con permitido: false (equipo pendiente o sin equipo con exigencia activa) redirige a /equipo?volver=%2Fventas-saint",
+    (rol) => {
+      expect(decidir("/ventas-saint", rol, estadoDe("pendiente", true, rol))).toEqual({
+        tipo: "redirige",
+        destino: "/equipo?volver=%2Fventas-saint",
+      });
+      expect(decidir("/ventas-saint", rol, estadoDe("sin_equipo", true, rol))).toEqual({
+        tipo: "redirige",
+        destino: "/equipo?volver=%2Fventas-saint",
+      });
+    },
+  );
+
+  it.each(["agent", "supervisor"] as const)("%s con permitido: true pasa", (rol) => {
+    expect(decidir("/ventas-saint", rol, estadoDe("ok", true, rol))).toEqual({ tipo: "pasa" });
+  });
+});
+
 describe("sin bucles: ninguna combinación rota entre pantallas", () => {
-  const RUTAS = ["/", "/login", "/equipo", "/seguridad"];
+  const RUTAS = ["/", "/login", "/equipo", "/seguridad", "/ventas-saint"];
   const MAX_SALTOS = 5;
 
   /** Sigue las redirecciones del proxy desde `ruta` hasta una página que pasa. */

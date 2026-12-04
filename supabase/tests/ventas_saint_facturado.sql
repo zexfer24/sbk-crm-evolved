@@ -1513,6 +1513,85 @@ select pg_temp.cmp('ultimo_documento_en: el último no futuro (ni el futuro ni e
 delete from public.fx_documentos where numdoc in (91, 92, 93);
 
 -- ---------------------------------------------------------------------------
+-- 20. Cruce con acceso_por_equipo (4/12/2026): con `acceso_config.exigir = true`,
+--     `facturado_*` obedece el candado de equipos aprobados y roles a través de
+--     `facturado_alcance()` -> `is_supervisor_or_admin()` / `is_agent()` -> `acceso_rol()`.
+-- ---------------------------------------------------------------------------
+create or replace function pg_temp.como_jwt(p_sub uuid, p_sid text, p_olvidar boolean default false) returns void
+language plpgsql as $$
+declare
+  v_claims jsonb;
+begin
+  reset role;
+  v_claims := jsonb_build_object(
+    'sub', p_sub,
+    'role', 'authenticated',
+    'aal', 'aal1',
+    'iat', floor(extract(epoch from now()))::bigint
+  );
+  if p_sid is not null then
+    v_claims := v_claims || jsonb_build_object('session_id', p_sid);
+  end if;
+  perform set_config('request.jwt.claims', v_claims::text, true);
+  perform set_config('request.jwt.claim.sub', '', true);
+  if p_olvidar then
+    perform set_config('sbk.acceso_clave', '', true);
+    perform set_config('sbk.acceso_valor', '', true);
+  end if;
+  execute 'set local role authenticated';
+end $$;
+
+select pg_temp.como(null);
+update public.acceso_config set exigir = true where id = 1;
+
+insert into public.acceso_equipos (id, huella, llave_publica, codigo, estado, tipo, nombre) values
+  ('f70e0000-0000-0000-0000-000000000001', 'vsf-h-pend', '{}'::jsonb, 'VSFPND', 'pendiente', 'computadora', null);
+insert into public.acceso_sesiones (session_id, equipo_id, agent_id, valido_hasta) values
+  ('f75e0000-0000-0000-0000-000000000002', 'f70e0000-0000-0000-0000-000000000001', 'f7a00000-0000-0000-0000-0000000000b1', now() + interval '1 hour'),
+  ('f75e0000-0000-0000-0000-000000000004', 'f70e0000-0000-0000-0000-000000000001', 'f7a00000-0000-0000-0000-0000000000a1', now() + interval '1 hour');
+
+-- (a) Supervisor válido cuya session_id no tiene equipo aprobado -> 42501 en facturado_totales.
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000b1', 'f75e0000-0000-0000-0000-000000000001', true);
+select pg_temp.esperar('20a supervisor sin sesión vinculada -> 42501 en totales',
+  pg_temp.llamar(null, $q$select public.facturado_totales('2026-12-03', '2026-12-04')$q$), '^error 42501');
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000b1', 'f75e0000-0000-0000-0000-000000000002');
+select pg_temp.esperar('20a supervisor en equipo pendiente -> 42501 en totales',
+  pg_temp.llamar(null, $q$select public.facturado_totales('2026-12-03', '2026-12-04')$q$), '^error 42501');
+
+-- (b) Asesor válido cuya session_id no tiene equipo aprobado -> 42501 en facturado_pedidos.
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000a1', 'f75e0000-0000-0000-0000-000000000003');
+select pg_temp.esperar('20b asesor sin sesión vinculada -> 42501 en pedidos',
+  pg_temp.llamar(null, $q$select public.facturado_pedidos('2026-10-01', '2026-11-01')$q$), '^error 42501');
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000a1', 'f75e0000-0000-0000-0000-000000000004');
+select pg_temp.esperar('20b asesor en equipo pendiente -> 42501 en pedidos',
+  pg_temp.llamar(null, $q$select public.facturado_pedidos('2026-10-01', '2026-11-01')$q$), '^error 42501');
+
+-- (c) Cuenta con role = 'seguridad' -> 42501 en facturado_pedidos.
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000a6', 'f75e0000-0000-0000-0000-000000000006');
+select pg_temp.esperar('20c seguridad con exigir=true -> 42501 en pedidos',
+  pg_temp.llamar(null, $q$select public.facturado_pedidos('2026-10-01', '2026-11-01')$q$), '^error 42501');
+
+-- (d) Equipo aprobado y sesiones vigentes (nuevas claims/session_id, sin tocar sbk.acceso_clave):
+--     facturado_totales y facturado_pedidos responden ok.
+select pg_temp.como(null);
+insert into public.acceso_equipos (id, huella, llave_publica, codigo, estado, tipo, nombre, aprobado_en) values
+  ('f70e0000-0000-0000-0000-000000000002', 'vsf-h-ok', '{}'::jsonb, 'VSFEQ2', 'aprobado', 'computadora', 'PC Ventas SAINT', now());
+insert into public.acceso_sesiones (session_id, equipo_id, agent_id, valido_hasta) values
+  ('f75e0000-0000-0000-0000-000000000011', 'f70e0000-0000-0000-0000-000000000002', 'f7a00000-0000-0000-0000-0000000000b1', now() + interval '1 hour'),
+  ('f75e0000-0000-0000-0000-000000000012', 'f70e0000-0000-0000-0000-000000000002', 'f7a00000-0000-0000-0000-0000000000a1', now() + interval '1 hour');
+
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000b1', 'f75e0000-0000-0000-0000-000000000011');
+select pg_temp.esperar('20d supervisor con equipo aprobado -> ok en totales',
+  pg_temp.llamar(null, $q$select public.facturado_totales('2026-12-03', '2026-12-04')$q$), '^ok$');
+select pg_temp.esperar('20d supervisor con equipo aprobado -> ok en pedidos',
+  pg_temp.llamar(null, $q$select public.facturado_pedidos('2026-10-01', '2026-11-01')$q$), '^ok$');
+
+select pg_temp.como_jwt('f7a00000-0000-0000-0000-0000000000a1', 'f75e0000-0000-0000-0000-000000000012');
+select pg_temp.esperar('20d asesor con equipo aprobado -> ok en pedidos',
+  pg_temp.llamar(null, $q$select public.facturado_pedidos('2026-10-01', '2026-11-01')$q$), '^ok$');
+select pg_temp.como(null);
+
+-- ---------------------------------------------------------------------------
 -- Veredicto: un solo raise exception con todas las fallas.
 -- ---------------------------------------------------------------------------
 do $$
