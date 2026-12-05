@@ -195,15 +195,18 @@ function buildMessage(over: Partial<Message> = {}): Message {
   };
 }
 
+interface OpcionesCompositor {
+  quickReplies?: QuickReply[];
+  catalogLinks?: CatalogLink[];
+  templates?: WhatsappTemplate[];
+  insertTextSignal?: { text: string; seq: number } | null;
+  adjuntarFotoInventarioSignal?: { url: string; nombre: string; seq: number } | null;
+}
+
 function composerElement(
   messages: Message[] = [],
   conversation: Conversation = buildConversation(),
-  extra: {
-    quickReplies?: QuickReply[];
-    catalogLinks?: CatalogLink[];
-    templates?: WhatsappTemplate[];
-    insertTextSignal?: { text: string; seq: number } | null;
-  } = {}
+  extra: OpcionesCompositor = {}
 ) {
   return (
     <Composer
@@ -217,6 +220,7 @@ function composerElement(
       onCancelReply={vi.fn()}
       onSendText={onSendTextMock}
       insertTextSignal={extra.insertTextSignal}
+      adjuntarFotoInventarioSignal={extra.adjuntarFotoInventarioSignal}
     />
   );
 }
@@ -224,12 +228,7 @@ function composerElement(
 function renderComposer(
   messages: Message[] = [],
   conversation: Conversation = buildConversation(),
-  extra: {
-    quickReplies?: QuickReply[];
-    catalogLinks?: CatalogLink[];
-    templates?: WhatsappTemplate[];
-    insertTextSignal?: { text: string; seq: number } | null;
-  } = {}
+  extra: OpcionesCompositor = {}
 ) {
   return render(composerElement(messages, conversation, extra));
 }
@@ -1150,6 +1149,136 @@ describe("Composer — Enter envía la imagen pegada", () => {
     pegar(document.body, [foto("captura.png")]);
 
     expect(document.activeElement).toBe(textarea);
+  });
+});
+
+describe("Composer — foto de inventario", () => {
+  const foto = { url: "https://example.com/producto.jpg", nombre: "Disco de freno", seq: 1 };
+
+  function prepararFoto(conversacion = buildConversation()) {
+    const { rerender } = renderComposer([], conversacion);
+    const cuadro = screen.getByRole("textbox", { name: "Mensaje" });
+    const adjuntar = (senal = foto) => rerender(
+      composerElement([], conversacion, { adjuntarFotoInventarioSignal: senal })
+    );
+    return { cuadro, adjuntar, rerender };
+  }
+
+  beforeEach(() => {
+    onSendTextMock.mockClear();
+    sendMediaMessageMock.mockClear();
+    storageUploadMock.mockClear();
+    toastDangerMock.mockClear();
+  });
+
+  it("previsualiza, enfoca el campo y envía una sola imagen sin pie con Intro", async () => {
+    const { cuadro, adjuntar } = prepararFoto();
+    fireEvent.change(cuadro, { target: { value: "Ya estaba escrito" } });
+    adjuntar();
+
+    expect(screen.getByRole("img", { name: foto.nombre })).toHaveAttribute("src", foto.url);
+    expect(cuadro).toHaveFocus();
+    expect(cuadro).toHaveValue("");
+    expect(sendMediaMessageMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(cuadro, { key: "Enter", shiftKey: true });
+    expect(sendMediaMessageMock).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(cuadro, { key: "Enter" });
+    fireEvent.keyDown(cuadro, { key: "Enter" });
+    await waitFor(() => expect(cuadro).toHaveValue("Ya estaba escrito"));
+
+    expect(sendMediaMessageMock).toHaveBeenCalledTimes(1);
+    expect(sendMediaMessageMock).toHaveBeenCalledWith("conv-1", foto.url, "image", undefined, null);
+    expect(storageUploadMock).not.toHaveBeenCalled();
+    expect(onSendTextMock).not.toHaveBeenCalled();
+    fireEvent.keyDown(cuadro, { key: "Enter", repeat: true });
+    expect(onSendTextMock).not.toHaveBeenCalled();
+    adjuntar();
+    expect(screen.queryByRole("img", { name: foto.nombre })).not.toBeInTheDocument();
+  });
+
+  it("usa solo el texto nuevo como pie y conserva los adjuntos del borrador", async () => {
+    const user = crearUsuario();
+    const { cuadro, adjuntar } = prepararFoto();
+    fireEvent.change(cuadro, { target: { value: "Cotización previa" } });
+    const adjunto = new File([new Uint8Array([1, 2, 3])], "captura.png", { type: "image/png" });
+    fireEvent.paste(cuadro, { clipboardData: { files: [adjunto] } });
+    expect(screen.getByRole("button", { name: "Quitar captura.png" })).toBeInTheDocument();
+
+    adjuntar();
+    expect(screen.queryByRole("button", { name: "Quitar captura.png" })).not.toBeInTheDocument();
+    await user.type(cuadro, "Esta es la pieza que tenemos");
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(cuadro).toHaveValue("Cotización previa"));
+    expect(sendMediaMessageMock).toHaveBeenCalledExactlyOnceWith("conv-1", foto.url, "image", "Esta es la pieza que tenemos", null);
+    expect(storageUploadMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Quitar captura.png" })).toBeInTheDocument();
+  });
+
+  it("al quitar la foto vuelve al borrador y en otro chat no reaparece", async () => {
+    const user = crearUsuario();
+    const conversacion = buildConversation();
+    const { cuadro, adjuntar, rerender } = prepararFoto(conversacion);
+    fireEvent.change(cuadro, { target: { value: "Borrador anterior" } });
+    adjuntar();
+    fireEvent.change(cuadro, { target: { value: "Pie que no saldrá" } });
+    await user.click(screen.getByRole("button", { name: `Quitar ${foto.nombre}` }));
+    expect(cuadro).toHaveValue("Borrador anterior");
+    expect(sendMediaMessageMock).not.toHaveBeenCalled();
+
+    adjuntar({ ...foto, seq: 2 });
+    rerender(composerElement([], { ...conversacion, id: "otra-conversacion" }));
+    expect(screen.queryByRole("img", { name: foto.nombre })).not.toBeInTheDocument();
+    adjuntar({ ...foto, seq: 2 });
+    expect(screen.queryByRole("img", { name: foto.nombre })).not.toBeInTheDocument();
+  });
+
+  it("mantiene la foto y el pie si falla el envío con el botón", async () => {
+    const user = crearUsuario();
+    const { cuadro, adjuntar } = prepararFoto();
+    sendMediaMessageMock.mockRejectedValueOnce(new Error("Intenta de nuevo"));
+    adjuntar();
+    fireEvent.change(cuadro, { target: { value: "Pieza para tu moto" } });
+
+    await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+
+    await waitFor(() => expect(toastDangerMock).toHaveBeenCalledWith("Intenta de nuevo"));
+    expect(screen.getByRole("img", { name: foto.nombre })).toBeInTheDocument();
+    expect(cuadro).toHaveValue("Pieza para tu moto");
+
+    await user.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    await waitFor(() => expect(screen.queryByRole("img", { name: foto.nombre })).not.toBeInTheDocument());
+    expect(sendMediaMessageMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { fotoNueva: { ...foto, seq: 2 }, quedaPendiente: false },
+    { fotoNueva: { url: "https://example.com/otra.jpg", nombre: "Bujía", seq: 2 }, quedaPendiente: true },
+  ])("si se selecciona $fotoNueva.nombre durante el envío se conserva solo una foto distinta", async ({ fotoNueva, quedaPendiente }) => {
+    const { cuadro, adjuntar } = prepararFoto();
+    let completarEnvio!: () => void;
+    sendMediaMessageMock.mockReturnValueOnce(new Promise<void>((resolve) => { completarEnvio = resolve; }));
+    adjuntar();
+    fireEvent.keyDown(cuadro, { key: "Enter" });
+
+    adjuntar(fotoNueva);
+    await act(async () => completarEnvio());
+
+    const miniatura = screen.queryByRole("img", { name: fotoNueva.nombre });
+    expect(Boolean(miniatura)).toBe(quedaPendiente);
+    expect(sendMediaMessageMock).toHaveBeenCalledExactlyOnceWith("conv-1", foto.url, "image", undefined, null);
+  });
+
+  it("con la ventana cerrada no admite el envío", () => {
+    const { cuadro, adjuntar } = prepararFoto({
+      ...buildConversation(),
+      lastCustomerMessageAt: new Date(0).toISOString(),
+    });
+    adjuntar();
+    fireEvent.keyDown(cuadro, { key: "Enter" });
+    expect(screen.queryByRole("img", { name: foto.nombre })).not.toBeInTheDocument();
+    expect(sendMediaMessageMock).not.toHaveBeenCalled();
   });
 });
 

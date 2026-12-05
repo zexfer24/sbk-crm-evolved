@@ -5,7 +5,7 @@ import { Check, Handshake, IdCard, MapPin, Pencil, Phone, Radio, Settings2, Tras
 import { Button, TextArea, toast } from "@heroui/react";
 import type { Agent, Conversation, ConversationCartItem, Message, Note, Product, Tag } from "@/lib/types";
 import { createClient } from "@/lib/supabase/client";
-import { addNote, deleteNote, removeTagFromContact, sendMediaMessage, updateNote } from "@/lib/mutations";
+import { addNote, deleteNote, removeTagFromContact, updateNote } from "@/lib/mutations";
 import { isComposerWindowOpen } from "@/lib/whatsapp-window";
 import { fotoPrincipal, puedeEditarFotos } from "@/lib/product-photos";
 import { formatFullDateTime } from "@/lib/format";
@@ -58,6 +58,7 @@ interface ContextPanelProps {
    * este panel) para dejarlo en el cuadro de mensaje sin enviarlo.
    */
   onSendToComposer?: (text: string) => void;
+  onAdjuntarFotoInventario?: (foto: { url: string; nombre: string }) => void;
 }
 
 export function ContextPanel({
@@ -71,6 +72,7 @@ export function ContextPanel({
   onCartChanged,
   onContactTagsChanged,
   onSendToComposer,
+  onAdjuntarFotoInventario,
 }: ContextPanelProps) {
   const [noteDraft, setNoteDraft] = useState("");
   const [isSavingNote, setIsSavingNote] = useState(false);
@@ -95,21 +97,18 @@ export function ContextPanel({
   const { porOrigen: envios, ahora, recargar: recargarEnvios } = useBorradoresSaint("carrito", [conversation.id]);
   const ultimoEnvio = envios.get(conversation.id) ?? null;
 
-  // 30/10/2026 (plan «Cada repuesto con su foto», T6, D3): «Enviar foto» del
-  // buscador. `/api/messages/send` NO revisa la ventana de 24 h (Meta rechaza
-  // con 131047 y llega recién por el webhook), así que se revisa acá con la
-  // MISMA regla y los mismos argumentos que el composer.
+  // El buscador usa la misma ventana que el cuadro de mensaje para ofrecer
+  // únicamente fotos que se puedan enviar en la conversación abierta.
   const ventanaAbierta = useMemo(
     () => isComposerWindowOpen(conversation.lastCustomerMessageAt, messages),
     [conversation.lastCustomerMessageAt, messages]
   );
 
-  // La URL es la pública del bucket `product-photos`: pasa tal cual a Meta
-  // (no es del bucket privado) y la burbuja la pinta directo.
-  async function enviarFotoDelRepuesto(product: Product, caption: string | null) {
+  function adjuntarFotoDelRepuesto(product: Product) {
     const foto = fotoPrincipal(product);
-    if (!foto) throw new Error("Este repuesto no tiene foto.");
-    await sendMediaMessage(conversation.id, foto.url, "image", caption ?? undefined);
+    if (foto && ventanaAbierta) {
+      onAdjuntarFotoInventario?.({ url: foto.url, nombre: product.name });
+    }
   }
 
   const contact = conversation.contact;
@@ -286,12 +285,11 @@ export function ContextPanel({
           // 26/10/2026: el buscador ocupaba media columna aunque no se usara;
           // ahora se pliega y recuerda por visor si quedó abierto.
           desplegable
-          // 30/10/2026: enviar la foto principal del repuesto a ESTA conversación.
-          onEnviarFoto={enviarFotoDelRepuesto}
+          onAdjuntarFoto={onAdjuntarFotoInventario ? adjuntarFotoDelRepuesto : undefined}
           // 6/11/2026: gestionar las fotos desde el buscador; la RLS de
           // product_photos solo deja a supervisor y admin, el botón se alinea.
           puedeEditarFotos={puedeEditarFotos(currentAgent.role)}
-          enviarFotoDeshabilitado={ventanaAbierta ? undefined : "La ventana de 24 h está cerrada"}
+          adjuntarFotoDeshabilitado={ventanaAbierta ? undefined : "La ventana de 24 h está cerrada"}
         />
 
         <ConversationCartBlock

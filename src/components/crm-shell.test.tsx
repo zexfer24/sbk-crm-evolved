@@ -167,12 +167,21 @@ vi.mock("@/components/chat/chat-panel", () => ({
     messages,
     conversation,
     onOpenConversationByPhone,
+    adjuntarFotoInventarioSignal,
   }: {
     messages: Message[];
     conversation: Conversation;
     onOpenConversationByPhone?: (phone: string) => Promise<boolean>;
+    adjuntarFotoInventarioSignal?: { url: string; nombre: string; seq: number } | null;
   }) => (
     <>
+      {adjuntarFotoInventarioSignal && (
+        <output
+          aria-label={adjuntarFotoInventarioSignal.nombre}
+          data-url={adjuntarFotoInventarioSignal.url}
+          data-conversacion={conversation.id}
+        />
+      )}
       {messages.map((message) => (
         <MessageBubble
           key={message.id}
@@ -193,12 +202,14 @@ let contextPanelProps: {
   conversation: Conversation;
   cart: ConversationCartItem[];
   onCartChanged: () => void;
+  onAdjuntarFotoInventario?: (foto: { url: string; nombre: string }) => void;
 } | null = null;
 vi.mock("@/components/context-panel/context-panel", () => ({
   ContextPanel: (props: {
     conversation: Conversation;
     cart: ConversationCartItem[];
     onCartChanged: () => void;
+    onAdjuntarFotoInventario?: (foto: { url: string; nombre: string }) => void;
   }) => ((contextPanelProps = props), null),
 }));
 
@@ -1370,6 +1381,40 @@ describe("CrmShell — cambiar de conversación no muestra el chat anterior", ()
       resolverElFetch([deLaDos]);
     });
     expect(screen.getByText("Mensaje de la conversación dos")).toBeInTheDocument();
+  });
+});
+
+describe("CrmShell — fotos del buscador en el chat", () => {
+  it("pasa la foto al chat abierto y no vuelve a adjuntarla al regresar", async () => {
+    render(
+      <CrmShell
+        currentAgent={currentAgent}
+        initialConversations={[buildConversation(), buildConversation({ id: "conv-2" })]}
+        initialInboxCounts={inboxCounts}
+        allTags={allTags}
+        initialQuickReplies={initialQuickReplies}
+        bcvRate={null}
+        initialAgentSettings={agentSettings}
+        initialConversationId="conv-1"
+      />
+    );
+    await act(async () => {});
+
+    const foto = { url: "https://inventario.example/foto.jpg", nombre: "Bujía CR7HSA" };
+    expect(contextPanelProps?.onAdjuntarFotoInventario).toBeTypeOf("function");
+    act(() => contextPanelProps?.onAdjuntarFotoInventario?.(foto));
+
+    const miniatura = screen.getByRole("status", { name: foto.nombre });
+    expect(miniatura).toHaveAttribute("data-url", foto.url);
+    expect(miniatura).toHaveAttribute("data-conversacion", "conv-1");
+
+    await act(async () => screen.getByRole("button", { name: "abrir conv-2" }).click());
+    expect(contextPanelProps?.conversation.id).toBe("conv-2");
+    expect(screen.queryByRole("status", { name: foto.nombre })).not.toBeInTheDocument();
+
+    await act(async () => screen.getByRole("button", { name: "abrir conv-1" }).click());
+    expect(contextPanelProps?.conversation.id).toBe("conv-1");
+    expect(screen.queryByRole("status", { name: foto.nombre })).not.toBeInTheDocument();
   });
 });
 

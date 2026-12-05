@@ -115,7 +115,7 @@ describe("los precios de un resultado de inventario (propuesta A2 · Tarjetitas)
     expect(regla).toMatch(/font-size:\s*11\.5px\s*;/);
   });
 
-  it("«Enviar foto» va en su propia fila, alineada al borde izquierdo de las tarjetas", async () => {
+  it("«Adjuntar foto» va en su propia fila, alineada al borde izquierdo de las tarjetas", async () => {
     const regla = bloque(await leer("src/components/crm.css"), ".crm-lookup-photo-row");
 
     expect(regla).toMatch(/display:\s*flex\s*;/);

@@ -699,6 +699,17 @@ export function CrmShell({
     seq: number;
     conversationId: string;
   } | null>(null);
+  const secuenciaFotoInventario = useRef(0);
+  const [fotoInventarioParaAdjuntar, setFotoInventarioParaAdjuntar] = useState<{
+    url: string;
+    nombre: string;
+    seq: number;
+    conversationId: string;
+  } | null>(null);
+  // Al regresar a un chat, una pulsación anterior no debe volver a adjuntar su foto.
+  if (fotoInventarioParaAdjuntar && fotoInventarioParaAdjuntar.conversationId !== selectedId) {
+    setFotoInventarioParaAdjuntar(null);
+  }
   /**
    * El hilo cargado, con la conversación a la que pertenece pegada al lado.
    *
@@ -1674,6 +1685,11 @@ export function CrmShell({
                   ? { text: composerInsert.text, seq: composerInsert.seq }
                   : null
               }
+              adjuntarFotoInventarioSignal={
+                fotoInventarioParaAdjuntar?.conversationId === selectedConversation.id
+                  ? fotoInventarioParaAdjuntar
+                  : null
+              }
               masUsadosHasta={agentDayStart}
               conversation={selectedConversation}
               messages={messages}
@@ -1733,6 +1749,15 @@ export function CrmShell({
               cart={cart}
               onCartChanged={refreshCart}
               onContactTagsChanged={refreshContactTagsNow}
+              onAdjuntarFotoInventario={(foto) => {
+                secuenciaFotoInventario.current += 1;
+                setFotoInventarioParaAdjuntar({
+                  ...foto,
+                  seq: secuenciaFotoInventario.current,
+                  conversationId: selectedConversation.id,
+                });
+                setMobileView("chat");
+              }}
               onSendToComposer={(text) =>
                 setComposerInsert((prev) => ({
                   text,

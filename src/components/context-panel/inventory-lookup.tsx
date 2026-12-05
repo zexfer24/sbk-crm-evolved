@@ -22,7 +22,6 @@ import {
 } from "@/lib/inventory";
 import { useDebouncedCallback } from "@/lib/use-debounced-callback";
 import { fotoPrincipal } from "@/lib/product-photos";
-import { productPhotoCaption } from "@/lib/product-photo-caption";
 import { ProductoFicha } from "@/components/inventario/producto-ficha";
 import { StockPill } from "@/components/context-panel/stock-pill";
 import type { BcvRateSummary } from "@/components/inbox/bcv-rate-chip";
@@ -83,13 +82,8 @@ import "@/components/context-panel/inventory-lookup-fotos.css";
  * salvo `weight_kg`; `puedeEditarPeso` esconde los botones a quien no debe
  * (la caja), y la barrera real sigue siendo la base.
  *
- * 30/10/2026 (plan «Cada repuesto con su foto», T6, D2/D3): con `onEnviarFoto`
- * cada resultado muestra la miniatura de su foto principal y un botón «Enviar
- * foto» que la manda al cliente de la conversación abierta, con el pie
- * «nombre — precio» (`productPhotoCaption`) que una casilla puede quitar. El
- * envío vive en el padre (`onEnviarFoto`) y la ventana de 24 h también
- * (`enviarFotoDeshabilitado`): este componente solo pinta y evita el doble
- * envío. Sin `onEnviarFoto` no aparece nada de esto.
+ * 4/12/2026: «Adjuntar foto» lleva la foto principal al cuadro de mensaje
+ * para que el asesor pueda revisarla antes de enviarla.
  */
 const LOOKUP_DEBOUNCE_MS = 300;
 const LOOKUP_LIMIT = 20;
@@ -135,21 +129,17 @@ interface InventoryLookupProps {
    * como siempre (el panel del chat lo enciende).
    */
   desplegable?: boolean;
-  /**
-   * 30/10/2026: manda la foto principal del repuesto al cliente. `caption` es
-   * el pie «nombre — precio», o `null` si el asesor desmarcó la casilla. Sin
-   * esto no hay miniaturas, casilla ni botón «Enviar foto».
-   */
-  onEnviarFoto?: (product: Product, caption: string | null) => Promise<void>;
+  /** Adjunta la foto principal al cuadro de mensaje. También habilita la miniatura. */
+  onAdjuntarFoto?: (product: Product) => void;
   /**
    * 6/11/2026, pedido del cliente («modificar la imagen desde el sidebar»):
    * todos menos la caja (hotfix 7/11/2026; antes solo supervisor y admin) ven «Fotos» en cada resultado, que abre la ficha de
    * /inventario. La RLS de `product_photos` es la barrera real; esto solo evita
-   * ofrecer un botón que la base rechazaría. Solo se pinta junto a `onEnviarFoto`.
+   * ofrecer un botón que la base rechazaría. Solo se pinta junto a `onAdjuntarFoto`.
    */
   puedeEditarFotos?: boolean;
-  /** Motivo por el que NO se puede enviar (p. ej. ventana de 24 h cerrada): deshabilita el botón y va en su `title`. */
-  enviarFotoDeshabilitado?: string;
+  /** Deshabilita el botón y explica el motivo, como la ventana de 24 h cerrada. */
+  adjuntarFotoDeshabilitado?: string;
 }
 
 interface PesoDelResultadoProps {
@@ -295,66 +285,14 @@ function PesoDelResultado({ product, puedeEditar, onGuardado }: PesoDelResultado
   );
 }
 
-interface EnviarFotoBotonProps {
-  product: Product;
-  /** El pie ya resuelto según la casilla: `null` = sin pie. */
-  caption: string | null;
-  onEnviarFoto: (product: Product, caption: string | null) => Promise<void>;
-  motivoDeshabilitado?: string;
-}
-
-/**
- * «Enviar foto» de un resultado (30/10/2026). El doble clic no manda dos fotos:
- * un `ref` cierra el paso al instante (el estado `enviando` tarda un render en
- * deshabilitar el botón) y el botón queda inerte hasta que la promesa termina,
- * salga bien o mal. Un fallo avisa con toast y rehabilita el botón: nada queda
- * colgado.
- */
-function EnviarFotoBoton({ product, caption, onEnviarFoto, motivoDeshabilitado }: EnviarFotoBotonProps) {
-  const [enviando, setEnviando] = useState(false);
-  const enCurso = useRef(false);
-  const tieneFoto = fotoPrincipal(product) !== null;
-
-  async function enviar() {
-    if (enCurso.current) return;
-    enCurso.current = true;
-    setEnviando(true);
-    try {
-      await onEnviarFoto(product, caption);
-      toast.success("Foto enviada");
-    } catch (err) {
-      toast.danger(err instanceof Error && err.message ? err.message : "No se pudo enviar la foto.");
-    } finally {
-      enCurso.current = false;
-      setEnviando(false);
-    }
-  }
-
-  const title = !tieneFoto ? "Este repuesto no tiene foto" : motivoDeshabilitado;
-
-  return (
-    <button
-      type="button"
-      className="crm-lookup-add crm-lookup-photo-btn"
-      onClick={() => void enviar()}
-      disabled={!tieneFoto || Boolean(motivoDeshabilitado) || enviando}
-      title={title}
-      aria-label={`Enviar foto de ${product.name}`}
-    >
-      <Camera size={12} aria-hidden="true" />
-      {tieneFoto ? (enviando ? "Enviando…" : "Enviar foto") : "Sin foto"}
-    </button>
-  );
-}
-
 export function InventoryLookup({
   bcvRate,
   onAdd,
   addDisabled = false,
   puedeEditarPeso = true,
   desplegable = false,
-  onEnviarFoto,
-  enviarFotoDeshabilitado,
+  onAdjuntarFoto,
+  adjuntarFotoDeshabilitado,
   puedeEditarFotos = false,
 }: InventoryLookupProps) {
   const bodyId = useId();
@@ -363,8 +301,6 @@ export function InventoryLookup({
   const [abierto, setAbierto] = useState<boolean>(() => (desplegable ? readOpenPreference() : true));
   const [text, setText] = useState("");
   const [state, setState] = useState<LookupState>({ status: "idle" });
-  // Casilla «Poner nombre y precio en el pie» (30/10/2026): marcada por defecto.
-  const [conPie, setConPie] = useState(true);
 
   // Número de secuencia de la búsqueda en vuelo: una respuesta que llega
   // DESPUÉS de que ya se lanzó una búsqueda más nueva no puede pisar lo que
@@ -467,7 +403,7 @@ export function InventoryLookup({
   }
 
   // La ficha ya avisó con su toast el resultado de la mutación de fotos; acá
-  // solo se relee el producto para que la miniatura y «Enviar foto» reflejen la
+  // solo se relee el producto para que la miniatura y «Adjuntar foto» reflejen la
   // galería nueva. Si falla, la lista queda como estaba (no hay nada que decir).
   async function refrescarProducto(id: string | null) {
     if (!id) return;
@@ -538,13 +474,6 @@ export function InventoryLookup({
           )}
         </div>
 
-        {onEnviarFoto && (
-          <label className="crm-lookup-option">
-            <input type="checkbox" checked={conPie} onChange={(event) => setConPie(event.target.checked)} />
-            Poner nombre y precio en el pie
-          </label>
-        )}
-
         {state.status === "loading" && <p className="crm-lookup-hint">Buscando…</p>}
 
         {state.status === "error" && (
@@ -588,11 +517,10 @@ export function InventoryLookup({
                     </div>
                   </>
                 );
-                const principal = onEnviarFoto ? fotoPrincipal(product) : null;
+                const principal = onAdjuntarFoto ? fotoPrincipal(product) : null;
                 return (
                   <li className="crm-lookup-item" key={product.id} data-retired={product.isActive ? undefined : "true"}>
-                    {onEnviarFoto ? (
-                      // Con envío de fotos, la miniatura va a la izquierda del nombre.
+                    {onAdjuntarFoto ? (
                       <div className="crm-lookup-item-top">
                         {principal ? (
                           <span className="crm-lookup-thumb">
@@ -619,7 +547,7 @@ export function InventoryLookup({
                         {/* Propuesta A2 «Tarjetitas» (5/11/2026, pedido del cliente): Promoción y
                             Estándar son dos tarjetas con su botón de agregar al pie (dentro de lo
                             que agrega); Divisa, que solo informa, baja a una línea gris; y
-                            «Enviar foto» va en su propia fila. */}
+                            «Adjuntar foto» va en su propia fila. */}
                         <div className="crm-lookup-tiles">
                           <div className="crm-lookup-item-price" data-kind="promo">
                             <div className="crm-lookup-price-info">
@@ -701,14 +629,19 @@ export function InventoryLookup({
                             </span>
                           )}
                         </div>
-                        {onEnviarFoto && (
+                        {onAdjuntarFoto && (
                           <div className="crm-lookup-photo-row">
-                            <EnviarFotoBoton
-                              product={product}
-                              caption={conPie ? productPhotoCaption(product, rate) : null}
-                              onEnviarFoto={onEnviarFoto}
-                              motivoDeshabilitado={enviarFotoDeshabilitado}
-                            />
+                            <button
+                              type="button"
+                              className="crm-lookup-add crm-lookup-photo-btn"
+                              onClick={() => onAdjuntarFoto(product)}
+                              disabled={!principal || Boolean(adjuntarFotoDeshabilitado)}
+                              title={principal ? adjuntarFotoDeshabilitado : "Este repuesto no tiene foto"}
+                              aria-label={`Adjuntar foto de ${product.name}`}
+                            >
+                              <Camera size={12} aria-hidden="true" />
+                              {principal ? "Adjuntar foto" : "Sin foto"}
+                            </button>
                             {puedeEditarFotos && (
                               <button
                                 type="button"

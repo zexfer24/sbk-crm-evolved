@@ -58,7 +58,6 @@ vi.mock("@/lib/mutations", () => ({
   addQuotesToCart: vi.fn(),
   setCartQuantity: (...args: unknown[]) => setCartQuantityMock(...args),
   removeFromCart: vi.fn(),
-  // 30/10/2026 (plan «Cada repuesto con su foto», T6): «Enviar foto» del buscador.
   sendMediaMessage: (...args: unknown[]) => sendMediaMessageMock(...args),
 }));
 
@@ -213,7 +212,8 @@ function renderPanel(
   overrides: Partial<Conversation> = {},
   onContactTagsChanged?: () => void,
   cart: ConversationCartItem[] = [],
-  onCartChanged: () => void = () => {}
+  onCartChanged: () => void = () => {},
+  onAdjuntarFotoInventario?: (foto: { url: string; nombre: string }) => void
 ) {
   const conversation = buildConversation(overrides);
   return render(
@@ -227,6 +227,7 @@ function renderPanel(
       cart={cart}
       onCartChanged={onCartChanged}
       onContactTagsChanged={onContactTagsChanged}
+      onAdjuntarFotoInventario={onAdjuntarFotoInventario}
     />
   );
 }
@@ -550,58 +551,50 @@ describe("ContextPanel — énfasis de «Cerrar venta» y suscripción a los env
   });
 });
 
-/**
- * 30/10/2026, plan «Cada repuesto con su foto», T6 (D2/D3): el panel le pasa al
- * buscador el envío de la foto principal del repuesto a la conversación
- * abierta, y deshabilita el botón cuando la ventana de 24 h está cerrada
- * (el servidor NO la revisa; el cliente sí, con la misma regla del composer).
- */
-describe("ContextPanel — Enviar foto desde el buscador", () => {
+describe("ContextPanel — adjuntar foto desde el buscador", () => {
   const FOTO_URL = "https://x.supabase.co/storage/v1/object/public/product-photos/prod-1/a.jpg";
   const CON_FOTO: Product = {
     ...PRODUCTO,
-    fotos: [{ id: "foto-1", storagePath: "prod-1/a.jpg", url: FOTO_URL, isPrimary: true, position: 0 }],
+    fotos: [
+      { id: "foto-1", storagePath: "prod-1/a.jpg", url: FOTO_URL, isPrimary: true, position: 1 },
+      { id: "foto-2", storagePath: "prod-1/b.jpg", url: "https://x.supabase.co/b.jpg", isPrimary: false, position: 0 },
+    ],
   };
 
   type PropsBuscador = {
-    onEnviarFoto?: (product: Product, caption: string | null) => Promise<void>;
-    enviarFotoDeshabilitado?: string;
+    onAdjuntarFoto?: (product: Product) => void;
+    adjuntarFotoDeshabilitado?: string;
   };
   function propsBuscador(): PropsBuscador {
     return inventoryLookupProps.mock.calls.at(-1)?.[0] as PropsBuscador;
   }
 
-  it("con ventana abierta, enviar manda la URL pública como imagen con el pie", async () => {
-    renderPanel();
+  it("con ventana abierta entrega al cuadro de mensaje la foto principal sin enviarla", () => {
+    const adjuntar = vi.fn();
+    renderPanel({}, undefined, [], undefined, adjuntar);
     const props = propsBuscador();
-    expect(props.enviarFotoDeshabilitado).toBeUndefined();
+    expect(props.adjuntarFotoDeshabilitado).toBeUndefined();
 
-    await props.onEnviarFoto!(CON_FOTO, "Bujía CR7HSA — $3,25 BCV (Bs. 130,00)");
+    props.onAdjuntarFoto!(CON_FOTO);
 
-    expect(sendMediaMessageMock).toHaveBeenCalledWith(
-      "conv-1",
-      FOTO_URL,
-      "image",
-      "Bujía CR7HSA — $3,25 BCV (Bs. 130,00)"
-    );
-  });
-
-  it("sin pie (casilla desmarcada) manda la imagen sin caption", async () => {
-    renderPanel();
-    await propsBuscador().onEnviarFoto!(CON_FOTO, null);
-    expect(sendMediaMessageMock).toHaveBeenCalledWith("conv-1", FOTO_URL, "image", undefined);
+    expect(adjuntar).toHaveBeenCalledExactlyOnceWith({ url: FOTO_URL, nombre: CON_FOTO.name });
+    expect(sendMediaMessageMock).not.toHaveBeenCalled();
   });
 
   it("con la ventana cerrada, el botón llega deshabilitado con el motivo", () => {
     const hace30h = new Date(Date.now() - 30 * 60 * 60 * 1000).toISOString();
-    renderPanel({ lastCustomerMessageAt: hace30h });
-    expect(propsBuscador().enviarFotoDeshabilitado).toBe("La ventana de 24 h está cerrada");
+    const adjuntar = vi.fn();
+    renderPanel({ lastCustomerMessageAt: hace30h }, undefined, [], undefined, adjuntar);
+    expect(propsBuscador().adjuntarFotoDeshabilitado).toBe("La ventana de 24 h está cerrada");
+    propsBuscador().onAdjuntarFoto!(CON_FOTO);
+    expect(adjuntar).not.toHaveBeenCalled();
   });
 
-  it("un repuesto sin foto no manda nada (el botón ya viene deshabilitado en el buscador)", async () => {
-    renderPanel();
-    await expect(propsBuscador().onEnviarFoto!(PRODUCTO, null)).rejects.toThrow(/no tiene foto/i);
-    expect(sendMediaMessageMock).not.toHaveBeenCalled();
+  it("un repuesto sin foto no añade un adjunto", () => {
+    const adjuntar = vi.fn();
+    renderPanel({}, undefined, [], undefined, adjuntar);
+    propsBuscador().onAdjuntarFoto!(PRODUCTO);
+    expect(adjuntar).not.toHaveBeenCalled();
   });
 });
 

@@ -1790,7 +1790,7 @@
    con su información arriba y su botón «+ Promoción» / «+ Estándar» al pie, así
    el vínculo precio→botón es físico y no hay que leer para saber qué agrega
    cada uno. Divisa solo informa: una línea gris debajo de las tarjetas.
-   «Enviar foto» va en su propia fila al final. Todo con tokens de theme.css,
+   «Adjuntar foto» va en su propia fila al final. Todo con tokens de theme.css,
    que ya cambian solos en el tema oscuro. `--acc-ink` es el color del TEXTO
    sobre el tinte (--lm-link-ink / --lm-stock-in-ink, no --lm-good-ink, que
    sobre el tinte verde baja de 4,5:1 — ver theme.css); `--acc-line` es el del
@@ -1937,7 +1937,7 @@
   font-size: 12px;
 }
 
-/* «Enviar foto»: su propia fila, pegada al borde izquierdo de las tarjetas. */
+/* «Adjuntar foto»: su propia fila, pegada al borde izquierdo de las tarjetas. */
 .crm-lookup-photo-row {
   display: flex;
   justify-content: flex-start;
@@ -2184,19 +2184,7 @@
   cursor: default;
 }
 
-/* 30/10/2026 (plan «Cada repuesto con su foto», T6): envío de la foto del
-   repuesto al cliente desde el buscador. La casilla del pie va arriba de los
-   resultados; cada resultado gana una miniatura de 56 px a la izquierda del
-   nombre (o un recuadro punteado si no tiene foto). */
-.crm-lookup-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--lm-ink-soft);
-  font-size: 12px;
-  cursor: pointer;
-}
-
+/* Cada resultado muestra una miniatura de 56 px a la izquierda del nombre. */
 .crm-lookup-item-top {
   display: flex;
   align-items: flex-start;

@@ -6,7 +6,6 @@ import type { Product } from "@/lib/types";
 import type { BcvRateSummary } from "@/components/inbox/bcv-rate-chip";
 import { ConfigWriteDeniedError } from "@/lib/config-write";
 import { toast } from "@heroui/react";
-import { productPhotoCaption } from "@/lib/product-photo-caption";
 
 /**
  * T6, plan "El mostrador busca sin salir del chat" (27/9/2026, D5).
@@ -692,7 +691,7 @@ describe("InventoryLookup", () => {
    * 5/11/2026 (pedido del cliente, propuesta A2 «Tarjetitas»): Promoción y
    * Estándar son dos tarjetas y CADA UNA lleva su botón de agregar al pie, para
    * que el vínculo precio→botón sea físico (el botón está dentro de lo que
-   * agrega). Divisa baja a una línea debajo de las tarjetas y «Enviar foto» va
+   * agrega). Divisa baja a una línea debajo de las tarjetas y «Adjuntar foto» va
    * en su propia fila al final. Estos tests miran el DOM, no el layout: el
    * layout lo fija `precios-y-notas-css.test.ts`.
    */
@@ -708,7 +707,7 @@ describe("InventoryLookup", () => {
         <InventoryLookup
           bcvRate={RATE}
           onAdd={vi.fn()}
-          onEnviarFoto={vi.fn().mockResolvedValue(undefined)}
+          onAdjuntarFoto={vi.fn()}
         />
       );
       type("bujia");
@@ -749,10 +748,10 @@ describe("InventoryLookup", () => {
       expect(tarjeta("estandar").contains(divisa)).toBe(false);
     });
 
-    it("«Enviar foto» queda después de la Divisa", async () => {
+    it("«Adjuntar foto» queda después de la Divisa", async () => {
       await buscarConBotones(product({ weightKg: 1, shippingFeeUsd: 1.4 }));
 
-      const foto = screen.getByRole("button", { name: /enviar foto/i });
+      const foto = screen.getByRole("button", { name: /adjuntar foto/i });
       expect(despues(tarjeta("divisa"), foto)).toBe(true);
       expect(tarjeta("promo").contains(foto)).toBe(false);
       expect(tarjeta("estandar").contains(foto)).toBe(false);
@@ -1134,14 +1133,7 @@ describe("InventoryLookup desplegable", () => {
   });
 });
 
-/**
- * 30/10/2026, plan «Cada repuesto con su foto», T6 (D2/D3): cada resultado
- * muestra la miniatura de su foto principal y un botón «Enviar foto» que manda
- * esa foto al cliente de la conversación abierta, con el pie «nombre — precio»
- * (desactivable). Todo entra por props opcionales: sin `onEnviarFoto` nada de
- * esto aparece y los tests de arriba siguen igual.
- */
-describe("InventoryLookup — enviar foto", () => {
+describe("InventoryLookup — adjuntar foto", () => {
   const FOTO = {
     id: "foto-1",
     storagePath: "prod-1/a.jpg",
@@ -1158,116 +1150,61 @@ describe("InventoryLookup — enviar foto", () => {
     await flushPromises();
   }
 
-  it("sin onEnviarFoto no hay botón, ni casilla, ni miniatura", async () => {
+  it("sin onAdjuntarFoto no hay botón, ni casilla, ni miniatura", async () => {
     render(<InventoryLookup bcvRate={RATE} />);
     await buscar([product({ fotos: [FOTO] })]);
 
-    expect(screen.queryByRole("button", { name: /enviar foto/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /adjuntar foto/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(document.querySelector("img")).toBeNull();
   });
 
-  it("con foto, el clic llama onEnviarFoto con el producto y el pie de productPhotoCaption", async () => {
-    const onEnviarFoto = vi.fn().mockResolvedValue(undefined);
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={onEnviarFoto} />);
-    const p = product({ fotos: [FOTO] });
-    await buscar([p]);
+  it("el clic solicita adjuntar el producto sin generar un pie de foto", async () => {
+    const onAdjuntarFoto = vi.fn();
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={onAdjuntarFoto} />);
+    const repuesto = product({ fotos: [FOTO] });
+    await buscar([repuesto]);
 
-    fireEvent.click(screen.getByRole("button", { name: /enviar foto/i }));
-    await flushPromises();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /adjuntar foto/i }));
 
-    expect(onEnviarFoto).toHaveBeenCalledTimes(1);
-    expect(onEnviarFoto).toHaveBeenCalledWith(p, productPhotoCaption(p, RATE.rate));
-    expect(onEnviarFoto.mock.calls[0][1]).toContain("Bujía CR7HSA");
-    expect(toast.success).toHaveBeenCalledWith("Foto enviada");
+    expect(onAdjuntarFoto).toHaveBeenCalledExactlyOnceWith(repuesto);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("con la casilla desmarcada el pie va null", async () => {
-    const onEnviarFoto = vi.fn().mockResolvedValue(undefined);
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={onEnviarFoto} />);
-    await buscar([product({ fotos: [FOTO] })]);
-
-    const casilla = screen.getByRole("checkbox", { name: /poner nombre y precio en el pie/i });
-    expect(casilla).toBeChecked();
-    fireEvent.click(casilla);
-    expect(casilla).not.toBeChecked();
-
-    fireEvent.click(screen.getByRole("button", { name: /enviar foto/i }));
-    await flushPromises();
-
-    expect(onEnviarFoto).toHaveBeenCalledWith(expect.objectContaining({ id: "prod-1" }), null);
-  });
-
-  it("sin foto el botón queda deshabilitado con su motivo y no envía", async () => {
-    const onEnviarFoto = vi.fn().mockResolvedValue(undefined);
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={onEnviarFoto} />);
+  it("sin foto el botón queda deshabilitado con su motivo y no adjunta", async () => {
+    const onAdjuntarFoto = vi.fn();
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={onAdjuntarFoto} />);
     await buscar([product({ fotos: [] })]);
 
-    const boton = screen.getByRole("button", { name: /enviar foto/i });
+    const boton = screen.getByRole("button", { name: /adjuntar foto/i });
     expect(boton).toBeDisabled();
     expect(boton).toHaveAttribute("title", "Este repuesto no tiene foto");
     expect(boton).toHaveTextContent("Sin foto");
     fireEvent.click(boton);
-    expect(onEnviarFoto).not.toHaveBeenCalled();
+    expect(onAdjuntarFoto).not.toHaveBeenCalled();
   });
 
-  it("enviarFotoDeshabilitado deshabilita el botón con ese title", async () => {
-    const onEnviarFoto = vi.fn().mockResolvedValue(undefined);
+  it("adjuntarFotoDeshabilitado deshabilita el botón con ese title", async () => {
+    const onAdjuntarFoto = vi.fn();
     render(
       <InventoryLookup
         bcvRate={RATE}
-        onEnviarFoto={onEnviarFoto}
-        enviarFotoDeshabilitado="La ventana de 24 h está cerrada"
+        onAdjuntarFoto={onAdjuntarFoto}
+        adjuntarFotoDeshabilitado="La ventana de 24 h está cerrada"
       />
     );
     await buscar([product({ fotos: [FOTO] })]);
 
-    const boton = screen.getByRole("button", { name: /enviar foto/i });
+    const boton = screen.getByRole("button", { name: /adjuntar foto/i });
     expect(boton).toBeDisabled();
     expect(boton).toHaveAttribute("title", "La ventana de 24 h está cerrada");
     fireEvent.click(boton);
-    expect(onEnviarFoto).not.toHaveBeenCalled();
-  });
-
-  it("doble clic rápido envía una sola vez; al terminar el botón vuelve a estar disponible", async () => {
-    let resolver: () => void = () => {};
-    const onEnviarFoto = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolver = resolve;
-        })
-    );
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={onEnviarFoto} />);
-    await buscar([product({ fotos: [FOTO] })]);
-
-    const boton = screen.getByRole("button", { name: /enviar foto/i });
-    fireEvent.click(boton);
-    fireEvent.click(boton);
-    expect(onEnviarFoto).toHaveBeenCalledTimes(1);
-    expect(boton).toBeDisabled();
-
-    resolver();
-    await flushPromises();
-    expect(toast.success).toHaveBeenCalledTimes(1);
-    expect(boton).not.toBeDisabled();
-  });
-
-  it("si el envío falla avisa con toast.danger y rehabilita el botón", async () => {
-    const onEnviarFoto = vi.fn().mockRejectedValue(new Error("Meta rechazó la imagen"));
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={onEnviarFoto} />);
-    await buscar([product({ fotos: [FOTO] })]);
-
-    const boton = screen.getByRole("button", { name: /enviar foto/i });
-    fireEvent.click(boton);
-    await flushPromises();
-
-    expect(toast.danger).toHaveBeenCalledWith("Meta rechazó la imagen");
-    expect(toast.success).not.toHaveBeenCalled();
-    expect(boton).not.toBeDisabled();
+    expect(onAdjuntarFoto).not.toHaveBeenCalled();
   });
 
   it("la miniatura usa la URL de la foto principal", async () => {
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={vi.fn()} />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={vi.fn()} />);
     await buscar([product({ fotos: [FOTO, OTRA] })]);
 
     const img = document.querySelector("img");
@@ -1277,7 +1214,7 @@ describe("InventoryLookup — enviar foto", () => {
   });
 
   it("sin foto no hay <img>: se pinta un recuadro vacío", async () => {
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={vi.fn()} />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={vi.fn()} />);
     await buscar([product({ fotos: [] })]);
 
     expect(document.querySelector("img")).toBeNull();
@@ -1301,10 +1238,10 @@ describe("InventoryLookup — gestionar fotos desde el chat", () => {
     await flushPromises();
   }
 
-  const enviar = vi.fn().mockResolvedValue(undefined);
+  const adjuntar = vi.fn();
 
   it("con puedeEditarFotos cada resultado ofrece «Gestionar fotos» y abre la ficha del repuesto", async () => {
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={enviar} puedeEditarFotos />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={adjuntar} puedeEditarFotos />);
     await buscar([product(), product({ id: "prod-2", name: "Filtro de aceite" })]);
 
     expect(screen.getAllByRole("button", { name: /gestionar fotos de/i })).toHaveLength(2);
@@ -1317,14 +1254,14 @@ describe("InventoryLookup — gestionar fotos desde el chat", () => {
   });
 
   it("también se ofrece en un repuesto sin foto o retirado", async () => {
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={enviar} puedeEditarFotos />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={adjuntar} puedeEditarFotos />);
     await buscar([product({ fotos: [], isActive: false })]);
 
     expect(screen.getByRole("button", { name: "Gestionar fotos de Bujía CR7HSA" })).toBeEnabled();
   });
 
   it("sin puedeEditarFotos no hay botón", async () => {
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={enviar} />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={adjuntar} />);
     await buscar([product()]);
 
     expect(screen.queryByRole("button", { name: /gestionar fotos/i })).not.toBeInTheDocument();
@@ -1333,7 +1270,7 @@ describe("InventoryLookup — gestionar fotos desde el chat", () => {
   it("al guardar una foto relee el repuesto y la miniatura pasa a la foto nueva", async () => {
     uploadProductPhoto.mockReset().mockResolvedValue(NUEVA);
     fetchProduct.mockResolvedValue(product({ fotos: [NUEVA] }));
-    render(<InventoryLookup bcvRate={RATE} onEnviarFoto={enviar} puedeEditarFotos />);
+    render(<InventoryLookup bcvRate={RATE} onAdjuntarFoto={adjuntar} puedeEditarFotos />);
     await buscar([product({ fotos: [] })]);
     expect(document.querySelector(".crm-lookup-results img")).toBeNull();
 

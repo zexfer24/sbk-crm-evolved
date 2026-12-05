@@ -86,6 +86,7 @@ interface ChatPanelProps {
    * conversación abierta.
    */
   insertTextSignal?: { text: string; seq: number } | null;
+  adjuntarFotoInventarioSignal?: { url: string; nombre: string; seq: number } | null;
   /**
    * Medianoche de Caracas de hoy (`useInboxDay("today")` de `crm-shell.tsx`),
    * para la franja «Más usados» del modal de mensajes rápidos (T8, plan
@@ -123,6 +124,7 @@ export function ChatPanel({
   onDiscardOutbox,
   onOpenConversationByPhone,
   insertTextSignal,
+  adjuntarFotoInventarioSignal,
   masUsadosHasta,
   onInsertText,
 }: ChatPanelProps) {
@@ -458,6 +460,7 @@ export function ChatPanel({
         }}
         openTemplateModalSignal={templateModalSignal}
         insertTextSignal={insertTextSignal}
+        adjuntarFotoInventarioSignal={adjuntarFotoInventarioSignal}
         masUsadosHasta={masUsadosHasta}
       />
 

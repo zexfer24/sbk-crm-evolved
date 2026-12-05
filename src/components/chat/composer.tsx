@@ -96,6 +96,7 @@ interface ComposerProps {
    * defecto.
    */
   insertTextSignal?: { text: string; seq: number } | null;
+  adjuntarFotoInventarioSignal?: { url: string; nombre: string; seq: number } | null;
   /**
    * Medianoche de Caracas de hoy (el string de `useInboxDay("today")`, que baja
    * de `crm-shell.tsx`): se la pasa al modal de mensajes rápidos para la franja
@@ -189,6 +190,7 @@ export function Composer({
   onSendText,
   openTemplateModalSignal,
   insertTextSignal,
+  adjuntarFotoInventarioSignal,
   masUsadosHasta,
 }: ComposerProps) {
   const [text, setText] = useState("");
@@ -252,6 +254,44 @@ export function Composer({
     [conversation.lastCustomerMessageAt, messages]
   );
 
+  // La foto tiene un pie propio para que el texto y los adjuntos del borrador
+  // habitual reaparezcan al enviar o quitar la foto.
+  const [inventario, setInventario] = useState<{
+    conversacionId: string;
+    seq: number;
+    foto: { url: string; nombre: string; pie: string; id: number } | null;
+  }>({ conversacionId: conversation.id, seq: adjuntarFotoInventarioSignal?.seq ?? 0, foto: null });
+  if (adjuntarFotoInventarioSignal && adjuntarFotoInventarioSignal.seq > inventario.seq) {
+    const { seq, url, nombre } = adjuntarFotoInventarioSignal;
+    const mismaFoto = inventario.conversacionId === conversation.id && inventario.foto?.url === url
+      ? inventario.foto
+      : null;
+    setInventario({
+      conversacionId: conversation.id,
+      seq,
+      foto: withinWindow ? mismaFoto ?? { url, nombre, pie: "", id: seq } : null,
+    });
+  } else if (inventario.conversacionId !== conversation.id) {
+    setInventario({ conversacionId: conversation.id, seq: inventario.seq, foto: null });
+  }
+  const fotoPendiente = inventario.foto;
+  const seqFotoPendiente = fotoPendiente ? inventario.seq : null;
+  const textoVisible = fotoPendiente?.pie ?? text;
+
+  useEffect(() => {
+    if (seqFotoPendiente !== null) textareaRef.current?.focus();
+  }, [seqFotoPendiente]);
+
+  function editarTextoVisible(valor: string) {
+    if (fotoPendiente) {
+      if (!sendingFilesRef.current) {
+        setInventario({ ...inventario, foto: { ...fotoPendiente, pie: valor } });
+      }
+    } else {
+      setText(valor);
+    }
+  }
+
   /**
    * El cuadro se estira con lo que se escribe.
    *
@@ -267,7 +307,7 @@ export function Composer({
     // sabría crecer, nunca volver a encogerse al borrar.
     textarea.style.height = "0px";
     textarea.style.height = `${textarea.scrollHeight}px`;
-  }, [text]);
+  }, [textoVisible]);
 
   /**
    * "Escribiendo…" hacia el cliente (T3.1, 4/9/2026): arranca en el primer
@@ -284,7 +324,7 @@ export function Composer({
    * texto, cada tecla reiniciaría el intervalo y el aviso nunca llegaría a
    * los 20 s.
    */
-  const hasText = text.trim().length > 0;
+  const hasText = textoVisible.trim().length > 0;
   useEffect(() => {
     if (!withinWindow || !hasText) return;
 
@@ -531,7 +571,7 @@ export function Composer({
    * composer) es el único caso que adjunta y devuelve el foco.
    */
   useEffect(() => {
-    if (!withinWindow) return;
+    if (!withinWindow || seqFotoPendiente !== null) return;
 
     function onDocumentPaste(event: globalThis.ClipboardEvent) {
       if (document.querySelector('[role="dialog"]')) return;
@@ -552,7 +592,7 @@ export function Composer({
 
     document.addEventListener("paste", onDocumentPaste);
     return () => document.removeEventListener("paste", onDocumentPaste);
-  }, [withinWindow]);
+  }, [withinWindow, seqFotoPendiente]);
 
   // Solo los archivos que de verdad suben cuentan en "Subiendo N de M": las
   // fotos guardadas de una respuesta rápida salen sin subirse (14/10/2026).
@@ -583,6 +623,27 @@ export function Composer({
   function clearPendingFiles() {
     pendingFiles.forEach(revokePreview);
     setPendingFiles([]);
+  }
+
+  async function enviarFotoInventario() {
+    if (!fotoPendiente || !withinWindow || sendingFilesRef.current) return;
+    const pie = resolveOutgoingText(fotoPendiente.pie.trim());
+    if (pie === null) return;
+
+    sendingFilesRef.current = true;
+    setIsUploading(true);
+    try {
+      await sendMediaMessage(conversation.id, fotoPendiente.url, "image", pie || undefined, null);
+      // Mientras se envía, el buscador podría haber adjuntado otra foto.
+      setInventario((actual) =>
+        actual.foto?.id === fotoPendiente.id ? { ...actual, foto: null } : actual
+      );
+    } catch (err) {
+      toast.danger(err instanceof Error ? err.message : "No se pudo enviar la foto.");
+    } finally {
+      sendingFilesRef.current = false;
+      setIsUploading(false);
+    }
   }
 
   async function handleSendFiles() {
@@ -664,8 +725,8 @@ export function Composer({
     const textarea = event.currentTarget;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const selected = text.slice(start, end);
-    const newText = `${text.slice(0, start)}${marker}${selected}${marker}${text.slice(end)}`;
+    const selected = textoVisible.slice(start, end);
+    const newText = `${textoVisible.slice(0, start)}${marker}${selected}${marker}${textoVisible.slice(end)}`;
 
     // flushSync y no requestAnimationFrame: el rAF corría en carrera contra
     // el commit de React, y si llegaba primero, el navegador reponía el
@@ -674,7 +735,7 @@ export function Composer({
     // CI perdió la carrera en cada corrida (29/8/2026) y el cursor quedaba
     // después del par de marcadores en vez de en medio. Con el commit
     // forzado síncrono, posicionar el cursor justo después es determinista.
-    flushSync(() => setText(newText));
+    flushSync(() => editarTextoVisible(newText));
 
     const newStart = start + marker.length;
     const newEnd = newStart + selected.length;
@@ -693,14 +754,24 @@ export function Composer({
    */
   function insertEmoji(emoji: string) {
     const textarea = textareaRef.current;
-    const start = textarea?.selectionStart ?? text.length;
-    const end = textarea?.selectionEnd ?? text.length;
-    const { text: nextText, caret } = insertAtCaret(text, start, end, emoji);
+    const start = textarea?.selectionStart ?? textoVisible.length;
+    const end = textarea?.selectionEnd ?? textoVisible.length;
+    const { text: nextText, caret } = insertAtCaret(textoVisible, start, end, emoji);
 
-    flushSync(() => setText(nextText));
+    flushSync(() => editarTextoVisible(nextText));
 
     textarea?.focus();
     textarea?.setSelectionRange(caret, caret);
+  }
+
+  function enviarDesdeElCuadro() {
+    if (fotoPendiente) {
+      enviarFotoInventario();
+    } else if (pendingFiles.length > 0) {
+      handleSendFiles();
+    } else {
+      handleSend();
+    }
   }
 
   /**
@@ -716,12 +787,8 @@ export function Composer({
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (!withinWindow || isUploading) return;
-      if (pendingFiles.length > 0) {
-        handleSendFiles();
-      } else {
-        handleSend();
-      }
+      if (!withinWindow || isUploading || event.repeat) return;
+      enviarDesdeElCuadro();
       return;
     }
 
@@ -762,7 +829,7 @@ export function Composer({
         </div>
       )}
 
-      {replyingTo && (
+      {!fotoPendiente && replyingTo && (
         <div className="crm-reply-strip mx-3 mt-2 flex items-center justify-between gap-2 border-l-2 border-accent bg-default px-3 py-1.5 text-xs">
           {/* Con la miniatura se ve cuál foto se está citando: cuando el
               cliente mandó cinco, "Foto" a secas no distingue ninguna. */}
@@ -781,13 +848,37 @@ export function Composer({
         </div>
       )}
 
-      {uploadTotal > 0 && isUploading && (
+      {!fotoPendiente && uploadTotal > 0 && isUploading && (
         <p className="crm-attach-progress lm-num" role="status">
           Subiendo {Math.min(uploadedCount + 1, uploadTotal)} de {uploadTotal}…
         </p>
       )}
 
-      {pendingFiles.length > 0 && (
+      {fotoPendiente && (
+        <div className="crm-attach-preview">
+          <div className="crm-attach-item">
+            <MediaThumb
+              key={fotoPendiente.url}
+              items={[{ url: fotoPendiente.url, type: "image", caption: fotoPendiente.nombre }]}
+              index={0}
+            />
+            <button
+              type="button"
+              className="crm-attach-remove"
+              onClick={() => {
+                setInventario({ ...inventario, foto: null });
+                textareaRef.current?.focus();
+              }}
+              aria-label={`Quitar ${fotoPendiente.nombre}`}
+              disabled={isUploading}
+            >
+              <X size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!fotoPendiente && pendingFiles.length > 0 && (
         <div className="crm-attach-preview">
           {pendingFiles.map((p, index) => (
             <div className="crm-attach-item" key={p.id}>
@@ -833,7 +924,7 @@ export function Composer({
               variant="ghost"
               size="md"
               isIconOnly
-              isDisabled={!withinWindow || isUploading}
+              isDisabled={!withinWindow || isUploading || Boolean(fotoPendiente)}
               onPress={() => fileInputRef.current?.click()}
               aria-label={isUploading ? "Subiendo..." : "Adjuntar imágenes, videos o archivos"}
               className="shrink-0"
@@ -866,6 +957,7 @@ export function Composer({
               variant="ghost"
               size="md"
               isIconOnly
+              isDisabled={Boolean(fotoPendiente)}
               onPress={() => setIsQuickRepliesOpen(true)}
               aria-label="Mensajes rápidos"
               className="shrink-0"
@@ -878,18 +970,21 @@ export function Composer({
 
         <TextArea
           ref={textareaRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
+          value={textoVisible}
+          onChange={(e) => editarTextoVisible(e.target.value)}
           onKeyDown={handleKeyDown}
           aria-label="Mensaje"
           placeholder={
             !withinWindow
               ? "Ventana de 24h cerrada — usa una plantilla"
-              : pendingFiles.length > 0
-                ? "Agrega un mensaje (opcional)..."
-                : "Escribe un mensaje..."
+              : fotoPendiente
+                ? "Agrega un pie de foto (opcional)..."
+                : pendingFiles.length > 0
+                  ? "Agrega un mensaje (opcional)..."
+                  : "Escribe un mensaje..."
           }
           disabled={!withinWindow}
+          readOnly={Boolean(fotoPendiente) && isUploading}
           fullWidth
           rows={1}
           className="crm-composer-input max-h-32 min-h-0 flex-1 min-w-0 resize-none py-2.5"
@@ -899,8 +994,8 @@ export function Composer({
           variant="primary"
           size="md"
           isIconOnly
-          isDisabled={!withinWindow || isUploading || (pendingFiles.length === 0 && !text.trim())}
-          onPress={pendingFiles.length > 0 ? handleSendFiles : handleSend}
+          isDisabled={!withinWindow || isUploading || (!fotoPendiente && pendingFiles.length === 0 && !text.trim())}
+          onPress={enviarDesdeElCuadro}
           aria-label={isUploading ? "Enviando..." : "Enviar mensaje"}
           className="shrink-0"
         >
