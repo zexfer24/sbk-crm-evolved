@@ -68,6 +68,12 @@ describe("/seguridad (servidor)", () => {
     expect(rpc).not.toHaveBeenCalledWith("acceso_panel");
   });
 
+  it("explica que venció por inactividad antes de pedir otro código TOTP", async () => {
+    rpc.mockResolvedValue({ data: estado({ permitido: false, motivo: "sesion_inactiva" }), error: null });
+    await expect(correr()).rejects.toMatchObject({ destino: "/login?motivo=inactividad" });
+    expect(getAal).not.toHaveBeenCalled();
+  });
+
   it("seguridad con aal2 abre el panel con ese nivel, sin pedir acceso_panel", async () => {
     rpc.mockResolvedValue({ data: estado(), error: null });
     const elemento = (await correr()) as { props: { nivelInicial: string } };

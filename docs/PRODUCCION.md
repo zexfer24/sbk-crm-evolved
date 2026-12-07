@@ -3949,3 +3949,30 @@ venta_neta)`: mientras no exista, los productos de Online y En tienda dicen «No
 Volver al contenedor anterior. La migración es aditiva (solo funciones) y puede quedarse, igual que los
 permisos del paso 1. Al volver el código atrás, «Ventas SAINT» desaparece, el Dashboard vuelve a lo enviado y la
 meta diaria vuelve al Dashboard y a Analíticas.
+
+## 28. Cierre de sesión por inactividad (7/12/2026)
+
+La política global se gestiona en **Seguridad → Cierre por inactividad**, con TOTP vigente.
+El valor inicial es 30 minutos. Cada sesión cuenta desde su última interacción
+en cualquier pestaña. La renovación de GoTrue, los mensajes entrantes y las consultas
+automáticas siguen su curso sin ampliar el plazo.
+
+1. Confirma el commit de producción y calcula las migraciones en `<produccion>..HEAD`.
+   Prepara la imagen antes de aplicar la base. Ejecuta `20261207020000_inactividad_de_sesion.sql`
+   en una sola transacción con `psql -1 -v ON_ERROR_STOP=1`.
+2. Despliega la imagen que incluye la guardia y recarga las pestañas abiertas.
+   Las sesiones que ya existían toman como punto de partida el instante de la migración.
+   Una pestaña que conserva la versión anterior puede requerir un nuevo inicio de sesión
+   tras ese primer plazo. Al volver únicamente al contenedor anterior la política de base
+   sigue activa y el navegador deja de avisar de sus interacciones.
+3. Comprueba en un entorno de prueba que la actividad en una pestaña mantiene las demás
+   y que, al alcanzar el plazo en reposo, el login explica el cierre. Valida también
+   Inventario de caja y Seguridad con TOTP. La suite
+   `supabase/tests/inactividad_de_sesion.sql` cubre el contrato y los permisos de base.
+
+En el diagnóstico de producción del 7/12/2026, GoTrue v2.189.0 tenía JWT de 3600 s,
+sin límite fijo ni límite por inactividad configurados. Trece sesiones registraron una
+renovación más de 30 minutos después de su inicio. En 72 horas se observaron 29
+respuestas `refresh_token_not_found` y 266 renovaciones exitosas. Ningún rechazo pudo
+vincularse a un inicio reciente ni al intervalo del reporte. Para una nueva incidencia,
+correlacionar la hora de inicio y la del cierre con los resultados de `/token` en GoTrue.

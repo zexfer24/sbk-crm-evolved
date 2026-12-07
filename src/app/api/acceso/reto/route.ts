@@ -32,7 +32,9 @@ export async function POST() {
   // T8: contraseña cambiada después de emitirse el token. No hay reto que
   // entregar (no se va a vincular nada): se devuelve el estado y `vincularEsteEquipo`
   // lo entrega tal cual, para que el navegador cierre su sesión y vaya a /login.
-  if (lectura.estado.motivo === "sesion_cerrada") return responder(lectura.estado, 200);
+  if (lectura.estado.motivo === "sesion_cerrada" || lectura.estado.motivo === "sesion_inactiva") {
+    return responder(lectura.estado, 200);
+  }
 
   try {
     const reto = crearReto(lectura.estado.session_id);

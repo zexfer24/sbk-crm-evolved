@@ -5,6 +5,7 @@ import "./globals.css";
 import { APP_TITLE } from "@/lib/brand";
 import { THEME_BOOT_SCRIPT } from "@/lib/use-theme";
 import { GuardiaDeEquipo } from "@/components/acceso/guardia-de-equipo";
+import { GuardiaDeInactividad } from "@/components/acceso/guardia-de-inactividad";
 
 // Las tres fuentes se sirven desde `src/app/fuentes/`, no desde Google Fonts.
 // Con `next/font/google` el build de producción estuvo roto desde el 8/11/2026:
@@ -73,6 +74,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             `null`: no agrega ningún nodo hijo a `body`. Con la exigencia de
             equipo apagada es silenciosa. */}
         <GuardiaDeEquipo />
+        <GuardiaDeInactividad />
         <Toast.Provider placement="top end" />
       </body>
     </html>

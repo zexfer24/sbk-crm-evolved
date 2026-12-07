@@ -1,5 +1,5 @@
 import type { EstadoDeAcceso } from "./tipos";
-import { urlDeEquipo, volverSeguro } from "./volver";
+import { urlDeEquipo, urlDeLoginPorInactividad, volverSeguro } from "./volver";
 
 // ---------------------------------------------------------------------------
 // A qué página va cada quien (T3, plan "El CRM solo abre en las computadoras
@@ -90,6 +90,10 @@ export function decidirNavegacion(entrada: EntradaDeNavegacion, estado: EstadoDe
   if (!haySesion) return esLogin ? { tipo: "pasa" } : redirige("/login");
 
   if (esEstatico(pathname)) return { tipo: "pasa" };
+
+  if (estado?.motivo === "sesion_inactiva") {
+    return esLogin ? { tipo: "pasa" } : redirige(urlDeLoginPorInactividad);
+  }
 
   // La cuenta de seguridad entra desde cualquier equipo y ve SOLO su panel (D2):
   // no depende del estado de EQUIPO, así que ni se le pregunta por él. Una sola

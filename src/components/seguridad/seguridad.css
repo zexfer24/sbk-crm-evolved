@@ -121,6 +121,10 @@
   font-size: 13px;
 }
 
+.seg-input-minutos {
+  width: 8rem;
+}
+
 /* Aviso de refresco fallido: arriba del todo, sin tapar nada. */
 .seg-aviso {
   display: flex;

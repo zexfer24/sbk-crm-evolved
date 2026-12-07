@@ -3,6 +3,7 @@ import {
   aprobarEquipo,
   bloquearCuenta,
   cambiarExigencia,
+  cambiarInactividad,
   eventoEnPalabras,
   formatearCodigo,
   haceCuanto,
@@ -43,6 +44,7 @@ function panelCrudo(extra: Record<string, unknown> = {}) {
   return {
     exigir: false,
     exigir_cambiado_en: "2026-12-02T10:00:00Z",
+    inactividad_minutos: 30,
     sin_equipo_7d: [{ id: "a1", nombre: "Ana" }],
     pendientes: [equipo()],
     equipos: [
@@ -82,6 +84,7 @@ describe("parsePanelDeAcceso", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.panel.exigir).toBe(false);
+    expect(r.panel.inactividadMinutos).toBe(30);
     expect(r.panel.sinEquipo7d).toEqual([{ id: "a1", nombre: "Ana" }]);
     expect(r.panel.pendientes[0]).toMatchObject({ id: "e1", codigo: "K7F3QM", tipo: "computadora", pedidoPorNombre: "Ana" });
     expect(r.panel.equipos[0]).toMatchObject({ id: "e2", estado: "aprobado", nombre: "PC Mostrador 1" });
@@ -96,6 +99,18 @@ describe("parsePanelDeAcceso", () => {
       const r = parsePanelDeAcceso(crudo);
       expect(r.ok, clave).toBe(false);
       if (!r.ok) expect(r.error).toContain(clave);
+    }
+  });
+
+  it("conserva el panel anterior a la política y distingue un plazo presente pero inválido", () => {
+    const crudo: Record<string, unknown> = panelCrudo();
+    delete crudo.inactividad_minutos;
+    expect(parsePanelDeAcceso(crudo)).toMatchObject({ ok: true, panel: { inactividadMinutos: null } });
+    for (const minutos of [0, 721, 3.5, "30", null]) {
+      expect(parsePanelDeAcceso(panelCrudo({ inactividad_minutos: minutos }))).toMatchObject({
+        ok: false,
+        error: expect.stringContaining("inactividad_minutos"),
+      });
     }
   });
 
@@ -167,6 +182,9 @@ describe("eventoEnPalabras", () => {
     expect(eventoEnPalabras({ ...base, accion: "desbloquear_cuenta" })).toBe("Dueño desbloqueó la cuenta de Ana.");
     expect(eventoEnPalabras({ ...base, accion: "exigir_encender" })).toBe("Dueño encendió la exigencia de equipo autorizado.");
     expect(eventoEnPalabras({ ...base, accion: "exigir_apagar" })).toBe("Dueño apagó la exigencia de equipo autorizado.");
+    expect(eventoEnPalabras({ ...base, accion: "inactividad_cambiar", detalle: { antes: 30, minutos: 45 } })).toBe(
+      "Dueño fijó el cierre por inactividad en 45 min.",
+    );
     expect(eventoEnPalabras({ ...base, accion: "sesion_de_otro_equipo" })).toContain("Ana");
   });
   it("una acción desconocida se muestra cruda y no rompe", () => {
@@ -221,6 +239,15 @@ describe("acciones", () => {
     expect(rpc).toHaveBeenNthCalledWith(2, "acceso_revocar_equipo", { p_equipo_id: "e1" });
     expect(rpc).toHaveBeenNthCalledWith(3, "acceso_exigir", { p_exigir: true });
     expect(rpc).toHaveBeenNthCalledWith(4, "acceso_bloquear_cuenta", { p_agent_id: "a1", p_bloquear: true });
+  });
+  it("guarda el plazo en su RPC y rechaza valores fuera del rango", async () => {
+    const { cliente, rpc } = rpcFalso({ data: { minutos: 45 } });
+    for (const plazo of [0, 721, 1.5, NaN]) {
+      expect(await cambiarInactividad(cliente, plazo)).toMatchObject({ ok: false, requiereCodigo: false });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+    expect(await cambiarInactividad(cliente, 45)).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledWith("acceso_cambiar_inactividad", { p_minutos: 45 });
   });
   it("un nombre vacío no llega a la base", async () => {
     const { cliente, rpc } = rpcFalso({ data: {} });

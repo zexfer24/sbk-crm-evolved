@@ -8,7 +8,7 @@ import { APP_TITLE } from "@/lib/brand";
 import { SbkMark } from "@/components/sbk-logo";
 import "@/components/auth/login.css";
 
-export function LoginForm() {
+export function LoginForm({ porInactividad = false }: { porInactividad?: boolean }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +41,11 @@ export function LoginForm() {
           <SbkMark size={56} />
         </div>
         <h1 className="login-title lm-display">{APP_TITLE}</h1>
-        <p className="login-subtitle">Inicia sesión para entrar a la bandeja de entrada</p>
+        <p className="login-subtitle">
+          {porInactividad
+            ? "Tu sesión se cerró por inactividad. Inicia sesión para continuar."
+            : "Inicia sesión para entrar a la bandeja de entrada"}
+        </p>
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field">

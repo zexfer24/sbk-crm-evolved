@@ -63,6 +63,7 @@ function panelCrudo(extra: Record<string, unknown> = {}) {
   return {
     exigir: false,
     exigir_cambiado_en: "2026-12-02T10:00:00Z",
+    inactividad_minutos: 30,
     sin_equipo_7d: [{ id: "a1", nombre: "Ana" }],
     pendientes: [equipo()],
     equipos: [aprobado()],
@@ -144,6 +145,57 @@ function usuario() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe("plazo de inactividad", () => {
+  it("muestra el plazo vigente y guarda un número entero permitido", async () => {
+    const { supabase, rpc, ponerPanel } = crearSupabase();
+    const u = usuario();
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={supabase} />);
+    await vaciar();
+
+    const campo = screen.getByLabelText<HTMLInputElement>("Minutos de inactividad");
+    const guardar = screen.getByRole<HTMLButtonElement>("button", { name: "Guardar plazo" });
+    expect(campo.value).toBe("30");
+    expect(guardar.disabled).toBe(true);
+
+    await u.clear(campo);
+    await u.type(campo, "721");
+    expect(campo.getAttribute("aria-invalid")).toBe("true");
+    expect(guardar.disabled).toBe(true);
+    expect(rpc).not.toHaveBeenCalledWith("acceso_cambiar_inactividad", expect.anything());
+
+    await u.clear(campo);
+    await u.type(campo, "45");
+    ponerPanel({ data: panelCrudo({ inactividad_minutos: 45 }) });
+    await u.click(guardar);
+    await vaciar();
+    expect(rpc).toHaveBeenCalledWith("acceso_cambiar_inactividad", { p_minutos: 45 });
+    expect(toastMock.success).toHaveBeenCalledWith("Plazo de inactividad actualizado.");
+    expect(campo.value).toBe("45");
+    expect(guardar.disabled).toBe(true);
+  });
+
+  it("conserva la edición en un refresco y cuando falla el guardado", async () => {
+    vi.useFakeTimers();
+    const { supabase, rpc } = crearSupabase();
+    rpc.mockImplementation(async (nombre: string) => {
+      if (nombre === "acceso_panel") return { data: panelCrudo({ inactividad_minutos: 30 }), error: null };
+      return { data: null, error: { code: "22023", message: "No se pudo guardar el plazo." } };
+    });
+    render(<SeguridadVista nivelInicial="aal2" agenteActualId="s1" supabase={supabase} />);
+    await vaciar();
+    const campo = screen.getByLabelText<HTMLInputElement>("Minutos de inactividad");
+    fireEvent.change(campo, { target: { value: "45" } });
+
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(campo.value).toBe("45");
+
+    fireEvent.click(screen.getByRole("button", { name: "Guardar plazo" }));
+    await vaciar();
+    expect(toastMock.danger).toHaveBeenCalledWith("No se pudo guardar el plazo.");
+    expect(campo.value).toBe("45");
+  });
 });
 
 afterEach(() => {
@@ -269,11 +321,12 @@ describe("panel con aal2", () => {
     return s;
   }
 
-  it("pinta las cinco secciones en orden", async () => {
+  it("pinta las seis secciones en orden", async () => {
     await abrir();
-    const titulos = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(titulos[0]).toMatch(/Exigir equipo autorizado/);
-    expect(titulos.slice(1).map((t) => t?.replace(/\s*\(.*\)$/, ""))).toEqual([
+    const titulos = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent?.replace(/\s*\(.*\)$/, ""));
+    expect(titulos).toEqual([
+      "Cerrar sesión por inactividad",
+      "Exigir equipo autorizado",
       "Por aprobar",
       "Equipos",
       "Cuentas",

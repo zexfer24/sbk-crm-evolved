@@ -38,11 +38,13 @@ beforeEach(() => {
   getSessionMock.mockClear();
 });
 
+const paginaSinMotivo = { params: Promise.resolve({}), searchParams: Promise.resolve({}) };
+
 describe("página /login", () => {
   it("con sesión muestra el formulario: no redirige a ninguna parte", async () => {
     const { default: LoginPage } = await import("./page");
 
-    const resultado = await LoginPage();
+    const resultado = await LoginPage(paginaSinMotivo);
 
     expect(redirectMock).not.toHaveBeenCalled();
     expect(resultado).toBeTruthy();
@@ -52,15 +54,25 @@ describe("página /login", () => {
     getSessionMock.mockResolvedValueOnce({ data: { session: null } });
     const { default: LoginPage } = await import("./page");
 
-    expect(await LoginPage()).toBeTruthy();
+    expect(await LoginPage(paginaSinMotivo)).toBeTruthy();
     expect(redirectMock).not.toHaveBeenCalled();
   });
 
   it("no lee la sesión: esa decisión es del proxy", async () => {
     const { default: LoginPage } = await import("./page");
 
-    await LoginPage();
+    await LoginPage(paginaSinMotivo);
 
     expect(getSessionMock).not.toHaveBeenCalled();
+  });
+
+  it("pasa al formulario el motivo del cierre por inactividad", async () => {
+    const { default: LoginPage } = await import("./page");
+    const resultado = await LoginPage({
+      ...paginaSinMotivo,
+      searchParams: Promise.resolve({ motivo: "inactividad" }),
+    });
+
+    expect(resultado.props.porInactividad).toBe(true);
   });
 });

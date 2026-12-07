@@ -12,6 +12,7 @@ import { LoginForm } from "@/components/auth/login-form";
  * bucle `/` → `/login` → `/` (la raíz manda a `/login` cuando no puede leer al
  * agente).
  */
-export default function LoginPage() {
-  return <LoginForm />;
+export default async function LoginPage({ searchParams }: PageProps<"/login">) {
+  const { motivo } = await searchParams;
+  return <LoginForm porInactividad={motivo === "inactividad"} />;
 }

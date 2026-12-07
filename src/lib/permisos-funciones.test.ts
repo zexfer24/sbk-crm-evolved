@@ -61,7 +61,8 @@ import { describe, expect, it } from "vitest";
 
 const LISTA_BLANCA = new Set(["is_agent", "is_supervisor_or_admin"]);
 
-// Las 67 funciones `security definer` conocidas (43 + las 17 de 20261202010000,
+// Las 69 funciones `security definer` conocidas incluyen las dos RPC de
+// cierre por inactividad de 20261207020000. Las 67 anteriores (43 + las 17 de 20261202010000,
 // 2/12/2026, «El CRM solo abre en las computadoras del negocio»: acceso_ok,
 // acceso_rol, acceso_bloqueada_no_reparto (trigger sobre agents: nadie lo ejecuta),
 // es_seguridad, estado_de_acceso, acceso_estado_de, vincular_equipo,
@@ -319,6 +320,8 @@ const FUNCIONES_SECURITY_DEFINER_CONOCIDAS = [
   "acceso_renombrar_equipo",
   "acceso_revocar_equipo",
   "acceso_exigir",
+  "acceso_inactividad",
+  "acceso_cambiar_inactividad",
   "acceso_bloquear_cuenta",
   "acceso_autorizar_cuenta",
   "acceso_guardia_clave",
@@ -474,8 +477,8 @@ describe("permisos de funciones security definer (guardián estático)", () => {
     .map(([nombre]) => nombre)
     .sort();
 
-  it("detecta exactamente las 67 funciones security definer conocidas", () => {
-    // Si esto falla con MENOS de las 67, el parser se está comiendo alguna
+  it("detecta exactamente las 69 funciones security definer conocidas", () => {
+    // Si esto falla con MENOS de las 69, el parser se está comiendo alguna
     // (regex de cabecera roto, `$$` no encontrado, etc.) y el resto de este
     // archivo no protege nada aunque pase en verde. Si falla con MÁS,
     // apareció una función security definer nueva: hay que sumarla a esta

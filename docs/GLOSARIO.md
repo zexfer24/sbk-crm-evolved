@@ -320,6 +320,7 @@ Seba v2: el agente nuevo (entrega 3 del rework de Seba, 17/11/2026). Convive con
 
 **acceso/ (2/12/2026, plan "El CRM solo abre en las computadoras del negocio"):**
 - `components/acceso/guardia-de-equipo.tsx` — la guardia montada UNA vez en `app/layout.tsx`; devuelve `null` (nada que pintar) y solo delega en `lib/acceso/guardia.ts`.
+- `components/acceso/guardia-de-inactividad.tsx` y `lib/acceso/inactividad.ts` — vigilan todas las pantallas con sesión desde el layout. Registran interacciones del usuario, agrupan las ráfagas y consultan el mismo vencimiento en todas las pestañas de la sesión. Al vencer, vuelven al login con el motivo. Pruebas en `inactividad.test.ts` y `navegacion.test.ts`.
 - `components/acceso/pantalla-de-equipo.tsx` — la pantalla «Esta computadora no está autorizada» de `/equipo`: el código, «Volver a comprobar» y «Salir». Sin `AppRail`.
 - `components/acceso/equipo.css` — estilos de esa pantalla, sobre el lienzo de la de acceso.
 
@@ -327,6 +328,8 @@ Seba v2: el agente nuevo (entrega 3 del rework de Seba, 17/11/2026). Convive con
 - `components/seguridad/seguridad-vista.tsx` — el panel «Accesos del CRM»: exigencia, por aprobar, equipos, cuentas e historial; refresco cada 15 s.
 - `components/seguridad/use-panel-de-acceso.ts` — carga del panel y acciones (aprobar, revocar, exigir, bloquear), con el código de la cuenta `seguridad`.
 - `components/seguridad/exigencia-seccion.tsx` — el interruptor de la exigencia, con confirmación y la lista de quienes entraron sin equipo.
+- `components/seguridad/inactividad-seccion.tsx` — plazo global de cierre, entre 1 y 720 minutos y 30 por defecto. El cambio exige TOTP vigente y aparece en el historial. Pruebas en `seguridad-vista.test.tsx` y `lib/acceso/panel-data.test.ts`.
+- `supabase/migrations/20261207020000_inactividad_de_sesion.sql` — fecha de última actividad por sesión firmada de GoTrue, validación en las puertas de acceso y ajuste global auditable. La renovación del token deja intacta la última actividad. Contratos en `supabase/tests/inactividad_de_sesion.sql`.
 - `components/seguridad/pendientes-seccion.tsx` — «Por aprobar»: el código, el nombre a poner y «Aprobar» (no aparece en teléfonos).
 - `components/seguridad/equipos-seccion.tsx` — equipos aprobados y revocados, con su última IP: renombrar, «Revocar» y «Volver a aprobar».
 - `components/seguridad/cuentas-seccion.tsx` — la lista de cuentas: en reparto, bloqueada, «Bloquear»/«Desbloquear» con el conteo de chats abiertos.

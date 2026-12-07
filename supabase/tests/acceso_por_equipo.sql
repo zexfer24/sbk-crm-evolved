@@ -525,7 +525,7 @@ select pg_temp.esperar_escalar('(5) supervisor: acceso_panel() = 42501',
 select pg_temp.como_seg('ac000000-0000-0000-0000-00000000005e', 1);
 select pg_temp.esperar_escalar('(5) acceso_panel(): las claves exactas',
   $q$select string_agg(k, ',' order by k) from jsonb_object_keys(public.acceso_panel()) k$q$,
-  '^cuentas,equipos,eventos,exigir,exigir_cambiado_en,pendientes,sin_equipo_7d$');
+  '^cuentas,equipos,eventos,exigir,exigir_cambiado_en,inactividad_minutos,pendientes,sin_equipo_7d$');
 select pg_temp.esperar_escalar('(5) acceso_panel(): exigir refleja la config', $q$select (public.acceso_panel() ->> 'exigir')$q$, '^true$');
 select pg_temp.esperar_escalar('(5) acceso_panel(): los pendientes traen el equipo pendiente con su código y sin llave pública',
   $q$select (p ->> 'codigo') || ',' || (p ? 'llave_publica')::text from jsonb_array_elements(public.acceso_panel() -> 'pendientes') p where p ->> 'id' = 'ac0e0000-0000-0000-0000-000000000002'$q$,

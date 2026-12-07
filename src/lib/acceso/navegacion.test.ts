@@ -185,6 +185,21 @@ describe("sesion_cerrada (T8): la contraseña cambió después de emitirse el to
   });
 });
 
+describe("cierre de sesión por inactividad", () => {
+  it.each([
+    ["agent", "/inbox"],
+    ["supervisor", "/panel"],
+    ["admin", "/panel"],
+    ["caja", "/inventario"],
+    ["seguridad", "/seguridad"],
+    ["agent", "/equipo"],
+  ] as const)("muestra el motivo en el login para %s que abre %s", (rol, ruta) => {
+    const inactiva = { ...estadoDe("sesion_inactiva", true, rol), permitido: false };
+    expect(decidir(ruta, rol, inactiva)).toEqual({ tipo: "redirige", destino: "/login?motivo=inactividad" });
+    expect(decidir("/login?motivo=inactividad", rol, inactiva)).toEqual({ tipo: "pasa" });
+  });
+});
+
 describe("D10: si el estado no se pudo leer, pasa", () => {
   it("una página normal pasa", () => {
     expect(decidir("/inbox", "agent", null)).toEqual({ tipo: "pasa" });

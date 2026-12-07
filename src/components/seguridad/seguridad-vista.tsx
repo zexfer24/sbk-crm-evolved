@@ -6,15 +6,19 @@ import { Button } from "@heroui/react";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { leerEstadoDeAcceso } from "@/lib/acceso/leer-estado";
+import { marcarCierrePorInactividad } from "@/lib/acceso/inactividad";
+import { urlDeLoginPorInactividad } from "@/lib/acceso/volver";
 import {
   aprobarEquipo,
   bloquearCuenta,
   cambiarExigencia,
+  cambiarInactividad,
   renombrarEquipo,
   revocarEquipo,
   type RpcCliente,
 } from "@/lib/acceso/panel-data";
 import { ExigenciaSeccion } from "./exigencia-seccion";
+import { InactividadSeccion } from "./inactividad-seccion";
 import { PendientesSeccion } from "./pendientes-seccion";
 import { EquiposSeccion } from "./equipos-seccion";
 import { CuentasSeccion } from "./cuentas-seccion";
@@ -56,29 +60,30 @@ export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyecta
   const [pidiendoCodigo, setPidiendoCodigo] = useState(nivelInicial !== "aal2");
   const [codigoVencido, setCodigoVencido] = useState(false);
 
-  const salir = useCallback(async () => {
+  const salir = useCallback(async (porInactividad = false) => {
     try {
       await cliente.auth.signOut({ scope: "local" });
     } catch {
       // La sesión puede estar ya cerrada en la base (p. ej. tras cambiar la
       // clave propia): un `signOut` que falla no puede dejar a nadie aquí.
     } finally {
-      router.replace("/login");
+      if (porInactividad) window.location.replace(urlDeLoginPorInactividad);
+      else router.replace("/login");
     }
   }, [cliente, router]);
 
-  // Un 42501 casi siempre es «pasaron las 12 h del código»: se pide el código.
-  // T8 (2/12/2026): pero también lo es de una pestaña cuya contraseña se cambió
-  // desde otra (token cerrado, `sesion_cerrada`): ahí ningún código lo reabre y
-  // el siguiente intento fallaría contra una sesión borrada. Se pregunta primero
-  // al estado y, si es eso, se sale a /login. Cualquier otra respuesta (o no
-  // poder preguntar) deja el comportamiento de siempre: pedir el código.
+  // Un 42501 puede venir del segundo factor o del fin de la sesión. Si venció
+  // por inactividad o cambió la contraseña, un nuevo código no la reabre.
   const pedirCodigo = useCallback(() => {
     void (async () => {
       const lectura = await leerEstadoDeAcceso(cliente);
-      if (lectura.tipo === "ok" && lectura.estado.motivo === "sesion_cerrada") {
-        await salir();
-        return;
+      if (lectura.tipo === "ok") {
+        const { motivo, session_id: sesionId } = lectura.estado;
+        if (motivo === "sesion_cerrada" || motivo === "sesion_inactiva") {
+          if (motivo === "sesion_inactiva" && sesionId) marcarCierrePorInactividad(sesionId);
+          await salir(motivo === "sesion_inactiva");
+          return;
+        }
       }
       setCodigoVencido(true);
       setPidiendoCodigo(true);
@@ -125,6 +130,14 @@ export function SeguridadVista({ nivelInicial, agenteActualId, supabase: inyecta
               </p>
             )}
 
+            {panel.inactividadMinutos !== null && (
+              <InactividadSeccion
+                minutos={panel.inactividadMinutos}
+                guardar={(minutos) =>
+                  ejecutar(() => cambiarInactividad(cliente, minutos), "Plazo de inactividad actualizado.")
+                }
+              />
+            )}
             <ExigenciaSeccion
               panel={panel}
               ahora={ahora}

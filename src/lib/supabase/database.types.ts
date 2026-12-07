@@ -65,18 +65,24 @@ export type Database = {
           cambiado_por: string | null
           exigir: boolean
           id: number
+          inactividad_desde: string
+          inactividad_minutos: number
         }
         Insert: {
           cambiado_en?: string
           cambiado_por?: string | null
           exigir?: boolean
           id: number
+          inactividad_desde?: string
+          inactividad_minutos?: number
         }
         Update: {
           cambiado_en?: string
           cambiado_por?: string | null
           exigir?: boolean
           id?: number
+          inactividad_desde?: string
+          inactividad_minutos?: number
         }
         Relationships: [
           {
@@ -231,6 +237,24 @@ export type Database = {
           en?: string
           equipo_id?: string | null
           id?: number
+        }
+        Relationships: []
+      }
+      acceso_inactividad_sesiones: {
+        Row: {
+          session_id: string
+          ultima_actividad_en: string
+          vencida_en: string | null
+        }
+        Insert: {
+          session_id: string
+          ultima_actividad_en: string
+          vencida_en?: string | null
+        }
+        Update: {
+          session_id?: string
+          ultima_actividad_en?: string
+          vencida_en?: string | null
         }
         Relationships: []
       }
@@ -2840,8 +2864,10 @@ export type Database = {
         Returns: Json
       }
       acceso_bloquear_cuenta: { Args: { p_agent_id: string; p_bloquear: boolean }; Returns: Json }
+      acceso_cambiar_inactividad: { Args: { p_minutos: number }; Returns: Json }
       acceso_estado_de: { Args: { p_agent_id: string; p_session_id: string }; Returns: Json }
       acceso_exigir: { Args: { p_exigir: boolean }; Returns: Json }
+      acceso_inactividad: { Args: { p_actividad?: boolean }; Returns: Json }
       acceso_ok: { Args: never; Returns: boolean }
       acceso_token_cerrado: { Args: never; Returns: boolean }
       acceso_panel: { Args: never; Returns: Json }

@@ -103,7 +103,7 @@ export async function POST(request: Request) {
   // vincula ni se renueva nada (vincular le daría 12 h más a un token que la base
   // ya cerró): se devuelve el estado para que el navegador cierre su sesión local
   // y vaya a /login. Va antes del reto: no hay nada que probar de una sesión muerta.
-  if (estado.motivo === "sesion_cerrada") return responder(estado, 200);
+  if (estado.motivo === "sesion_cerrada" || estado.motivo === "sesion_inactiva") return responder(estado, 200);
 
   // 3. Reto y firma.
   let retoValido: boolean;

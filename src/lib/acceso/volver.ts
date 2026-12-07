@@ -12,6 +12,8 @@
 // ---------------------------------------------------------------------------
 
 /** Origen ficticio contra el que se resuelve la ruta: nada que venga de afuera puede calzar con él. */
+export const urlDeLoginPorInactividad = "/login?motivo=inactividad";
+
 const ORIGEN = "https://sbk-crm.invalid";
 const LARGO_MAXIMO = 2000;
 

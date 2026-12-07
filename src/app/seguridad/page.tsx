@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { leerEstadoDeSesion } from "@/lib/acceso/estado-de-sesion";
+import { urlDeLoginPorInactividad } from "@/lib/acceso/volver";
 import { SeguridadVista } from "@/components/seguridad/seguridad-vista";
 
 export const metadata: Metadata = { title: "Accesos del CRM" };
@@ -31,6 +32,7 @@ export default async function SeguridadPage() {
   // ya lo manda a /login (y /login se muestra sin devolverlo aquí); esto es la
   // red de seguridad de la página, sin riesgo de bucle.
   if (lectura.estado.motivo === "sesion_cerrada") redirect("/login");
+  if (lectura.estado.motivo === "sesion_inactiva") redirect(urlDeLoginPorInactividad);
 
   // Ante la duda sobre el nivel se pide el código: falla cerrado.
   const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();

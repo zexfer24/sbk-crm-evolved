@@ -708,6 +708,12 @@ jobs:
             -v ON_ERROR_STOP=1 \
             -f supabase/tests/acceso_por_equipo.sql
 
+      - name: inactividad_de_sesion -- vence según la actividad de cada sesión
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -v ON_ERROR_STOP=1 \
+            -f supabase/tests/inactividad_de_sesion.sql
+
       # Revisión F1 del acceso por equipo (2/12/2026): la salida de emergencia
       # `scripts/sql/acceso-revertir.sql`, para cuando falla el PROPIO mecanismo y
       # apagar la exigencia no alcanza. El test corre ese mismo archivo con `\i`

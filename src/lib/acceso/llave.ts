@@ -218,7 +218,9 @@ export async function vincularEsteEquipo(): Promise<EstadoDeAcceso> {
   // Se devuelve tal cual, sin firmar ni vincular nada; quien llama cierra la
   // sesión local y va a /login.
   const estadoCerrado = parseEstadoDeAcceso(retoCrudo);
-  if (estadoCerrado?.motivo === "sesion_cerrada") return estadoCerrado;
+  if (estadoCerrado?.motivo === "sesion_cerrada" || estadoCerrado?.motivo === "sesion_inactiva") {
+    return estadoCerrado;
+  }
 
   const reto = retoCrudo as { reto?: unknown; sessionId?: unknown } | null;
   if (!reto || typeof reto.reto !== "string" || typeof reto.sessionId !== "string") {

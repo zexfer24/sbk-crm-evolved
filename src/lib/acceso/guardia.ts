@@ -68,6 +68,8 @@ export function iniciarGuardia(deps: DependenciasDeGuardia): () => void {
 
   async function expulsar(estado: EstadoDeAcceso) {
     if (!activa || expulsada) return;
+    // La guardia de inactividad coordina la salida en todas las pestañas.
+    if (estado.motivo === "sesion_inactiva") return;
     expulsada = true;
     detenerVigilancia();
     if (estado.motivo === "sesion_de_otro_equipo") {

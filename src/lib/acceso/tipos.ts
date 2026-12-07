@@ -25,6 +25,7 @@ export const MOTIVOS_DE_ACCESO = [
   "sesion_de_otro_equipo",
   "demasiados_pendientes",
   "sesion_cerrada",
+  "sesion_inactiva",
 ] as const;
 
 export type MotivoDeAcceso = (typeof MOTIVOS_DE_ACCESO)[number];

@@ -90,6 +90,10 @@ export function crearControladorDeEquipo(op: OpcionesDelControlador): Controlado
   }
 
   async function aplicar(estado: EstadoDeAcceso) {
+    if (estado.motivo === "sesion_inactiva") {
+      detenerReloj();
+      return;
+    }
     if (estado.permitido) {
       detenerReloj();
       if (registrarSalidaAutomatica("permitido", MAXIMO_DE_SALIDAS_POR_VENTANA, VENTANA_DE_SALIDAS_MS)) {

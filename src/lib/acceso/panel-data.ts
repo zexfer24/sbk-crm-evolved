@@ -2,9 +2,9 @@
 // Lo que pinta `/seguridad` y lo que ese panel le pide a la base (T4, plan "El
 // CRM solo abre en las computadoras del negocio", 2/12/2026).
 //
-// Las siete RPC (`acceso_panel` y las seis de acción) las define la migración
-// 20261202010000; su forma está en la cabecera de ese archivo. Este módulo es
-// puro (sin `server-only`, sin React): lo usa el panel del navegador y su test.
+// La migración 20261202010000 define las RPC del panel de equipos y cuentas.
+// La política de inactividad agrega su propio ajuste. Este módulo es puro
+// (sin `server-only`, sin React): lo usa el panel del navegador y su test.
 //
 // Regla de oro del parser: una clave que la base no manda es un ERROR visible,
 // nunca un cero ni una lista vacía. Un panel que dijera "0 equipos por aprobar"
@@ -16,6 +16,15 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 
 export const ZONA_HORARIA = "America/Caracas";
+export const MINIMO_DE_INACTIVIDAD = 1;
+export const MAXIMO_DE_INACTIVIDAD = 720;
+
+const MENSAJE_PLAZO_INVALIDO =
+  `Escribe un número entero entre ${MINIMO_DE_INACTIVIDAD} y ${MAXIMO_DE_INACTIVIDAD} minutos.`;
+
+export function esPlazoDeInactividad(minutos: number): boolean {
+  return Number.isInteger(minutos) && minutos >= MINIMO_DE_INACTIVIDAD && minutos <= MAXIMO_DE_INACTIVIDAD;
+}
 
 export type RpcCliente = Pick<SupabaseClient<Database>, "rpc">;
 
@@ -68,6 +77,8 @@ export interface EventoDelPanel {
 export interface PanelDeAcceso {
   exigir: boolean;
   exigirCambiadoEn: string | null;
+  /** Sin ajuste si la base todavía devuelve el panel anterior a la migración. */
+  inactividadMinutos: number | null;
   sinEquipo7d: { id: string; nombre: string }[];
   pendientes: EquipoDelPanel[];
   equipos: EquipoDelPanel[];
@@ -195,9 +206,14 @@ function parseEvento(valor: unknown, donde: string): EventoDelPanel {
 export function parsePanelDeAcceso(valor: unknown): ResultadoDeParseo {
   try {
     const o = objeto(valor, "panel");
+    const inactividadMinutos = "inactividad_minutos" in o ? numero(o, "inactividad_minutos", "panel") : null;
+    if (inactividadMinutos !== null && !esPlazoDeInactividad(inactividadMinutos)) {
+      throw new FormaInvalida("panel.inactividad_minutos está fuera del rango permitido");
+    }
     const panel: PanelDeAcceso = {
       exigir: booleano(o, "exigir", "panel"),
       exigirCambiadoEn: textoONulo(o, "exigir_cambiado_en", "panel"),
+      inactividadMinutos,
       sinEquipo7d: lista(requerida(o, "sin_equipo_7d", "panel"), "sin_equipo_7d").map((p, i) => {
         const persona = objeto(p, `sin_equipo_7d[${i}]`);
         return { id: texto(persona, "id", `sin_equipo_7d[${i}]`), nombre: texto(persona, "nombre", `sin_equipo_7d[${i}]`) };
@@ -290,6 +306,10 @@ export function eventoEnPalabras(e: Omit<EventoDelPanel, "actor"> & { actor?: st
       return `${quien} encendió la exigencia de equipo autorizado.`;
     case "exigir_apagar":
       return `${quien} apagó la exigencia de equipo autorizado.`;
+    case "inactividad_cambiar":
+      return typeof e.detalle.minutos === "number"
+        ? `${quien} fijó el cierre por inactividad en ${e.detalle.minutos} min.`
+        : `${quien} cambió el plazo de cierre por inactividad.`;
     case "bloquear_cuenta":
       return `${quien} bloqueó la cuenta de ${persona}.`;
     case "desbloquear_cuenta":
@@ -378,6 +398,11 @@ export async function revocarEquipo(supabase: RpcCliente, equipoId: string) {
 
 export async function cambiarExigencia(supabase: RpcCliente, exigir: boolean) {
   return ejecutar(() => supabase.rpc("acceso_exigir", { p_exigir: exigir }));
+}
+
+export async function cambiarInactividad(supabase: RpcCliente, minutos: number): Promise<ResultadoDeAccion> {
+  if (!esPlazoDeInactividad(minutos)) return { ok: false, requiereCodigo: false, mensaje: MENSAJE_PLAZO_INVALIDO };
+  return ejecutar(() => supabase.rpc("acceso_cambiar_inactividad", { p_minutos: minutos }));
 }
 
 export async function bloquearCuenta(supabase: RpcCliente, agentId: string, bloquear: boolean) {
