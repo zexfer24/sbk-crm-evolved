@@ -611,6 +611,7 @@ describe("parseInventoryParams", () => {
   });
 
   it("acepta los filtros válidos y descarta los inventados", () => {
+    expect(parseInventoryParams({ filtro: "con-stock" }).filter).toBe("con-stock");
     expect(parseInventoryParams({ filtro: "agotados" }).filter).toBe("agotados");
     expect(parseInventoryParams({ filtro: "bajo-stock" }).filter).toBe("bajo-stock");
     expect(parseInventoryParams({ filtro: "inactivos" }).filter).toBe("inactivos");
@@ -621,6 +622,7 @@ describe("parseInventoryParams", () => {
   it("acepta los órdenes válidos y descarta los inventados", () => {
     expect(parseInventoryParams({ orden: "stock" }).sort).toBe("stock");
     expect(parseInventoryParams({ orden: "precio" }).sort).toBe("precio");
+    expect(parseInventoryParams({ orden: "precio-asc" }).sort).toBe("precio-asc");
     expect(parseInventoryParams({ orden: "color" }).sort).toBe("nombre");
   });
 
@@ -639,6 +641,12 @@ describe("inventoryHref", () => {
   it("conserva lo que no es por defecto", () => {
     expect(inventoryHref({ query: "bujía", filter: "agotados", sort: "stock", page: 2 })).toBe(
       "/inventario?q=buj%C3%ADa&filtro=agotados&orden=stock&page=2"
+    );
+  });
+
+  it("conserva la búsqueda, el stock disponible y la promoción ascendente al paginar", () => {
+    expect(inventoryHref({ query: "bujía", filter: "con-stock", sort: "precio-asc", page: 2 })).toBe(
+      "/inventario?q=buj%C3%ADa&filtro=con-stock&orden=precio-asc&page=2"
     );
   });
 });

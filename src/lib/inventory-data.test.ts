@@ -46,6 +46,7 @@ function fakeProductsQuery(result: { data?: unknown[]; error?: unknown; count?: 
     lte: record("lte"),
     gt: record("gt"),
     is: record("is"),
+    setHeader: record("setHeader"),
     order: record("order"),
     range: terminate("range"),
     limit: terminate("limit"),
@@ -158,6 +159,40 @@ describe("fetchProductsPage — orden (T4, 13/10/2026)", () => {
     await fetchProductsPage(fakeSupabase(precio.builder), { query: "", filter: "todos", sort: "precio", page: 1 });
     expect(ordenes(precio.calls)).toEqual([["price", { ascending: false }]]);
   });
+
+  it("combina la búsqueda, el stock disponible y la promoción con BCV antes de paginar", async () => {
+    const { calls, builder } = fakeProductsQuery();
+    await fetchProductsPage(fakeSupabase(builder), {
+      query: "tubo cg",
+      filter: "con-stock",
+      sort: "precio-asc",
+      page: 2,
+    }, 40.5);
+
+    expect(orValues(calls)).toEqual([expect.stringContaining('search_text.ilike."%cg%"')]);
+    expect(calls.slice(2)).toEqual([
+      { method: "eq", args: ["is_active", true] },
+      { method: "gt", args: ["stock_quantity", 0] },
+      { method: "setHeader", args: ["x-sbk-inventario-tasa-bcv", "40.5"] },
+      { method: "order", args: ["inventario_precio_promocion", { ascending: true, nullsFirst: false }] },
+      { method: "order", args: ["name", { ascending: true }] },
+      { method: "order", args: ["id", { ascending: true }] },
+      { method: "range", args: [40, 79] },
+    ]);
+  });
+
+  it.each([undefined, 0, -1, Number.NaN, Number.POSITIVE_INFINITY])("agrupa por moneda con tasa %s", async (tasa) => {
+    const { calls, builder } = fakeProductsQuery();
+    await fetchProductsPage(fakeSupabase(builder), { query: "", filter: "todos", sort: "precio-asc", page: 1 }, tasa);
+
+    expect(calls.some((call) => call.method === "setHeader")).toBe(false);
+    expect(ordenes(calls)).toEqual([
+      ["currency", { ascending: true }],
+      ["inventario_precio_promocion", { ascending: true, nullsFirst: false }],
+      ["name", { ascending: true }],
+      ["id", { ascending: true }],
+    ]);
+  });
 });
 
 describe("fetchProductsPage — página fuera de rango (13/10/2026)", () => {
@@ -182,6 +217,7 @@ describe("fetchProductsPage — página fuera de rango (13/10/2026)", () => {
         eq: chain("eq"),
         lte: chain("lte"),
         gt: chain("gt"),
+        setHeader: chain("setHeader"),
         order: chain("order"),
         range: (...args: unknown[]) => {
           calls.push({ method: "range", args });
@@ -216,6 +252,24 @@ describe("fetchProductsPage — página fuera de rango (13/10/2026)", () => {
       c.calls.filter((x) => ["or", "eq", "lte", "gt"].includes(x.method));
     expect(filtros(reconteo)).toEqual(filtros(primera));
     expect(filtros(reconteo).length).toBeGreaterThan(0);
+  });
+
+  it("recuenta la búsqueda con stock disponible al quedar fuera de rango el orden por promoción", async () => {
+    const { consultas, supabase } = fakeFueraDeRango(45);
+    const result = await fetchProductsPage(supabase, {
+      query: "tubo cg",
+      filter: "con-stock",
+      sort: "precio-asc",
+      page: 3,
+    }, 40);
+
+    expect(result).toEqual({ products: [], total: 45 });
+    expect(consultas[1].calls).toEqual([
+      { method: "select", args: ["id", { count: "exact", head: true }] },
+      { method: "or", args: orValues(consultas[0].calls) },
+      { method: "eq", args: ["is_active", true] },
+      { method: "gt", args: ["stock_quantity", 0] },
+    ]);
   });
 
   it("también reconoce el status 416", async () => {

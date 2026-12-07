@@ -56,11 +56,15 @@ export default async function InventarioPage({
   }
 
   const params = parseInventoryParams(raw);
+  const tasa = loadRate(supabase);
+  const pagina = params.sort === "precio-asc"
+    ? tasa.then((bcvRate) => fetchProductsPage(supabase, params, bcvRate?.rate))
+    : fetchProductsPage(supabase, params);
   const [{ products, total }, totals, catalog, bcvRate] = await Promise.all([
-    fetchProductsPage(supabase, params),
+    pagina,
     fetchInventoryTotals(supabase),
     fetchMotoCatalogSummary(supabase),
-    loadRate(supabase),
+    tasa,
   ]);
 
   // Una `?page=` más allá de la última (enlace viejo, o un filtro que acortó la

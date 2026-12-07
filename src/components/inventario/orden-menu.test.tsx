@@ -111,19 +111,19 @@ describe("OrdenMenu — abrir y cerrar", () => {
 });
 
 describe("OrdenMenu — las opciones", () => {
-  it("«Mostrar» trae los seis filtros, «Sin foto» incluido, con su marca «nuevo»", async () => {
+  it("«Mostrar» incluye «Con stock» y mantiene la marca «nuevo» de «Sin foto»", async () => {
     pintar();
     await user_abrir();
 
     const mostrar = screen.getByRole("group", { name: "Mostrar" });
-    for (const nombre of ["Todos", "Agotados", "Bajo stock", "Fuera de Saint", "Sin peso", "Sin foto"]) {
+    for (const nombre of ["Todos", "Con stock", "Agotados", "Bajo stock", "Fuera de Saint", "Sin peso", "Sin foto"]) {
       expect(within(mostrar).getByRole("link", { name: nombre })).toBeInTheDocument();
     }
-    expect(within(mostrar).getAllByRole("link")).toHaveLength(6);
+    expect(within(mostrar).getAllByRole("link")).toHaveLength(7);
     expect(within(mostrar).getByText("nuevo")).toBeInTheDocument();
   });
 
-  it("«Ordenar» trae los tres órdenes con los nombres reales de la app", async () => {
+  it("«Ordenar» incluye «Más baratos primero» entre las opciones de orden", async () => {
     pintar();
     await user_abrir();
 
@@ -132,6 +132,7 @@ describe("OrdenMenu — las opciones", () => {
       "Por nombre",
       "Menos stock primero",
       "Más caros primero",
+      "Más baratos primero",
     ]);
   });
 
@@ -167,6 +168,19 @@ describe("OrdenMenu — las opciones", () => {
     expect(url.searchParams.get("orden")).toBe("precio");
     // Página 1 = sin `page` en la URL.
     expect(url.searchParams.has("page")).toBe(false);
+  });
+
+  it.each([
+    { filter: "todos" as const, sort: "precio-asc" as const, nombre: "Con stock" },
+    { filter: "con-stock" as const, sort: "nombre" as const, nombre: "Más baratos primero" },
+  ])("permite combinar stock y promoción desde «$nombre»", async ({ filter, sort, nombre }) => {
+    pintar({ query: "tubo cg", filter, sort, page: 7 });
+    await user_abrir();
+
+    expect(screen.getByRole("link", { name: nombre })).toHaveAttribute(
+      "href",
+      "/inventario?q=tubo+cg&filtro=con-stock&orden=precio-asc"
+    );
   });
 
   it("bajo «Sin peso», «Por nombre» escribe orden=nombre (si no, volvería al orden implícito y no haría nada)", async () => {

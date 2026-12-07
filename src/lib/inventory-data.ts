@@ -170,6 +170,8 @@ function aplicarFiltros<T>(consulta: T, { query, filter }: InventoryParams): T {
   // un repuesto desactivado no es un agotado por reponer, es uno retirado.
   if (filter === "agotados") {
     request = request.eq("is_active", true).lte("stock_quantity", 0);
+  } else if (filter === "con-stock") {
+    request = request.eq("is_active", true).gt("stock_quantity", 0);
   } else if (filter === "bajo-stock") {
     request = request.eq("is_active", true).gt("stock_quantity", 0).lte("stock_quantity", LOW_STOCK_THRESHOLD);
   } else if (filter === "inactivos") {
@@ -198,14 +200,29 @@ function esRangoFueraDeLimite(error: unknown): boolean {
   return code === "PGRST103" || status === 416;
 }
 
-export async function fetchProductsPage(supabase: SupabaseClient, params: InventoryParams): Promise<ProductsPage> {
+export async function fetchProductsPage(
+  supabase: SupabaseClient,
+  params: InventoryParams,
+  tasaBcv?: number,
+): Promise<ProductsPage> {
   const { sort, page } = params;
   const select = params.filter === "sin-foto" ? `${PRODUCT_SELECT}, ${SIN_FOTO_SELECT}` : PRODUCT_SELECT;
   let request = aplicarFiltros(supabase.from("products").select(select, { count: "exact" }), params);
 
   if (sort === "stock") request = request.order("stock_quantity", { ascending: true });
   else if (sort === "precio") request = request.order("price", { ascending: false });
-  else if (sort === "existencia") {
+  else if (sort === "precio-asc") {
+    // El campo calculado recibe la misma tasa que la vista para comparar monedas antes de paginar.
+    if (tasaBcv !== undefined && Number.isFinite(tasaBcv) && tasaBcv > 0) {
+      request = request.setHeader("x-sbk-inventario-tasa-bcv", String(tasaBcv));
+    } else {
+      request = request.order("currency", { ascending: true });
+    }
+    request = request
+      .order("inventario_precio_promocion", { ascending: true, nullsFirst: false })
+      .order("name", { ascending: true })
+      .order("id", { ascending: true });
+  } else if (sort === "existencia") {
     // Orden por defecto de «Sin peso» (13/10/2026): lo que más hay primero.
     // Con muchos repuestos en la misma existencia, `name` no alcanza como
     // desempate (no es único) y la paginación repetiría o saltaría filas entre

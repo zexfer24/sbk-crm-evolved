@@ -528,6 +528,12 @@ jobs:
         run: |
           psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres"             -v ON_ERROR_STOP=1             -f supabase/tests/precio_estandar_mrw.sql
 
+      - name: orden de Promoción del inventario -- monedas y redondeo de pantalla
+        run: |
+          psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+            -v ON_ERROR_STOP=1 \
+            -f supabase/tests/orden_promocion_inventario.sql
+
       # A2 (30/9/2026), plan "Seba no cotiza lo que no es": tres tests SQL de la
       # entrega que faltaban en este job (detectado al cerrar la entrega, al
       # comparar `ls supabase/tests` contra los `-f` de este archivo). Los tres

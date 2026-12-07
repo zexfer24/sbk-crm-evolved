@@ -420,7 +420,7 @@ export function summarizeInventory(products: Product[]): InventorySummary {
 // Estado de la lista, leído de la URL
 // ---------------------------------------------------------------------------
 
-export type InventoryFilter = "todos" | "agotados" | "bajo-stock" | "inactivos" | "sin-peso" | "sin-foto";
+export type InventoryFilter = "todos" | "con-stock" | "agotados" | "bajo-stock" | "inactivos" | "sin-peso" | "sin-foto";
 /**
  * `existencia` (13/10/2026, plan "Inventario y caja", T4) es el orden POR
  * DEFECTO del filtro «Sin peso» —lo que más hay en el mostrador primero—, no
@@ -429,10 +429,10 @@ export type InventoryFilter = "todos" | "agotados" | "bajo-stock" | "inactivos" 
  * de un `sortExplicit` aparte: así `params.sort` siempre dice cómo se ordena
  * la lista y `fetchProductsPage` no necesita saber de dónde salió.
  */
-export type InventorySort = "nombre" | "stock" | "precio" | "existencia";
+export type InventorySort = "nombre" | "stock" | "precio" | "precio-asc" | "existencia";
 
-const FILTERS: InventoryFilter[] = ["todos", "agotados", "bajo-stock", "inactivos", "sin-peso", "sin-foto"];
-const SORTS: InventorySort[] = ["nombre", "stock", "precio", "existencia"];
+const FILTERS: InventoryFilter[] = ["todos", "con-stock", "agotados", "bajo-stock", "inactivos", "sin-peso", "sin-foto"];
+const SORTS: InventorySort[] = ["nombre", "stock", "precio", "precio-asc", "existencia"];
 
 /**
  * El orden que rige cuando la URL no trae `orden`: «Sin peso» abre por
@@ -453,6 +453,7 @@ export function ordenPorDefecto(filter: InventoryFilter): InventorySort {
  */
 export const INVENTORY_FILTER_LABELS: Record<InventoryFilter, string> = {
   todos: "Todos",
+  "con-stock": "Con stock",
   agotados: "Agotados",
   "bajo-stock": "Bajo stock",
   inactivos: "Fuera de Saint",
@@ -464,6 +465,7 @@ export const INVENTORY_SORT_LABELS: Record<InventorySort, string> = {
   nombre: "Por nombre",
   stock: "Menos stock primero",
   precio: "Más caros primero",
+  "precio-asc": "Más baratos primero",
   existencia: "Más existencia primero",
 };
 

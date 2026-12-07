@@ -50,7 +50,7 @@ import "@/components/inventario/mostrador.css";
  * nada.
  */
 function rateNote(bcvRate: BcvRateSummary | null): string {
-  if (!bcvRate) return "Sin tasa disponible ahora mismo: los precios van solo en dólares.";
+  if (!bcvRate) return "Sin tasa disponible. Los precios se muestran en su moneda original.";
 
   // Más de 8 h sin una lectura buena del BCV (19/11/2026: dos días sin que nadie
   // lo notara): la fecha de la tasa ya no tranquiliza, lo que importa es desde
@@ -78,6 +78,10 @@ const EMPTY_BY_FILTER: Record<InventoryFilter, { title: string; hint: string }> 
   todos: {
     title: "El catálogo está vacío",
     hint: "Los repuestos se cargan desde el ERP. Mientras esté vacío, la IA no tiene nada que cotizarle a un cliente.",
+  },
+  "con-stock": {
+    title: "No hay repuestos con stock",
+    hint: "Cambia el filtro a «Todos» para consultar el catálogo completo.",
   },
   agotados: {
     title: "No hay nada agotado",
@@ -156,9 +160,10 @@ export function InventarioView({
     setFichaAbierta(true);
   }
 
-  // Cero significa "sin tasa" para el cálculo de precios: `priceInBs` ya lo
-  // trata así y deja la fila en dólares.
+  // Cero significa "sin tasa" para el cálculo de precios: `priceDisplay` deja
+  // cada importe en su moneda original.
   const rate = bcvRate?.rate ?? 0;
+  const ordenPorMoneda = params.sort === "precio-asc" && total > 0 && (!Number.isFinite(rate) || rate <= 0);
   const freshness = inventoryFreshness(totals.updatedAt);
   const pages = inventoryTotalPages(total);
   const desde = total === 0 ? 0 : (params.page - 1) * INVENTORY_PAGE_SIZE + 1;
@@ -341,6 +346,9 @@ export function InventarioView({
                     {/* «Sin peso» abre por existencia sin que ninguna opción de orden lo diga: la nota lo hace explícito. */}
                     {params.filter === "sin-peso" && params.sort === "existencia" && (
                       <span className="dash-panel-note inv-orden-nota">Ordenado por existencia, de mayor a menor</span>
+                    )}
+                    {ordenPorMoneda && (
+                      <span className="dash-panel-note inv-orden-nota">Sin tasa BCV. Precios ordenados dentro de cada moneda.</span>
                     )}
                     <span className="dash-panel-note">
                       {total === 0 ? "Sin resultados" : `${desde}–${hasta} de ${total}`}

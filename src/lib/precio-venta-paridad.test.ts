@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Product } from "@/lib/types";
 import { bsConRecargo, RECARGO_PRECIO, usdConRecargo } from "@/lib/recargo-precio";
-import { standardPriceAmounts } from "@/lib/inventory";
+import { priceInBs, standardPriceAmounts } from "@/lib/inventory";
 import { productPriceUsd } from "@/lib/sale-cart";
 
 /**
@@ -123,5 +123,27 @@ describe("precio de venta: guardián del recargo en la migración", () => {
     const sueltos = sinComentarios.match(/(?<![0-9.])(?:1\.16|0\.16)(?![0-9])/g) ?? [];
     // La única aparición es la declaración de la constante.
     expect(sueltos).toEqual(["0.16"]);
+  });
+});
+
+describe("orden de Promoción del inventario: paridad con la pantalla", () => {
+  // Los mismos casos se ejecutan en supabase/tests/orden_promocion_inventario.sql.
+  it.each([
+    [5, 40, 232],
+    [5, 0.025, 0.14],
+    [2.5, 0.015, 0.04],
+    [5, 0.125, 0.72],
+  ])("USD %d con tasa %d se muestra en Bs. como %d", (precio, tasa, esperado) => {
+    const producto = { currency: "USD", price: usdConRecargo(precio) } as Product;
+    expect(priceInBs(producto, tasa)).toBe(esperado);
+  });
+
+  it("el campo calculado usa el recargo del CRM", () => {
+    const migracion = readFileSync(
+      path.resolve(__dirname, "../../supabase/migrations/20261207010000_orden_promocion_inventario.sql"),
+      "utf8"
+    );
+    const recargo = migracion.match(/v_recargo\s+constant\s+numeric\s*:=\s*([0-9.]+)/)?.[1];
+    expect(Number(recargo)).toBe(RECARGO_PRECIO);
   });
 });

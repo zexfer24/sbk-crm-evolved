@@ -14,21 +14,20 @@ import {
   type InventorySort,
 } from "@/lib/inventory";
 
-/** Los filtros que ofrece «Mostrar», en el orden de la barra de antes más «Sin foto» al final. */
-const FILTROS: InventoryFilter[] = ["todos", "agotados", "bajo-stock", "inactivos", "sin-peso", "sin-foto"];
+const FILTROS: InventoryFilter[] = ["todos", "con-stock", "agotados", "bajo-stock", "inactivos", "sin-peso", "sin-foto"];
 
 /**
  * «existencia» no es una opción: es el orden por defecto de «Sin peso» (ver
  * `ordenPorDefecto`), igual que cuando eran píldoras.
  */
-const ORDENES: InventorySort[] = ["nombre", "stock", "precio"];
+const ORDENES: InventorySort[] = ["nombre", "stock", "precio", "precio-asc"];
 
 /**
  * Caja «Ordenar por» (30/10/2026, plan «Cada repuesto con su foto», T5a;
  * referencia: `menuOrden()` de `mockups/inventario-fotos`).
  *
- * Reemplaza a las DOS tiras de píldoras de la barra (filtros y orden): con seis
- * filtros más tres órdenes la barra ya no cabía en una línea y empujaba al
+ * Reemplaza a las DOS tiras de píldoras de la barra (filtros y orden): con todas
+ * las opciones, la barra ya no cabía en una línea y empujaba al
  * buscador. Es un disclosure —un botón con `aria-expanded` que despliega un
  * panel—, no un `role="menu"`: las opciones son ENLACES, no comandos, y la URL
  * sigue mandando (`q`, `filtro`, `orden`, `page`), así que este componente no
@@ -38,7 +37,7 @@ const ORDENES: InventorySort[] = ["nombre", "stock", "precio"];
  * arrastra el orden por defecto del anterior, el orden conserva `q` y filtro.
  *
  * El panel NO está montado mientras está cerrado (la barra es sticky y cargaría
- * nueve enlaces ocultos por cada pantalla). Se cierra al elegir —la navegación
+ * enlaces ocultos por cada pantalla). Se cierra al elegir —la navegación
  * no desmonta el componente, que vive en la vista—, al tocar fuera y con Esc,
  * que devuelve el foco al botón (quien navega con teclado estaba parado en una
  * opción que desaparece).

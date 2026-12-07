@@ -54,6 +54,8 @@ vi.mock("@/lib/ai/bcv", () => ({
 vi.mock("@/components/inventario/inventario-view", () => ({ InventarioView: () => null }));
 
 import InventarioPage from "@/app/inventario/page";
+import { getBcvRate } from "@/lib/ai/bcv";
+import { fetchProductsPage } from "@/lib/inventory-data";
 
 const AGENTE = { id: "a1", displayName: "Rosa", fullName: "Rosa", avatarUrl: null, role: "supervisor", isActive: true };
 
@@ -67,6 +69,8 @@ beforeEach(() => {
   redirect.mockClear();
   fetchCurrentAgent.mockReset();
   fetchCurrentAgent.mockResolvedValue(AGENTE);
+  vi.mocked(getBcvRate).mockClear();
+  vi.mocked(fetchProductsPage).mockClear();
 });
 
 describe("/inventario — la vista viene de la cookie", () => {
@@ -98,5 +102,37 @@ describe("/inventario — la vista viene de la cookie", () => {
   it("sin sesión sigue mandando a /login", async () => {
     fetchCurrentAgent.mockResolvedValue(null);
     await expect(vistaQueRecibe()).rejects.toThrow("NEXT_REDIRECT /login");
+  });
+});
+
+describe("/inventario — filtro por stock y orden por precio promoción", () => {
+  const params = { query: "tubo cg", filter: "con-stock", sort: "precio-asc", page: 1 };
+  const buscar = (adicionales = {}) => InventarioPage({
+    searchParams: Promise.resolve({ q: "tubo cg", filtro: "con-stock", orden: "precio-asc", ...adicionales }),
+  });
+
+  it("pasa la misma tasa al orden y a la vista con una sola lectura", async () => {
+    const vista = await buscar();
+
+    expect(getBcvRate).toHaveBeenCalledTimes(1);
+    expect(fetchProductsPage).toHaveBeenCalledWith(expect.anything(), params, 40);
+    expect(vista.props).toMatchObject({ params, bcvRate: { rate: 40 } });
+  });
+
+  it("el inventario abre cuando falla BCV y conserva el filtro y el orden", async () => {
+    vi.mocked(getBcvRate).mockRejectedValueOnce(new Error("BCV no disponible"));
+
+    const vista = await buscar();
+
+    expect(fetchProductsPage).toHaveBeenCalledWith(expect.anything(), params, undefined);
+    expect(vista.props).toMatchObject({ params, bcvRate: null });
+  });
+
+  it("conserva la búsqueda, el filtro y el orden al ajustar una página fuera de rango", async () => {
+    vi.mocked(fetchProductsPage).mockResolvedValueOnce({ products: [], total: 45 });
+
+    await expect(buscar({ page: "3" })).rejects.toThrow(
+      "NEXT_REDIRECT /inventario?q=tubo+cg&filtro=con-stock&orden=precio-asc&page=2",
+    );
   });
 });

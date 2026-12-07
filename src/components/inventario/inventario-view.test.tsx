@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Agent, Product } from "@/lib/types";
-import type { InventoryView } from "@/lib/inventory";
+import type { InventoryParams, InventoryView } from "@/lib/inventory";
+import type { BcvRateSummary } from "@/components/inbox/bcv-rate-chip";
 import { InventarioView } from "@/components/inventario/inventario-view";
 
 /**
@@ -147,7 +148,17 @@ function producto(id: string, over: Partial<Product> = {}): Product {
 
 function pintarConProductos(
   products: Product[],
-  { vista, role = "supervisor" }: { vista?: InventoryView; role?: Agent["role"] } = {}
+  {
+    vista,
+    role = "supervisor",
+    params,
+    bcvRate = { rate: 791.3248, rateDate: "2026-08-27", isStale: false },
+  }: {
+    vista?: InventoryView;
+    role?: Agent["role"];
+    params?: Partial<InventoryParams>;
+    bcvRate?: BcvRateSummary | null;
+  } = {}
 ) {
   return render(
     <InventarioView
@@ -156,8 +167,8 @@ function pintarConProductos(
       total={products.length}
       totals={{ productos: 6440, activos: 6435, agotados: 3, bajos: 4, withoutWeight: 5, conFoto: 412, updatedAt: haceDias(0) }}
       catalog={CATALOGO}
-      params={{ query: "", filter: "todos", sort: "nombre", page: 1 }}
-      bcvRate={{ rate: 791.3248, rateDate: "2026-08-27", isStale: false }}
+      params={{ query: "", filter: "todos", sort: "nombre", page: 1, ...params }}
+      bcvRate={bcvRate}
       vista={vista}
     />
   );
@@ -447,6 +458,25 @@ describe("InventarioView — lista o cuadrícula", () => {
     const { container } = pintarConProductos([], { vista: "lista" });
     expect(container.querySelector(".inv-head")).toBeNull();
     expect(screen.getByText("El catálogo está vacío")).toBeInTheDocument();
+  });
+
+  it("informa si el filtro «Con stock» queda sin resultados", () => {
+    pintarConProductos([], { params: { filter: "con-stock" } });
+
+    expect(screen.getByRole("heading", { name: "Con stock" })).toBeInTheDocument();
+    expect(screen.getByText("No hay repuestos con stock")).toBeInTheDocument();
+  });
+
+  it.each(["lista", "cuadricula"] as const)("avisa del orden por moneda sin tasa en %s", (vista) => {
+    pintarConProductos([producto("a")], { vista, params: { sort: "precio-asc" }, bcvRate: null });
+
+    expect(screen.getByText("Sin tasa BCV. Precios ordenados dentro de cada moneda.")).toBeInTheDocument();
+  });
+
+  it("omite el aviso de orden por moneda cuando hay tasa BCV", () => {
+    pintarConProductos([producto("a")], { params: { sort: "precio-asc" } });
+
+    expect(screen.queryByText("Sin tasa BCV. Precios ordenados dentro de cada moneda.")).toBeNull();
   });
 
   it("la lista ofrece permiso de fotos a asesor, supervisor y admin; la caja no (hotfix 7/11/2026)", () => {
