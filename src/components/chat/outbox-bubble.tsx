@@ -59,8 +59,9 @@ export function OutboxBubble({ item, currentAgent, quotedMessage, onRetry, onDis
       {failed ? (
         <div className="crm-outbox-failed" role="alert">
           <TriangleAlert size={13} aria-hidden="true" />
-          <span>No se envió{item.error ? `: ${item.error}` : ""}</span>
-          <button
+          <span>{item.reintentable === false ? item.error ?? "Envío sin confirmar."
+            : `No se envió${item.error ? `: ${item.error}` : ""}`}</span>
+          {item.reintentable !== false && <button
             type="button"
             className="crm-outbox-action"
             onClick={() => onRetry(item.localId)}
@@ -68,7 +69,7 @@ export function OutboxBubble({ item, currentAgent, quotedMessage, onRetry, onDis
             title="Reintentar el envío"
           >
             <RotateCcw size={13} />
-          </button>
+          </button>}
           <button
             type="button"
             className="crm-outbox-action"

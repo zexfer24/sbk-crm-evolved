@@ -30,6 +30,7 @@ interface Consulta {
 
 interface FilaConteo {
   id: string;
+  instagram_channel_id?: string;
   awaiting_reply: boolean;
   status: string;
   assigned_agent_id: string | null;
@@ -99,6 +100,16 @@ function createFakeSupabase(rows: FilaConteo[]) {
           consulta,
           current.filter(
             (row) => ((row as unknown as Record<string, unknown>)[column] ?? null) === value
+          )
+        );
+      },
+      not(column: string, operator: string, value: unknown) {
+        if (operator !== "is") throw new Error(`Operador inesperado: ${operator}`);
+        consulta.filtros.push({ op: "not.is", column, value });
+        return builder(
+          consulta,
+          current.filter(
+            (row) => ((row as unknown as Record<string, unknown>)[column] ?? null) !== value
           )
         );
       },
@@ -316,6 +327,28 @@ function filas(): FilaConteo[] {
 }
 
 describe("fetchInboxCounts", () => {
+  it("aplica el canal a cada conteo y a la búsqueda de candidatos sin dueño", async () => {
+    const [fila] = filas();
+    const { client, consultas } = createFakeSupabase([
+      { ...fila, id: "wa" },
+      { ...fila, id: "ig", instagram_channel_id: "sbk-instagram", unread_count: 1 },
+    ]);
+
+    const resultadosInstagram = await fetchInboxCounts(client, "ana", AHORA, { canal: "instagram" });
+    expect(resultadosInstagram).toMatchObject({ pending: 1, unread: 1 });
+    expect(consultas).toHaveLength(7);
+    for (const consulta of consultas) {
+      expect(consulta.filtros).toContainEqual({
+        op: "not.is", column: "instagram_channel_id", value: null,
+      });
+    }
+
+    const resultadosWhatsapp = await fetchInboxCounts(client, "ana", AHORA, { canal: "whatsapp" });
+    expect(resultadosWhatsapp).toMatchObject({ pending: 1, unread: 0 });
+    const resultadosMixtos = await fetchInboxCounts(client, "ana", AHORA);
+    expect(resultadosMixtos).toMatchObject({ pending: 2, unread: 1 });
+  });
+
   it('"pending" pregunta por awaiting_reply y status <> closed, sin condición de asesor', async () => {
     const { client, consultas } = createFakeSupabase(filas());
 

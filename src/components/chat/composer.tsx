@@ -13,7 +13,8 @@ import { AlignLeft, FileText, Lock, Paperclip, Send, X, Zap } from "lucide-react
 import { Button, TextArea, Tooltip } from "@heroui/react";
 import { toast } from "@heroui/react";
 import type { Agent, CatalogLink, Conversation, Message, MessageType, QuickReply, WhatsappTemplate } from "@/lib/types";
-import { isComposerWindowOpen } from "@/lib/whatsapp-window";
+import { isComposerWindowOpen, isWithin24hWindow } from "@/lib/whatsapp-window";
+import { useClock } from "@/lib/use-clock";
 import { contactName } from "@/lib/dashboard";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -193,6 +194,8 @@ export function Composer({
   adjuntarFotoInventarioSignal,
   masUsadosHasta,
 }: ComposerProps) {
+  const esInstagram = conversation.canal === "instagram";
+  const minuto = useClock();
   const [text, setText] = useState("");
   const [isUploading, setIsUploading] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -249,10 +252,14 @@ export function Composer({
    * reciente falló con 131047 y nada real lo reabrió después, la ventana se
    * da por cerrada aunque `lastCustomerMessageAt` diga lo contrario.
    */
-  const withinWindow = useMemo(
+  const ventanaWhatsApp = useMemo(
     () => isComposerWindowOpen(conversation.lastCustomerMessageAt, messages),
     [conversation.lastCustomerMessageAt, messages]
   );
+  const withinWindow = esInstagram
+    ? conversation.channel.status === "connected" && conversation.status !== "closed" &&
+      isWithin24hWindow(conversation.lastCustomerMessageAt, new Date(minuto))
+    : ventanaWhatsApp;
 
   // La foto tiene un pie propio para que el texto y los adjuntos del borrador
   // habitual reaparezcan al enviar o quitar la foto.
@@ -326,7 +333,7 @@ export function Composer({
    */
   const hasText = textoVisible.trim().length > 0;
   useEffect(() => {
-    if (!withinWindow || !hasText) return;
+    if (esInstagram || !withinWindow || !hasText) return;
 
     sendTypingSignal(conversation.id);
     const interval = setInterval(() => {
@@ -336,7 +343,7 @@ export function Composer({
     // Se detiene al enviar o al vaciar el cuadro: los dos casos apagan
     // `hasText`, que es lo único que dispara este cleanup.
     return () => clearInterval(interval);
-  }, [conversation.id, withinWindow, hasText]);
+  }, [conversation.id, esInstagram, withinWindow, hasText]);
 
   /**
    * Abre el selector cuando llega un pedido desde afuera (T3.3, 5/9/2026):
@@ -500,7 +507,9 @@ export function Composer({
 
     // Las fotos entran como adjuntos pendientes, quitables antes de enviar. El
     // composer no tiene tope de adjuntos, así que no hay nada que respetar acá.
-    if (reply.mediaPaths.length > 0) {
+    if (reply.mediaPaths.length > 0 && esInstagram) {
+      toast.warning("Instagram permite enviar el texto de esta respuesta rápida.");
+    } else if (reply.mediaPaths.length > 0) {
       const stored: PendingFile[] = reply.mediaPaths.map((path, index) => ({
         source: "stored",
         id: `${Date.now()}-${Math.random().toString(36).slice(2)}-${index}`,
@@ -571,7 +580,7 @@ export function Composer({
    * composer) es el único caso que adjunta y devuelve el foco.
    */
   useEffect(() => {
-    if (!withinWindow || seqFotoPendiente !== null) return;
+    if (esInstagram || !withinWindow || seqFotoPendiente !== null) return;
 
     function onDocumentPaste(event: globalThis.ClipboardEvent) {
       if (document.querySelector('[role="dialog"]')) return;
@@ -592,7 +601,7 @@ export function Composer({
 
     document.addEventListener("paste", onDocumentPaste);
     return () => document.removeEventListener("paste", onDocumentPaste);
-  }, [withinWindow, seqFotoPendiente]);
+  }, [esInstagram, withinWindow, seqFotoPendiente]);
 
   // Solo los archivos que de verdad suben cuentan en "Subiendo N de M": las
   // fotos guardadas de una respuesta rápida salen sin subirse (14/10/2026).
@@ -809,7 +818,11 @@ export function Composer({
       {!withinWindow && (
         <div className="flex items-center gap-2 bg-warning-soft px-4 py-2 text-sm text-warning">
           <Lock size={14} className="shrink-0" />
-          <span>
+          {esInstagram ? (
+            <span>{conversation.channel.status !== "connected" ? "Instagram está desconectado."
+              : conversation.status === "closed" ? "Reabre la conversación para responder."
+                : "La ventana de Instagram venció. Podrás responder cuando el cliente vuelva a escribir."}</span>
+          ) : <span>
             Han pasado más de 24 h desde el último mensaje del cliente. Usa una{" "}
             <button
               type="button"
@@ -819,13 +832,16 @@ export function Composer({
               plantilla para reabrir el chat
             </button>
             .
-          </span>
+          </span>}
         </div>
       )}
 
       {withinWindow && (
         <div className="flex items-center justify-between px-4 pt-2">
-          <WindowCountdown lastCustomerMessageAt={conversation.lastCustomerMessageAt} />
+          <WindowCountdown
+            lastCustomerMessageAt={conversation.lastCustomerMessageAt}
+            canal={esInstagram ? "Instagram" : "WhatsApp"}
+          />
         </div>
       )}
 
@@ -909,14 +925,51 @@ export function Composer({
       )}
 
       <div className="crm-composer-row flex items-end gap-1.5 pt-2">
-        <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
+        {!esInstagram && (
+          <>
+            <input ref={fileInputRef} type="file" hidden multiple onChange={handleFileSelected} />
 
-        <EmojiStickerPopover
-          conversation={conversation}
-          withinWindow={withinWindow}
-          agent={currentAgent}
-          onInsertEmoji={insertEmoji}
-        />
+            <EmojiStickerPopover
+              conversation={conversation}
+              withinWindow={withinWindow}
+              agent={currentAgent}
+              onInsertEmoji={insertEmoji}
+            />
+
+            <Tooltip>
+              <Tooltip.Trigger>
+                <Button
+                  variant="ghost"
+                  size="md"
+                  isIconOnly
+                  isDisabled={!withinWindow || isUploading || Boolean(fotoPendiente)}
+                  onPress={() => fileInputRef.current?.click()}
+                  aria-label={isUploading ? "Subiendo..." : "Adjuntar imágenes, videos o archivos"}
+                  className="shrink-0"
+                >
+                  <Paperclip size={18} />
+                </Button>
+              </Tooltip.Trigger>
+              <Tooltip.Content>{isUploading ? "Subiendo..." : "Adjuntar imágenes, videos o archivos"}</Tooltip.Content>
+            </Tooltip>
+
+            <Tooltip>
+              <Tooltip.Trigger>
+                <Button
+                  variant="ghost"
+                  size="md"
+                  isIconOnly
+                  onPress={() => setIsTemplateModalOpen(true)}
+                  aria-label="Plantillas preaprobadas"
+                  className="shrink-0"
+                >
+                  <AlignLeft size={18} />
+                </Button>
+              </Tooltip.Trigger>
+              <Tooltip.Content>Plantillas preaprobadas</Tooltip.Content>
+            </Tooltip>
+          </>
+        )}
 
         <Tooltip>
           <Tooltip.Trigger>
@@ -924,40 +977,7 @@ export function Composer({
               variant="ghost"
               size="md"
               isIconOnly
-              isDisabled={!withinWindow || isUploading || Boolean(fotoPendiente)}
-              onPress={() => fileInputRef.current?.click()}
-              aria-label={isUploading ? "Subiendo..." : "Adjuntar imágenes, videos o archivos"}
-              className="shrink-0"
-            >
-              <Paperclip size={18} />
-            </Button>
-          </Tooltip.Trigger>
-          <Tooltip.Content>{isUploading ? "Subiendo..." : "Adjuntar imágenes, videos o archivos"}</Tooltip.Content>
-        </Tooltip>
-
-        <Tooltip>
-          <Tooltip.Trigger>
-            <Button
-              variant="ghost"
-              size="md"
-              isIconOnly
-              onPress={() => setIsTemplateModalOpen(true)}
-              aria-label="Plantillas preaprobadas"
-              className="shrink-0"
-            >
-              <AlignLeft size={18} />
-            </Button>
-          </Tooltip.Trigger>
-          <Tooltip.Content>Plantillas preaprobadas</Tooltip.Content>
-        </Tooltip>
-
-        <Tooltip>
-          <Tooltip.Trigger>
-            <Button
-              variant="ghost"
-              size="md"
-              isIconOnly
-              isDisabled={Boolean(fotoPendiente)}
+              isDisabled={Boolean(fotoPendiente) || (esInstagram && !withinWindow)}
               onPress={() => setIsQuickRepliesOpen(true)}
               aria-label="Mensajes rápidos"
               className="shrink-0"
@@ -981,7 +1001,7 @@ export function Composer({
                 ? "Agrega un pie de foto (opcional)..."
                 : pendingFiles.length > 0
                   ? "Agrega un mensaje (opcional)..."
-                  : "Escribe un mensaje..."
+                : esInstagram ? "Responder por Instagram…" : "Escribe un mensaje..."
           }
           disabled={!withinWindow}
           readOnly={Boolean(fotoPendiente) && isUploading}
@@ -1003,14 +1023,14 @@ export function Composer({
         </Button>
       </div>
 
-      <TemplatePickerModal
+      {!esInstagram && <TemplatePickerModal
         isOpen={isTemplateModalOpen}
         onOpenChange={setIsTemplateModalOpen}
         templates={templates}
         contactName={contactName(conversation)}
         conversationId={conversation.id}
         onSelect={handleSelectTemplate}
-      />
+      />}
       <QuickRepliesModal
         isOpen={isQuickRepliesOpen}
         onOpenChange={setIsQuickRepliesOpen}

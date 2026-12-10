@@ -28,6 +28,8 @@ export interface UseLiveConversationsOptions<T extends BoardConversation> {
    * conversación, así que su único camino es el refetch.
    */
   watchContactTags?: boolean;
+  /** Permite refrescar datos derivados de la bandeja y pide cabecera si devuelve true. */
+  refrescarListaPorCambio?: (fila: Record<string, unknown>, anterior?: T) => boolean;
   /** Nombre del canal realtime, único por vista para poder depurarlo. */
   channelName?: string;
 }
@@ -73,6 +75,7 @@ export function useLiveConversations<T extends BoardConversation>(
     fetcher,
     fetchRow,
     watchContactTags = false,
+    refrescarListaPorCambio,
     channelName = "conversations-live",
   }: UseLiveConversationsOptions<T>
 ): LiveConversations<T> {
@@ -135,60 +138,45 @@ export function useLiveConversations<T extends BoardConversation>(
    * Aplica en memoria un cambio que ya viene entero en el evento, y dice qué
    * queda por hacer cuando no alcanza.
    */
-  const applyConversationRow = useCallback((row: Record<string, unknown>): RowOutcome => {
+  const applyConversationRow = useCallback((row: Record<string, unknown>, actual?: T): RowOutcome => {
     const id = typeof row.id === "string" ? row.id : null;
-    if (!id) return "list";
+    // React puede diferir el updater de setState. La decisión de qué
+    // refrescar se toma con la fila del último render, antes de programarlo.
+    if (!id || !actual) return "list";
+    const cambioElAsignado = (row.assigned_agent_id ?? null) !== (actual.assignedAgent?.id ?? null);
+    const cambioLaVenta = row.deal_status !== actual.dealStatus || row.deal_verified !== actual.dealVerified;
+    if (cambioElAsignado || cambioLaVenta) return "row";
 
-    let outcome: RowOutcome = "list";
-    setConversations((current) => {
-      const actual = current.find((c) => c.id === id);
-      // No está en la lista: puede ser nueva, o vieja y recién movida hacia
-      // arriba. Solo la vista sabe qué le corresponde mostrar.
-      if (!actual) return current;
+    // El evento trae la fila entera de `conversations`, así que se aplican
+    // también los tres campos que solo pinta la bandeja: para el tablero
+    // son datos de más que nunca lee, y para la bandeja son la diferencia
+    // entre una vista previa al día y una vieja. De ahí el `as T`: lo que
+    // sale es la fila de esta vista con algún campo extra, nunca con uno
+    // de menos.
+    const patch: Partial<ConversationSummary> = {
+      unreadCount: row.unread_count as number,
+      manuallyUnread: row.manually_unread as boolean,
+      aiEnabled: row.ai_enabled as boolean,
+      status: row.status as ConversationSummary["status"],
+      lastMessageAt: row.last_message_at as string | null,
+      lastMessagePreview: row.last_message_preview as string | null,
+      lastMessageDirection: row.last_message_direction as ConversationSummary["lastMessageDirection"],
+      lastMessageStatus: row.last_message_status as ConversationSummary["lastMessageStatus"],
+      lastCustomerMessageAt: row.last_customer_message_at as string | null,
+      lastReplyAt: row.last_reply_at as string | null,
+      lastReplySender: row.last_reply_sender as ConversationSummary["lastReplySender"],
+      hasReply: row.has_reply as boolean,
+      journeyStage: row.journey_stage as ConversationSummary["journeyStage"],
+      intent: row.intent as string | null,
+      activeTool: row.active_tool as string | null,
+      welcomeSentAt: row.welcome_sent_at as string | null,
+      // Píldora «Área» (16/11/2026): un valor que no sea un área conocida,
+      // o una fila sin la columna, se trata como sin área.
+      escalationArea: isArea(row.escalation_area) ? row.escalation_area : null,
+    };
 
-      // Lo que no viaja en la fila: si cambió, hay que ir a buscarlo — pero
-      // solo esa fila, no la lista.
-      const cambioElAsignado = (row.assigned_agent_id ?? null) !== (actual.assignedAgent?.id ?? null);
-      const cambioLaVenta =
-        row.deal_status !== actual.dealStatus || row.deal_verified !== actual.dealVerified;
-      if (cambioElAsignado || cambioLaVenta) {
-        outcome = "row";
-        return current;
-      }
-
-      outcome = "applied";
-      // El evento trae la fila entera de `conversations`, así que se aplican
-      // también los tres campos que solo pinta la bandeja: para el tablero
-      // son datos de más que nunca lee, y para la bandeja son la diferencia
-      // entre una vista previa al día y una vieja. De ahí el `as T`: lo que
-      // sale es la fila de esta vista con algún campo extra, nunca con uno
-      // de menos.
-      const patch: Partial<ConversationSummary> = {
-        unreadCount: row.unread_count as number,
-        manuallyUnread: row.manually_unread as boolean,
-        aiEnabled: row.ai_enabled as boolean,
-        status: row.status as ConversationSummary["status"],
-        lastMessageAt: row.last_message_at as string | null,
-        lastMessagePreview: row.last_message_preview as string | null,
-        lastMessageDirection: row.last_message_direction as ConversationSummary["lastMessageDirection"],
-        lastMessageStatus: row.last_message_status as ConversationSummary["lastMessageStatus"],
-        lastCustomerMessageAt: row.last_customer_message_at as string | null,
-        lastReplyAt: row.last_reply_at as string | null,
-        lastReplySender: row.last_reply_sender as ConversationSummary["lastReplySender"],
-        hasReply: row.has_reply as boolean,
-        journeyStage: row.journey_stage as ConversationSummary["journeyStage"],
-        intent: row.intent as string | null,
-        activeTool: row.active_tool as string | null,
-        welcomeSentAt: row.welcome_sent_at as string | null,
-        // Píldora «Área» (16/11/2026): un valor que no sea un área conocida,
-        // o una fila sin la columna, se trata como sin área.
-        escalationArea: isArea(row.escalation_area) ? row.escalation_area : null,
-      };
-
-      return current.map((c) => (c.id === id ? ({ ...c, ...patch } as T) : c));
-    });
-
-    return outcome;
+    setConversations((current) => current.map((c) => (c.id === id ? ({ ...c, ...patch } as T) : c)));
+    return "applied";
   }, []);
 
   useEffect(() => {
@@ -196,7 +184,10 @@ export function useLiveConversations<T extends BoardConversation>(
       .channel(channelName)
       .on("postgres_changes", { event: "*", schema: "public", table: "conversations" }, (payload) => {
         if (payload.eventType === "UPDATE") {
-          const outcome = applyConversationRow(payload.new as Record<string, unknown>);
+          const fila = payload.new as Record<string, unknown>;
+          const anterior = conversationsRef.current.find((conversacion) => conversacion.id === fila.id);
+          const outcome = applyConversationRow(fila, anterior);
+          if (refrescarListaPorCambio?.(fila, anterior)) requestListRefresh();
           if (outcome === "applied") return;
           // Sin `fetchRow` la vista no sabe pedir de a una: se cae al refresco
           // de lista, que es como funcionaba antes de tenerlo.
@@ -243,6 +234,7 @@ export function useLiveConversations<T extends BoardConversation>(
     supabase,
     channelName,
     watchContactTags,
+    refrescarListaPorCambio,
     requestRefresh,
     requestListRefresh,
     applyConversationRow,

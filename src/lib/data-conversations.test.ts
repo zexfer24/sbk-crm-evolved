@@ -4,6 +4,7 @@ import {
   CONVERSATIONS_PAGE_SIZE,
   INBOX_PAGE_SIZE,
   fetchBoardConversations,
+  fetchConversation,
   fetchConversations,
 } from "@/lib/data";
 import { freeformWindowCutoff } from "@/lib/dashboard";
@@ -25,6 +26,7 @@ interface RangeCall {
 function makeRow(index: number) {
   return {
     id: `conv-${index}`,
+    instagram_channel_id: null as string | null,
     status: "open" as const,
     assigned_agent_id: null as string | null,
     // Columna generada: la calcula Postgres a partir de los dos timestamps.
@@ -63,7 +65,8 @@ function makeRow(index: number) {
     escalation_area: null as string | null,
     contact: {
       id: `contact-${index}`,
-      phone_number: `5840000${index}`,
+      phone_number: `5840000${index}` as string | null,
+      instagram_username: null as string | null,
       display_name: `Cliente ${index}`,
       profile_name: null,
       avatar_url: null,
@@ -478,6 +481,56 @@ describe("fetchConversations", () => {
 
     expect(selects[0]).toContain("contact_tags");
     expect(selects[0]).toContain("last_message_preview");
+  });
+
+  it("acota el canal antes del límite y conserva la identidad sin teléfono", async () => {
+    const instagram = makeRow(1);
+    instagram.instagram_channel_id = "sbk-instagram";
+    instagram.contact.phone_number = null;
+    instagram.contact.instagram_username = "maria.rojas";
+    const { client, calls } = createFakeSupabase([instagram, makeRow(2)]);
+
+    const [dm] = await fetchConversations(client, { canal: "instagram", limit: 1 });
+    expect(dm).toMatchObject({
+      id: "conv-1",
+      canal: "instagram",
+      contact: { phoneNumber: "", instagramUsername: "maria.rojas" },
+    });
+    expect(calls).toEqual([{ from: 0, to: 0 }]);
+
+    const [wa] = await fetchConversations(client, { canal: "whatsapp", limit: 1 });
+    expect(wa).toMatchObject({ id: "conv-2", canal: "whatsapp" });
+    const mezcladas = await fetchConversations(client, { canal: "todos" });
+    expect(mezcladas.map((fila) => fila.canal)).toEqual(["whatsapp", "instagram"]);
+  });
+
+  it("abre un DM con su propio buzón aunque no tenga relación de WhatsApp", async () => {
+    const base = makeRow(3);
+    const instagram_channel = {
+      id: "sbk-instagram",
+      label: "Instagram SBK",
+      status: "connected",
+    };
+    const fila = {
+      ...base,
+      channel: null,
+      instagram_channel,
+      instagram_channel_id: instagram_channel.id,
+      contact: { ...base.contact, phone_number: null, instagram_username: "ana.motos" },
+    };
+    const client = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({ maybeSingle: async () => ({ data: fila, error: null }) }),
+        }),
+      }),
+    } as unknown as SupabaseClient;
+
+    await expect(fetchConversation(client, fila.id)).resolves.toMatchObject({
+      canal: "instagram",
+      channel: instagram_channel,
+      contact: { phoneNumber: "", instagramUsername: "ana.motos" },
+    });
   });
 
   /**

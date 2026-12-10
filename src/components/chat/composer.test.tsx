@@ -233,6 +233,39 @@ function renderComposer(
   return render(composerElement(messages, conversation, extra));
 }
 
+describe("Composer de Instagram", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("envía texto manual sin acciones de envío de WhatsApp", async () => {
+    const usuario = crearUsuario();
+    const conversacion: Conversation = {
+      ...buildConversation(),
+      canal: "instagram",
+      channel: { id: "ig", status: "connected", label: "Instagram" },
+      lastCustomerMessageAt: new Date(Date.now() - 120_000).toISOString(),
+    };
+    renderComposer([], conversacion);
+    expect(screen.queryByRole("button", { name: "Plantillas preaprobadas" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adjuntar imágenes, videos o archivos" })).toBeNull();
+    await usuario.type(screen.getByRole("textbox", { name: "Mensaje" }), "Hola desde el CRM");
+    await usuario.click(screen.getByRole("button", { name: "Enviar mensaje" }));
+    expect(onSendTextMock).toHaveBeenCalledExactlyOnceWith("Hola desde el CRM", null);
+    expect(sendTypingSignalMock).not.toHaveBeenCalled();
+  });
+
+  it("explica la ventana vencida sin ofrecer una plantilla", () => {
+    renderComposer([], {
+      ...buildConversation(),
+      canal: "instagram",
+      channel: { id: "ig", status: "connected", label: "Instagram" },
+      lastCustomerMessageAt: new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString(),
+    });
+    expect(screen.getByText(/La ventana de Instagram venció/)).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Mensaje" }).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /plantilla/ })).toBeNull();
+  });
+});
+
 /** Fábrica mínima de `QuickReply` para los tests de T4b (18/9/2026). */
 function buildQuickReply(over: Partial<QuickReply> = {}): QuickReply {
   return {

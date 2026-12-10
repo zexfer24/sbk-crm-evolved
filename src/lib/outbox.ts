@@ -24,6 +24,8 @@ export interface OutboxItem {
   status: OutboxStatus;
   /** Qué dijo el servidor al fallar, para mostrarlo junto al aviso. */
   error: string | null;
+  reintentable?: false;
+  canal?: "instagram";
   /** Cuándo se pulsó enviar: es la hora que ve el asesor en la burbuja. */
   createdAt: string;
   /** Id del mensaje real una vez que el servidor lo aceptó. */
@@ -34,7 +36,8 @@ export function enqueueText(
   queue: OutboxItem[],
   conversationId: string,
   content: string,
-  replyToMessageId: string | null
+  replyToMessageId: string | null,
+  canal?: "instagram"
 ): OutboxItem[] {
   return [
     ...queue,
@@ -46,6 +49,7 @@ export function enqueueText(
       conversationId,
       content,
       replyToMessageId,
+      ...(canal ? { canal } : {}),
       status: "queued",
       error: null,
       createdAt: new Date().toISOString(),
@@ -89,8 +93,15 @@ export function markSending(queue: OutboxItem[], localId: string): OutboxItem[] 
   return queue.map((item) => (item.localId === localId ? { ...item, status: "sending" as const } : item));
 }
 
-export function markFailed(queue: OutboxItem[], localId: string, error: string | null): OutboxItem[] {
-  return queue.map((item) => (item.localId === localId ? { ...item, status: "failed" as const, error } : item));
+export function markFailed(
+  queue: OutboxItem[],
+  localId: string,
+  error: string | null,
+  reintentable = true
+): OutboxItem[] {
+  return queue.map((item) => item.localId === localId
+    ? { ...item, status: "failed", error, ...(reintentable ? {} : { reintentable: false as const }) }
+    : item);
 }
 
 export function markSent(queue: OutboxItem[], localId: string, sentMessageId: string | null): OutboxItem[] {
@@ -102,7 +113,7 @@ export function markSent(queue: OutboxItem[], localId: string, sentMessageId: st
 /** Vuelve a poner en cola un mensaje caído, en el lugar que ya ocupaba. */
 export function retryItem(queue: OutboxItem[], localId: string): OutboxItem[] {
   return queue.map((item) =>
-    item.localId === localId && item.status === "failed"
+    item.localId === localId && item.status === "failed" && item.reintentable !== false
       ? { ...item, status: "queued" as const, error: null }
       : item
   );

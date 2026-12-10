@@ -48,6 +48,15 @@ describe("outbox — el orden dentro de una conversación es sagrado", () => {
 });
 
 describe("outbox — reintentar y descartar un mensaje caído", () => {
+  it("impide reenviar un DM cuya entrega quedó sin confirmar", () => {
+    const colaInstagram = enqueueText([], "ig", "Hola", null, "instagram");
+    const id = colaInstagram[0].localId;
+    const fallidos = markFailed(colaInstagram, id, "Entrega sin confirmar", false);
+    expect(retryItem(fallidos, id)[0]).toMatchObject({
+      status: "failed", canal: "instagram", reintentable: false,
+    });
+    expect(nextSendable(fallidos)).toBeNull();
+  });
   it("reintentar lo devuelve a la cola en el lugar que ocupaba, sin el error viejo", () => {
     let q = cola(["a", "primero"], ["a", "segundo"]);
     q = markFailed(q, q[0].localId, "sin red");

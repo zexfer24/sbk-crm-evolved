@@ -272,10 +272,13 @@ export function ChatPanel({
     return latest;
   }, [messages]);
 
+  const esInstagram = conversation.canal === "instagram";
+  const usuarioInstagram = conversation.contact.instagramUsername;
   const suggestion = useSebaSuggestion({
     conversationId: conversation.id,
     agent: currentAgent,
     lastAgentMessageAt,
+    ...(esInstagram ? { habilitada: false } : {}),
   });
 
   const name = contactName(conversation);
@@ -298,8 +301,9 @@ export function ChatPanel({
           <div style={{ minWidth: 0 }}>
             <p className="crm-chat-name">{name}</p>
             <div className="crm-chat-meta">
-              <span className="lm-num">{conversation.contact.phoneNumber}</span>
-              <span className="crm-chat-sep" aria-hidden="true">·</span>
+              {esInstagram ? (usuarioInstagram && <span className="lm-num">@{usuarioInstagram}</span>)
+                : <span className="lm-num">{conversation.contact.phoneNumber}</span>}
+              {(!esInstagram || usuarioInstagram) && <span className="crm-chat-sep" aria-hidden="true">·</span>}
               <span>{conversation.channel.label}</span>
             </div>
           </div>
@@ -348,7 +352,7 @@ export function ChatPanel({
         </div>
       )}
 
-      <AiStatusBanner
+      {!esInstagram && <AiStatusBanner
         aiEnabled={conversation.aiEnabled}
         aiGloballyEnabled={aiGloballyEnabled}
         spendCapReached={spendCapReached}
@@ -361,7 +365,7 @@ export function ChatPanel({
         isIntervening={isIntervening}
         onIntervene={handleIntervene}
         onToggleAi={handleToggleAi}
-      />
+      />}
 
       <div className="crm-messages" ref={listRef}>
         {loadingMessages && <p className="crm-loading-note">Cargando mensajes…</p>}
@@ -390,7 +394,7 @@ export function ChatPanel({
               <MediaGroup
                 key={item.messages[0].id}
                 messages={item.messages}
-                onReply={setReplyingTo}
+                onReply={esInstagram ? undefined : setReplyingTo}
                 highlightedMessageId={jumpedToId}
               />
             );
@@ -402,12 +406,12 @@ export function ChatPanel({
               repliedMessage={
                 item.message.replyToMessageId ? (messagesById.get(item.message.replyToMessageId) ?? null) : null
               }
-              onReply={setReplyingTo}
-              onTeach={setTeachingMessage}
+              onReply={esInstagram ? undefined : setReplyingTo}
+              onTeach={esInstagram ? undefined : setTeachingMessage}
               onJumpToQuoted={jumpToMessage}
               isHighlighted={item.message.id === jumpedToId}
-              pendingDelivery={conversation.channel.status === "connected"}
-              onOpenTemplatePicker={handleOpenTemplatePicker}
+              pendingDelivery={!esInstagram && conversation.channel.status === "connected"}
+              onOpenTemplatePicker={esInstagram ? undefined : handleOpenTemplatePicker}
               agent={currentAgent}
               contactPhone={conversation.contact.phoneNumber}
               onOpenConversationByPhone={onOpenConversationByPhone}
@@ -427,7 +431,7 @@ export function ChatPanel({
         <div ref={bottomRef} />
       </div>
 
-      {suggestion.draft && (
+      {!esInstagram && suggestion.draft && (
         <SebaSuggestion
           draft={suggestion.draft}
           agent={currentAgent}
@@ -450,7 +454,7 @@ export function ChatPanel({
         quickReplies={quickReplies}
         catalogLinks={catalogLinks}
         currentAgent={currentAgent}
-        replyingTo={replyingTo}
+        replyingTo={esInstagram ? null : replyingTo}
         onCancelReply={() => setReplyingTo(null)}
         onSendText={(content, replyToMessageId) => {
           onSendText(content, replyToMessageId);
@@ -460,7 +464,7 @@ export function ChatPanel({
         }}
         openTemplateModalSignal={templateModalSignal}
         insertTextSignal={insertTextSignal}
-        adjuntarFotoInventarioSignal={adjuntarFotoInventarioSignal}
+        adjuntarFotoInventarioSignal={esInstagram ? null : adjuntarFotoInventarioSignal}
         masUsadosHasta={masUsadosHasta}
       />
 

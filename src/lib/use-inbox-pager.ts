@@ -39,7 +39,9 @@ export interface InboxPagerView {
   retry: () => void;
 }
 
-export type InboxPager = InboxPagerView;
+export interface InboxPager extends InboxPagerView {
+  recargarPrimeraPagina: () => void;
+}
 
 /**
  * Todo lo que decide el paginador, en un solo lugar. Ver el comentario largo
@@ -241,17 +243,19 @@ export function useInboxPager(options: UseInboxPagerOptions): InboxPager {
       });
   }, [commit]);
 
+  const recargarPrimeraPagina = useCallback(() => setRetryTick((t) => t + 1), []);
+
   const retry = useCallback(() => {
     if (stateRef.current.status === "error") {
       // No hay cursor que reusar: nunca hubo página. Recorre el efecto de
       // primera página completo.
-      setRetryTick((t) => t + 1);
+      recargarPrimeraPagina();
       return;
     }
     // Un error de "cargar más" sí tiene cursor: reintentar es simplemente
     // volver a pedir la misma página siguiente.
     loadMore();
-  }, [loadMore]);
+  }, [loadMore, recargarPrimeraPagina]);
 
   return {
     status: state.status,
@@ -260,5 +264,6 @@ export function useInboxPager(options: UseInboxPagerOptions): InboxPager {
     lastPageFailed: state.lastPageFailed,
     loadMore,
     retry,
+    recargarPrimeraPagina,
   };
 }

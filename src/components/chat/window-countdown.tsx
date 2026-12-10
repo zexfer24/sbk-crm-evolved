@@ -5,7 +5,10 @@ import { Clock } from "lucide-react";
 import { hoursUntilWindowCloses, isWithin24hWindow } from "@/lib/whatsapp-window";
 import { formatWindowRemaining } from "@/components/chat/window-countdown-format";
 
-export function WindowCountdown({ lastCustomerMessageAt }: { lastCustomerMessageAt: string | null }) {
+export function WindowCountdown({ lastCustomerMessageAt, canal = "WhatsApp" }: {
+  lastCustomerMessageAt: string | null;
+  canal?: "WhatsApp" | "Instagram";
+}) {
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => {
@@ -23,7 +26,7 @@ export function WindowCountdown({ lastCustomerMessageAt }: { lastCustomerMessage
   return (
     <div
       className={`flex items-center gap-1.5 text-xs ${isClosingSoon ? "text-warning" : "text-muted"}`}
-      title="Tiempo restante de la ventana de 24h de WhatsApp"
+      title={`Tiempo restante de la ventana de 24h de ${canal}`}
     >
       <Clock size={12} />
       <span>

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { CanalBuzon } from "@/lib/types";
 
 /**
  * Buscar conversaciones por lo que se dijo adentro.
@@ -138,16 +139,20 @@ interface RawHit {
 export async function searchConversationsByMessage(
   supabase: SupabaseClient,
   query: string,
-  limit = MESSAGE_SEARCH_LIMIT
+  opciones: number | { canal?: CanalBuzon; limite?: number } = MESSAGE_SEARCH_LIMIT
 ): Promise<Map<string, MessageHit>> {
   const terms = searchTerms(query);
   if (terms.length === 0 || normalizeForSearch(query).trim().length < MESSAGE_SEARCH_MIN_LENGTH) {
     return new Map();
   }
 
+  const { canal = "todos", limite = MESSAGE_SEARCH_LIMIT } =
+    typeof opciones === "number" ? { limite: opciones } : opciones;
   const { data, error } = await supabase.rpc("search_conversations_by_message", {
     p_query: query,
-    p_limit: limit,
+    p_limit: limite,
+    // La variante por canal filtra en SQL antes del tope de coincidencias.
+    ...(canal === "todos" ? {} : { p_canal: canal }),
   });
   if (error) throw error;
 

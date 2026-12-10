@@ -14,6 +14,7 @@ interface FakeConversationRow {
   id: string;
   contact_id: string;
   last_message_at: string | null;
+  instagram_channel_id?: string;
 }
 
 function createFakeSupabase(contactId: string | null, conversations: FakeConversationRow[]) {
@@ -51,19 +52,27 @@ function createFakeSupabase(contactId: string | null, conversations: FakeConvers
                 if (column !== "contact_id") throw new Error(`columna inesperada: ${column}`);
                 const matching = conversations.filter((row) => row.contact_id === value);
                 return {
-                  order(orderColumn: string, options: unknown) {
-                    record.order = [orderColumn, options];
-                    const sorted = [...matching].sort((a, b) => {
-                      const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : -Infinity;
-                      const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : -Infinity;
-                      return tb - ta;
-                    });
+                  is(canal: string, valor: null) {
+                    if (canal !== "instagram_channel_id" || valor !== null) {
+                      throw new Error(`Corte de canal inesperado: ${canal}`);
+                    }
+                    const deWhatsapp = matching.filter((fila) => !fila.instagram_channel_id);
                     return {
-                      limit(n: number) {
-                        record.limit = n;
+                      order(orderColumn: string, options: unknown) {
+                        record.order = [orderColumn, options];
+                        const sorted = deWhatsapp.sort((a, b) => {
+                          const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : -Infinity;
+                          const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : -Infinity;
+                          return tb - ta;
+                        });
                         return {
-                          maybeSingle() {
-                            return Promise.resolve({ data: sorted[0] ?? null, error: null });
+                          limit(n: number) {
+                            record.limit = n;
+                            return {
+                              maybeSingle() {
+                                return Promise.resolve({ data: sorted[0] ?? null, error: null });
+                              },
+                            };
                           },
                         };
                       },
@@ -88,6 +97,7 @@ describe("fetchConversationIdByPhone", () => {
     const { client, calls } = createFakeSupabase("contact-1", [
       { id: "conv-vieja", contact_id: "contact-1", last_message_at: "2026-08-01T10:00:00Z" },
       { id: "conv-nueva", contact_id: "contact-1", last_message_at: "2026-09-08T10:00:00Z" },
+      { id: "conv-ig", contact_id: "contact-1", last_message_at: "2026-09-09T10:00:00Z", instagram_channel_id: "ig" },
     ]);
 
     const result = await fetchConversationIdByPhone(client, "+584121234567");

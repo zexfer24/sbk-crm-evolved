@@ -1148,7 +1148,10 @@ export type Database = {
           created_at: string
           display_name: string | null
           id: string
-          phone_number: string
+          instagram_channel_id: string | null
+          instagram_scoped_id: string | null
+          instagram_username: string | null
+          phone_number: string | null
           profile_name: string | null
           search_text: string | null
           state: string | null
@@ -1163,7 +1166,10 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
-          phone_number: string
+          instagram_channel_id?: string | null
+          instagram_scoped_id?: string | null
+          instagram_username?: string | null
+          phone_number?: string | null
           profile_name?: string | null
           state?: string | null
           updated_at?: string
@@ -1177,12 +1183,23 @@ export type Database = {
           created_at?: string
           display_name?: string | null
           id?: string
-          phone_number?: string
+          instagram_channel_id?: string | null
+          instagram_scoped_id?: string | null
+          instagram_username?: string | null
+          phone_number?: string | null
           profile_name?: string | null
           state?: string | null
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "contacts_instagram_channel_id_fkey"
+            columns: ["instagram_channel_id"]
+            isOneToOne: false
+            referencedRelation: "instagram_channels"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       conversation_cart_items: {
         Row: {
@@ -1457,7 +1474,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           welcome_sent_at: string | null
-          whatsapp_channel_id: string
+          instagram_channel_id: string | null
+          whatsapp_channel_id: string | null
         }
         Insert: {
           active_tool?: string | null
@@ -1498,7 +1516,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           welcome_sent_at?: string | null
-          whatsapp_channel_id: string
+          instagram_channel_id?: string | null
+          whatsapp_channel_id?: string | null
         }
         Update: {
           active_tool?: string | null
@@ -1539,9 +1558,17 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           welcome_sent_at?: string | null
-          whatsapp_channel_id?: string
+          instagram_channel_id?: string | null
+          whatsapp_channel_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "conversations_instagram_channel_id_fkey"
+            columns: ["instagram_channel_id"]
+            isOneToOne: false
+            referencedRelation: "instagram_channels"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "conversations_assigned_agent_id_fkey"
             columns: ["assigned_agent_id"]
@@ -1889,6 +1916,7 @@ export type Database = {
           sender_agent_id: string | null
           sender_type: string
           template_name: string | null
+          instagram_message_id: string | null
           whatsapp_message_id: string | null
           reaction_emoji: string | null
           whatsapp_status: string | null
@@ -1910,6 +1938,7 @@ export type Database = {
           sender_agent_id?: string | null
           sender_type: string
           template_name?: string | null
+          instagram_message_id?: string | null
           whatsapp_message_id?: string | null
           reaction_emoji?: string | null
           whatsapp_status?: string | null
@@ -1931,6 +1960,7 @@ export type Database = {
           sender_agent_id?: string | null
           sender_type?: string
           template_name?: string | null
+          instagram_message_id?: string | null
           whatsapp_message_id?: string | null
           reaction_emoji?: string | null
           whatsapp_status?: string | null
@@ -2800,6 +2830,30 @@ export type Database = {
           },
         ]
       }
+      instagram_channels: {
+        Row: {
+          id: string
+          instagram_account_id: string
+          label: string
+          status: string
+          username: string | null
+        }
+        Insert: {
+          id?: string
+          instagram_account_id: string
+          label: string
+          status?: string
+          username?: string | null
+        }
+        Update: {
+          id?: string
+          instagram_account_id?: string
+          label?: string
+          status?: string
+          username?: string | null
+        }
+        Relationships: []
+      }
       whatsapp_channels: {
         Row: {
           access_token_secret_ref: string | null
@@ -3166,8 +3220,25 @@ export type Database = {
         Args: { p_desde: string }
         Returns: Json
       }
+      instagram_registrar_mensaje: {
+        Args: {
+          p_instagram_account_id: string
+          p_instagram_scoped_id: string
+          p_instagram_message_id: string
+          p_created_at: string
+          p_content: string | null
+          p_message_type: string
+          p_payload: Json
+          p_es_salida: boolean
+          p_nombre?: string | null
+          p_username?: string | null
+          p_agente_id?: string | null
+          p_conversation_id?: string | null
+        }
+        Returns: string | null
+      }
       search_conversations_by_message: {
-        Args: { p_limit?: number; p_query: string }
+        Args: { p_limit?: number; p_query: string; p_canal?: string }
         Returns: {
           content: string
           conversation_id: string

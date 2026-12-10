@@ -120,6 +120,12 @@ interface SendMessagePayload {
   mediaType?: MessageType;
 }
 
+export class ErrorEnvioMensaje extends Error {
+  constructor(mensaje: string, readonly reintentable: boolean) {
+    super(mensaje);
+  }
+}
+
 async function postSendMessage(payload: SendMessagePayload): Promise<string | null> {
   const res = await fetch("/api/messages/send", {
     method: "POST",
@@ -128,7 +134,7 @@ async function postSendMessage(payload: SendMessagePayload): Promise<string | nu
   });
   const body = await res.json().catch(() => null);
   if (!res.ok) {
-    throw new Error(body?.error ?? "No se pudo enviar el mensaje.");
+    throw new ErrorEnvioMensaje(body?.error ?? "No se pudo enviar el mensaje.", body?.reintentable !== false);
   }
   // El id de la fila insertada: la cola de envío lo usa para saber cuándo el
   // mensaje real ya está en el hilo y retirar su burbuja provisional.

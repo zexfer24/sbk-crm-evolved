@@ -32,6 +32,13 @@ export interface Agent extends AgentRef {
 }
 
 export type ChannelStatus = "connected" | "disconnected" | "pending";
+export type CanalBuzon = "todos" | "whatsapp" | "instagram";
+
+export interface InstagramChannel {
+  id: string;
+  label: string;
+  status: ChannelStatus;
+}
 
 export interface WhatsappChannel {
   id: string;
@@ -75,6 +82,7 @@ export type CedulaType = "V" | "E";
 export interface ContactName {
   id: string;
   phoneNumber: string;
+  instagramUsername?: string;
   displayName: string | null;
   profileName: string | null;
 }
@@ -134,6 +142,8 @@ export type JourneyStageId =
  */
 export interface BoardConversation {
   id: string;
+  /** Las conversaciones anteriores a Instagram pertenecen a WhatsApp. */
+  canal?: Exclude<CanalBuzon, "todos">;
   contact: ContactName;
   status: ConversationStatus;
   unreadCount: number;
@@ -206,8 +216,8 @@ export interface BoardConversation {
  * una línea de chat —la vista previa, el doble check, el avatar y las
  * etiquetas—. La bandeja carga de a 30, así que puede permitírselo.
  *
- * Todo lo demás —el canal, la ficha del contacto, el detalle de la venta—
- * vive en `Conversation` y se pide al abrir el chat, una a la vez.
+ * La ficha completa del buzón y del contacto y el detalle de la venta
+ * viven en `Conversation` y se piden al abrir cada chat.
  */
 export interface ConversationSummary extends BoardConversation {
   contact: ContactSummary;
@@ -239,7 +249,7 @@ export type TicketTagsByContact = ReadonlyMap<string, Tag[]>;
 /** La conversación completa, la que abre el chat. Se pide de a una por id. */
 export interface Conversation extends ConversationSummary {
   contact: Contact;
-  channel: WhatsappChannel;
+  channel: WhatsappChannel | InstagramChannel;
   assignedAgent: Agent | null;
   dealClosedAt: string | null;
   dealPaymentProofUrl: string | null;

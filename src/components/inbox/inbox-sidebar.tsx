@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, CalendarDays, History, Search, UserPlus } from "lucide-react";
 import type {
   Agent,
+  CanalBuzon,
   ConversationSummary,
   InboxDayScope,
   InboxFilter,
@@ -137,7 +138,8 @@ function pillQueryOptions(
   tagId: string | null,
   sort: InboxSort,
   since: string | undefined,
-  area: InboxAreaChoice
+  area: InboxAreaChoice,
+  canal: CanalBuzon
 ): FetchConversationsOptions {
   const page = {
     limit: INBOX_PAGE_SIZE,
@@ -150,6 +152,7 @@ function pillQueryOptions(
     // existente que compara el objeto de opciones exacto.
     order: sort === "oldest" ? ("oldest" as const) : undefined,
     since,
+    ...(canal === "todos" ? {} : { canal }),
   };
   switch (filter) {
     case "pending":
@@ -179,29 +182,10 @@ function pillQueryOptions(
       // invertido para lanzar en vez de devolver una consulta mal armada.
       throw new Error('pillQueryOptions: "unassigned" se resuelve con fetchUnassignedConversations');
     case "all":
-      // Reforma del 30/8/2026: `resolvedOnServer` (más abajo) deja pasar
-      // `"all"` hasta acá SOLO cuando hay etiqueta activa — sin eso, "Todos"
-      // + etiqueta seguiría filtrando en memoria nada más que las ~30 filas
-      // de la ventana cargada (`conversations`, props del shell), exactamente
-      // el sesgo que esta reforma le saca a la barra de etiquetas. Con
-      // etiqueta, la etiqueta ES el único corte real de esta consulta —
-      // "Todos" no tiene ningún otro—, y ya viaja en `page`.
-      //
-      // T1.3 (5/9/2026) suma la segunda vía: con `sort === "oldest"`,
-      // "Todos" también resuelve acá aunque no haya etiqueta — mismo motivo,
-      // "Todos" + "Más antiguas" necesita la conversación más vieja de TODA
-      // la base, y la ventana cargada localmente solo tiene las ~30 más
-      // recientes. `page.order` ya lleva el sentido invertido.
-      //
-      // Sin etiqueta y con `sort === "recent"`, "Todos" sigue paginando
-      // localmente y nunca llega hasta acá: la rama sigue lanzando ante esa
-      // llamada fuera de contrato, más honesto que devolver una consulta sin
-      // ningún corte real. Existe igual porque el `switch` es exhaustivo a
-      // propósito (ver el comentario de arriba).
-      if (!tagId && sort !== "oldest") {
-        throw new Error(
-          'pillQueryOptions: "all" solo resuelve en el servidor con una etiqueta activa o con sort "oldest"'
-        );
+      // La primera página de la vista general ya viene del servidor. Cambiar
+      // canal, etiqueta u orden necesita un cursor propio sobre el conjunto filtrado.
+      if (!tagId && sort !== "oldest" && canal === "todos") {
+        throw new Error('"Todos" necesita un canal, una etiqueta o un orden específico para paginar aquí.');
       }
       return page;
   }
@@ -305,6 +289,8 @@ interface InboxSidebarProps {
    * corte), igual que el comportamiento de antes de esta tarea.
    */
   dayScope?: InboxDayScope;
+  canal?: CanalBuzon;
+  onCanalChange?: (canal: CanalBuzon) => void;
   dayStart?: string | null;
   onDayScopeChange?: (scope: InboxDayScope) => void;
 }
@@ -329,6 +315,8 @@ export function InboxSidebar({
   livePulse = 0,
   onContactCreated,
   dayScope = "all",
+  canal = "todos",
+  onCanalChange,
   dayStart = null,
   onDayScopeChange,
 }: InboxSidebarProps) {
@@ -431,9 +419,10 @@ export function InboxSidebar({
   // mostraría chats que no tienen nada que ver con lo que dice el cuadro.
   const [hitState, setHitState] = useState<{
     query: string;
+    canal: CanalBuzon;
     hits: ReadonlyMap<string, MessageHit>;
     remote: ConversationSummary[];
-  }>({ query: "", hits: SIN_COINCIDENCIAS, remote: [] });
+  }>({ query: "", canal: "todos", hits: SIN_COINCIDENCIAS, remote: [] });
 
   const supabase = useMemo(() => createClient(), []);
 
@@ -507,13 +496,18 @@ export function InboxSidebar({
     let cancelled = false;
     const timer = setTimeout(() => {
       (async () => {
-        const hits = await searchConversationsByMessage(supabase, trimmedSearch);
-        const remote = await searchConversationSummaries(supabase, trimmedSearch, [...hits.keys()]);
-        if (!cancelled) setHitState({ query: trimmedSearch, hits, remote });
+        const hits = await (canal === "todos"
+          ? searchConversationsByMessage(supabase, trimmedSearch)
+          : searchConversationsByMessage(supabase, trimmedSearch, { canal })
+        ).catch(() => new Map<string, MessageHit>());
+        const remote = canal === "todos"
+          ? await searchConversationSummaries(supabase, trimmedSearch, [...hits.keys()])
+          : await searchConversationSummaries(supabase, trimmedSearch, [...hits.keys()], { canal });
+        if (!cancelled) setHitState({ query: trimmedSearch, canal, hits, remote });
       })().catch(() => {
         // Buscar contra la base es un extra: si falla, el buscador sigue
         // encontrando por nombre y por número sobre lo ya cargado.
-        if (!cancelled) setHitState({ query: trimmedSearch, hits: SIN_COINCIDENCIAS, remote: [] });
+        if (!cancelled) setHitState({ query: trimmedSearch, canal, hits: SIN_COINCIDENCIAS, remote: [] });
       });
     }, MESSAGE_SEARCH_DEBOUNCE_MS);
 
@@ -521,9 +515,9 @@ export function InboxSidebar({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [supabase, trimmedSearch]);
+  }, [supabase, trimmedSearch, canal]);
 
-  const searchIsCurrent = hitState.query === trimmedSearch;
+  const searchIsCurrent = hitState.query === trimmedSearch && hitState.canal === canal;
   const messageHits = searchIsCurrent ? hitState.hits : SIN_COINCIDENCIAS;
 
   // Solo tiene sentido ofrecer las etiquetas que alguien está usando: una
@@ -589,6 +583,7 @@ export function InboxSidebar({
     // garantiza tener representadas (una escalación vieja puede haber
     // quedado atrás, fuera de las ~30 filas en memoria).
     filter === "escalated" ||
+    canal !== "todos" ||
     activeTagId !== null ||
     sort === "oldest";
 
@@ -613,6 +608,7 @@ export function InboxSidebar({
    */
   const [serverRows, setServerRows] = useState<{
     filter: InboxFilter;
+    canal: CanalBuzon;
     /**
      * El chip de «Área» con el que se pidió esta respuesta; `null` con
      * cualquier otra píldora. 16/11/2026 (revisión de código): sin esto, al
@@ -622,14 +618,15 @@ export function InboxSidebar({
      */
     area: InboxAreaChoice | null;
     rows: ConversationSummary[];
-  } | null>(initialPendingRows ? { filter: "pending", area: null, rows: initialPendingRows } : null);
+  } | null>(initialPendingRows ? { filter: "pending", canal: "todos", area: null, rows: initialPendingRows } : null);
 
   // Solo el estado que corresponde a la píldora activa: si `serverRows`
   // quedó con la respuesta de la píldora anterior (la consulta nueva sigue
   // en vuelo), se trata como si no hubiera nada todavía y la lista muestra
   // "Buscando…" en vez de las filas de la píldora que se acaba de dejar.
   const resolvedState =
-    serverRows?.filter === filter && (filter !== "area" || serverRows.area === area) ? serverRows : null;
+    serverRows?.filter === filter && serverRows.canal === canal && (filter !== "area" || serverRows.area === area)
+      ? serverRows : null;
   const resolvedRows = resolvedState?.rows ?? null;
 
   /**
@@ -681,7 +678,7 @@ export function InboxSidebar({
     // clave queda byte por byte como antes.
     sessionKey: `${filter}:${currentAgent.id}:${activeTagId ?? ""}:${sort}:${dayStart ?? ""}${
       filter === "area" ? `:${area}` : ""
-    }`,
+    }:${canal}`,
     pageSize: INBOX_PAGE_SIZE,
     fetchPage: (cursor) =>
       // "Sin dueño" no pagina por cursor: su consulta resuelve el conjunto
@@ -697,18 +694,19 @@ export function InboxSidebar({
           : fetchUnassignedConversations(supabase, {
               tagId: activeTagId ?? undefined,
               since: dayStart ?? undefined,
+              ...(canal === "todos" ? {} : { canal }),
             })
         : fetchConversations(
             supabase,
-            pillQueryOptions(filter, currentAgent.id, cursor, activeTagId, sort, dayStart ?? undefined, area)
+            pillQueryOptions(filter, currentAgent.id, cursor, activeTagId, sort, dayStart ?? undefined, area, canal)
           ),
     onPage: (rows, mode) =>
       setServerRows((current) => {
         const rowsArea = filter === "area" ? area : null;
-        if (mode === "first") return { filter, area: rowsArea, rows };
+        if (mode === "first") return { filter, canal, area: rowsArea, rows };
         // Una página siguiente de otro chip (o de otra píldora) no tiene dónde pegarse.
-        if (!current || current.filter !== filter || current.area !== rowsArea) return current;
-        return { filter, area: rowsArea, rows: mergeById(current.rows, rows) };
+        if (!current || current.filter !== filter || current.canal !== canal || current.area !== rowsArea) return current;
+        return { ...current, rows: mergeById(current.rows, rows) };
       }),
   });
 
@@ -736,6 +734,11 @@ export function InboxSidebar({
 
   /** Qué pulso ya se atendió, para no reaccionar al valor con el que se montó. */
   const livePulseRef = useRef(livePulse);
+  const {
+    status: estadoPaginadorServidor,
+    hasMore: hayMasEnServidor,
+    recargarPrimeraPagina,
+  } = serverPager;
 
   /**
    * Eco del pulso vivo del shell sobre la píldora de servidor ACTIVA.
@@ -780,9 +783,21 @@ export function InboxSidebar({
    */
   useEffect(() => {
     if (livePulse === livePulseRef.current) return;
+    if (!resolvedOnServer) {
+      livePulseRef.current = livePulse;
+      return;
+    }
+    // Un pulso que llegó con la primera consulta en vuelo debe volver a
+    // comprobar la lista cuando llegue esa respuesta.
+    if (estadoPaginadorServidor === "loading") return;
     livePulseRef.current = livePulse;
-
-    if (!resolvedOnServer || !resolvedState || resolvedState.rows.length === 0) return;
+    if (estadoPaginadorServidor === "error" || !resolvedState ||
+        (!hayMasEnServidor && resolvedState.rows.length <= INBOX_PAGE_SIZE)) {
+      // Si la primera página había agotado la lista, un nuevo lote puede
+      // crear otra página. Renovar el cursor junto con las filas.
+      recargarPrimeraPagina();
+      return;
+    }
 
     const pillFilter = filter;
     // Capturada junto con `pillFilter`, mismo motivo: si la etiqueta cambia
@@ -818,6 +833,7 @@ export function InboxSidebar({
       ? fetchUnassignedConversations(supabase, {
           tagId: pillTagId ?? undefined,
           since: pillDayStart ?? undefined,
+          ...(canal === "todos" ? {} : { canal }),
         })
       : fetchConversations(
           supabase,
@@ -828,7 +844,8 @@ export function InboxSidebar({
             pillTagId,
             pillSort,
             pillDayStart ?? undefined,
-            pillArea
+            pillArea,
+            canal
           )
         );
 
@@ -837,14 +854,13 @@ export function InboxSidebar({
         setServerRows((current) => {
           // Cambié de píldora (o esta ya no es la consulta activa) mientras
           // la cabecera viajaba: esta respuesta no tiene dónde pintarse.
-          if (!current || current.filter !== pillFilter) return current;
+          if (!current || current.filter !== pillFilter || current.canal !== canal) return current;
           // Cambié de chip de «Área» mientras la cabecera viajaba (16/11/2026,
           // revisión de código): su respuesta es de OTRO chip y reconciliarla
           // sacaría de la lista filas del chip nuevo que su cabecera no alcanza.
           if (pillFilter === "area" && current.area !== pillArea) return current;
           return {
-            filter: pillFilter,
-            area: current.area,
+            ...current,
             rows: reconcileHead(fresh, current.rows, { freshIsComplete: esSinDueno }),
           };
         });
@@ -856,11 +872,15 @@ export function InboxSidebar({
     livePulse,
     resolvedOnServer,
     resolvedState,
+    estadoPaginadorServidor,
+    hayMasEnServidor,
+    recargarPrimeraPagina,
     filter,
     activeTagId,
     sort,
     dayStart,
     area,
+    canal,
     currentAgent.id,
     supabase,
   ]);
@@ -930,8 +950,10 @@ export function InboxSidebar({
   );
 
   const filtered = useMemo(
-    () =>
-      applyInboxFilters(searchableConversations, {
+    () => {
+      const filasDelCanal = canal === "todos" ? searchableConversations
+        : searchableConversations.filter((conversation) => (conversation.canal ?? "whatsapp") === canal);
+      return applyInboxFilters(filasDelCanal, {
         filter,
         search,
         tagId: activeTagId,
@@ -946,9 +968,11 @@ export function InboxSidebar({
         // no se esfuma del corte de "hoy" al marcarse leída mientras el
         // asesor la sigue mirando (ver `passesDayCut`, inbox-filters.ts).
         keepId: selectedId,
-      }),
+      });
+    },
     [
       searchableConversations,
+      canal,
       filter,
       search,
       activeTagId,
@@ -1170,11 +1194,27 @@ export function InboxSidebar({
           quedan sin número antes que repetir la misma mentira.
         */}
         <span style={{ flex: 1 }} />
+        {onCanalChange && (
+          <select
+            className="crm-pill crm-inbox-channel"
+            aria-label="Canal de la bandeja"
+            value={canal}
+            onChange={(event) => {
+              const valor = event.currentTarget.value;
+              if (valor === "todos" || valor === "whatsapp" || valor === "instagram") onCanalChange(valor);
+            }}
+          >
+            <option value="todos">Ambos canales</option>
+            <option value="instagram">Instagram</option>
+            <option value="whatsapp">WhatsApp</option>
+          </select>
+        )}
         {/* T6 (8/9/2026): un contacto ya no depende de que el cliente
             escriba primero. */}
         <button
           type="button"
           className="lm-icon-btn"
+          disabled={canal === "instagram"}
           aria-label="Agregar contacto"
           title="Agregar contacto"
           onClick={() => setIsNewContactOpen(true)}

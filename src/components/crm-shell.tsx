@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   Agent,
   AgentSettings,
+  CanalBuzon,
   CatalogLink,
   Conversation,
   ConversationCartItem,
@@ -77,6 +78,23 @@ import { ContextPanel } from "@/components/context-panel/context-panel";
 import { AppRail } from "@/components/app-rail";
 import { puedeVerPaneles } from "@/lib/paneles/acceso";
 import "@/components/crm.css";
+
+function cambioEnColas(fila: Record<string, unknown>, anterior?: ConversationSummary): boolean {
+  if (!anterior) return false; // Si la fila es nueva, useLiveConversations ya refresca.
+  const campos: Array<[string, unknown]> = [
+    ["unread_count", anterior.unreadCount],
+    ["manually_unread", anterior.manuallyUnread],
+    ["last_customer_message_at", anterior.lastCustomerMessageAt],
+    ["last_reply_at", anterior.lastReplyAt],
+    ["last_message_at", anterior.lastMessageAt],
+    ["assigned_agent_id", anterior.assignedAgent?.id ?? null],
+    ["status", anterior.status],
+    ["ai_enabled", anterior.aiEnabled],
+    ["journey_stage", anterior.journeyStage],
+    ["escalation_area", anterior.escalationArea],
+  ];
+  return campos.some(([columna, valor]) => columna in fila && fila[columna] !== valor);
+}
 
 interface CrmShellProps {
   currentAgent: Agent;
@@ -246,6 +264,12 @@ export function CrmShell({
   const supabase = useMemo(() => createClient(), []);
 
   const [inboxCounts, setInboxCounts] = useState<InboxCounts>(initialInboxCounts);
+  const [canalBuzon, setCanalBuzon] = useState<CanalBuzon>("todos");
+  const [conteosCanal, setConteosCanal] = useState<{
+    canal: CanalBuzon;
+    desde: string | null;
+    conteos: InboxCounts;
+  } | null>(null);
 
   /**
    * "Habló hoy" (T1 del plan "Seis frentes del buzón", 8/9/2026): la bandeja
@@ -359,6 +383,20 @@ export function CrmShell({
    */
   const [livePulse, setLivePulse] = useState(0);
 
+  useEffect(() => {
+    if (canalBuzon === "todos") return;
+    let vigente = true;
+    fetchInboxCounts(supabase, currentAgent.id, undefined, {
+      since: dayStart ?? undefined,
+      canal: canalBuzon,
+    }).then((conteos) => {
+      if (vigente) setConteosCanal({ canal: canalBuzon, desde: dayStart, conteos });
+    }).catch(() => {
+      // Se conserva el último conteo válido del mismo canal y corte.
+    });
+    return () => { vigente = false; };
+  }, [canalBuzon, dayStart, currentAgent.id, livePulse, supabase]);
+
   /**
    * El refresco en vivo pide solo la cabecera y conserva lo que el asesor
    * bajó. Antes rearmaba la ventana entera: quien había bajado seis veces
@@ -409,6 +447,7 @@ export function CrmShell({
       setInboxCounts(
         await fetchInboxCounts(supabase, currentAgent.id, undefined, { since: dayStart ?? undefined })
       );
+      setLivePulse((pulso) => pulso + 1);
     } catch {
       // Los contadores se quedan con el valor anterior; el próximo evento en
       // vivo o la próxima mutación reintenta.
@@ -417,6 +456,15 @@ export function CrmShell({
     // esta función por un panel que no es lo que ella refresca.
     void refreshAgentDay();
   }, [supabase, currentAgent.id, dayStart, refreshAgentDay]);
+
+  const pedirConteosEnVivo = useLiveRefresh(refreshInboxCounts, { safetyMs: null });
+  const cambioEnBandeja = useCallback((fila: Record<string, unknown>, anterior?: ConversationSummary) => {
+    // El perfil de Instagram se resuelve tras el primer DM. Su cambio
+    // necesita refrescar la cabecera porque el perfil no viaja en esta fila.
+    if (typeof fila.instagram_channel_id === "string") return true;
+    if (cambioEnColas(fila, anterior)) pedirConteosEnVivo();
+    return false;
+  }, [pedirConteosEnVivo]);
 
   /**
    * "Sin dueño" en vivo (T1.6): un canal PROPIO y angosto, no el genérico de
@@ -546,6 +594,7 @@ export function CrmShell({
       fetcher: fetchInboxHead,
       fetchRow: fetchInboxRow,
       watchContactTags: true,
+      refrescarListaPorCambio: cambioEnBandeja,
       channelName: "conversations-changes",
     }
   );
@@ -783,8 +832,8 @@ export function CrmShell({
   const outboxInFlight = useRef(new Set<string>());
 
   const enqueueOutboxText = useCallback(
-    (conversationId: string, content: string, replyToMessageId: string | null) => {
-      setOutbox((queue) => enqueueText(queue, conversationId, content, replyToMessageId));
+    (conversationId: string, content: string, replyToMessageId: string | null, canal?: "instagram") => {
+      setOutbox((queue) => enqueueText(queue, conversationId, content, replyToMessageId, canal));
     },
     []
   );
@@ -811,11 +860,20 @@ export function CrmShell({
 
       sendMessage(head.conversationId, head.content, false, head.replyToMessageId)
         .then((sentMessageId) => {
-          setOutbox((queue) => markSent(queue, localId, sentMessageId));
+          setOutbox((queue) => head.canal === "instagram" && !sentMessageId
+            ? markFailed(queue, localId, "No se pudo confirmar el envío. Revisa el hilo antes de volver a escribir.", false)
+            : markSent(queue, localId, sentMessageId));
         })
         .catch((err: unknown) => {
+          const conexionPerdida = head.canal === "instagram" && err instanceof TypeError;
           setOutbox((queue) =>
-            markFailed(queue, localId, err instanceof Error ? err.message : null)
+            markFailed(
+              queue,
+              localId,
+              conexionPerdida ? "No se pudo confirmar el envío. Revisa el hilo antes de volver a escribir."
+                : err instanceof Error ? err.message : null,
+              !conexionPerdida && !(err instanceof Error && "reintentable" in err && err.reintentable === false)
+            )
           );
         })
         .finally(() => {
@@ -1217,10 +1275,12 @@ export function CrmShell({
     const conversationId = selectedId;
 
     let cancelled = false;
+    let esInstagram = false;
     // La fila que la bandeja tiene de este hilo, si lo tiene: es la que está
     // al día por realtime, así que manda sobre el detalle para decidir si el
     // chat estaba sin leer o apartado.
     const summaryAtOpen = conversations.find((c) => c.id === conversationId);
+    esInstagram = summaryAtOpen?.canal === "instagram";
     // Las notas se suscriben recién cuando el detalle dice quién es el
     // contacto; la variable vive acá para que el cleanup la alcance.
     let notesChannel: ReturnType<typeof supabase.channel> | null = null;
@@ -1263,6 +1323,7 @@ export function CrmShell({
         return;
       }
 
+      esInstagram = detailData.canal === "instagram";
       setDetail(detailData);
       setLoadedThread({
         conversationId,
@@ -1273,9 +1334,11 @@ export function CrmShell({
 
       const contactId = detailData.contact.id;
       refreshNotes(contactId);
-      fetchTemplates(supabase, detailData.channel.id).then((data) => {
-        if (!cancelled) setTemplates(data);
-      });
+      if (!esInstagram) {
+        fetchTemplates(supabase, detailData.channel.id).then((data) => {
+          if (!cancelled) setTemplates(data);
+        });
+      }
 
       notesChannel = supabase
         .channel(`notes-${contactId}`)
@@ -1337,7 +1400,7 @@ export function CrmShell({
         // El doble check azul (T3.1, 4/9/2026) es un efecto aparte hacia
         // Meta, no hacia el CRM: abrir el chat es "de verdad se leyó", así
         // que viaja junto con el marcado de arriba.
-        sendReadReceipt(conversationId);
+        if (!esInstagram) sendReadReceipt(conversationId);
       }
     })();
 
@@ -1432,7 +1495,7 @@ export function CrmShell({
       // se marca leído (el chat al frente y con foco, o recién recuperó el
       // foco con algo pendiente) — nunca en el apartado/desapartado a mano de
       // markRead/markUnread, que no prueban que el asesor haya mirado nada.
-      sendReadReceipt(conversationId);
+      if (!esInstagram) sendReadReceipt(conversationId);
     }
 
     // Se enteran del regreso por cualquiera de las dos señales: cambiar de
@@ -1667,7 +1730,17 @@ export function CrmShell({
             // ofreciendo "Cargar más" como si nada hubiera pasado — mismo
             // `allPager` que ya presta las tres props de arriba.
             lastPageFailed={allPager.lastPageFailed}
-            counts={inboxCounts}
+            counts={canalBuzon === "todos" ? inboxCounts
+              : conteosCanal?.canal === canalBuzon && conteosCanal.desde === dayStart
+                ? conteosCanal.conteos : undefined}
+            canal={canalBuzon}
+            onCanalChange={(canal) => {
+              setCanalBuzon(canal);
+              if (canal !== "todos" && (selectedConversation?.canal ?? (selectedConversation ? "whatsapp" : null)) !== canal) {
+                setSelectedId(null);
+                setMobileView("list");
+              }
+            }}
             initialPendingRows={initialPendingConversations}
             livePulse={livePulse}
             onContactCreated={handleContactCreated}
@@ -1706,7 +1779,12 @@ export function CrmShell({
               onBack={() => setMobileView("list")}
               outboxItems={outbox.filter((item) => item.conversationId === selectedConversation.id)}
               onSendText={(content, replyToMessageId) =>
-                enqueueOutboxText(selectedConversation.id, content, replyToMessageId)
+                enqueueOutboxText(
+                  selectedConversation.id,
+                  content,
+                  replyToMessageId,
+                  selectedConversation.canal === "instagram" ? "instagram" : undefined
+                )
               }
               onRetryOutbox={retryOutboxItem}
               onDiscardOutbox={discardOutboxItem}

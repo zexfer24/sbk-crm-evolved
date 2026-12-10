@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, act, screen } from "@testing-library/react";
 import { CrmShell } from "@/components/crm-shell";
 import { MessageBubble } from "@/components/chat/message-bubble";
-import type { Agent, Conversation, ConversationCartItem, Message, QuickReply, Tag } from "@/lib/types";
+import type { Agent, CanalBuzon, Conversation, ConversationCartItem, Message, QuickReply, Tag } from "@/lib/types";
 
 type RealtimeEvent = "INSERT" | "UPDATE" | "DELETE";
 type ChannelHandler = (payload: { eventType: RealtimeEvent; new: Record<string, unknown> }) => void;
@@ -100,6 +100,7 @@ let inboxProps: {
   /** Capturado para el test de "marcar leído vuelve a pedir los contadores". */
   onMarkRead?: (id: string) => void;
   counts?: unknown;
+  onCanalChange?: (canal: CanalBuzon) => void;
   /** Capturado para el test de que la semilla de "Pendientes" llega hasta acá. */
   initialPendingRows?: Conversation[];
   /** El pulso de tiempo real: lo mueve, entre otros, el canal de traspasos. */
@@ -116,6 +117,7 @@ vi.mock("@/components/inbox/inbox-sidebar", () => ({
     onLoadMore,
     onMarkRead,
     counts,
+    onCanalChange,
     initialPendingRows,
     livePulse,
     onContactCreated,
@@ -126,6 +128,7 @@ vi.mock("@/components/inbox/inbox-sidebar", () => ({
     onLoadMore: () => void;
     onMarkRead?: (id: string) => void;
     counts?: unknown;
+    onCanalChange?: (canal: CanalBuzon) => void;
     initialPendingRows?: Conversation[];
     livePulse?: number;
     onContactCreated?: (conversationId: string) => void;
@@ -134,6 +137,7 @@ vi.mock("@/components/inbox/inbox-sidebar", () => ({
     hasMore,
     onMarkRead,
     counts,
+    onCanalChange,
     initialPendingRows,
     livePulse,
     onContactCreated,
@@ -1696,6 +1700,30 @@ describe("CrmShell — la bandeja no se rearma entera por cada cambio", () => {
 
     // La bandeja está mockeada, así que se mira lo que se le pasó.
     expect(inboxProps?.conversations[0].unreadCount).toBe(7);
+  });
+
+  it("una respuesta de otro asesor actualiza el conteo filtrado sin volver a pedir toda la lista", async () => {
+    montar();
+    await act(async () => inboxProps?.onCanalChange?.("whatsapp"));
+    fetchInboxCountsMock.mockClear();
+    const conteosWhatsApp = { ...inboxCounts, pending: 4 };
+    await fetchInboxCountsMock.withImplementation(
+      async (_supabase, _agente, _ahora, opciones) => opciones?.canal === "whatsapp" ? conteosWhatsApp : inboxCounts,
+      async () => {
+        await act(async () => {
+          fake.trigger("conversations", "UPDATE", filaDeConversacion({
+            last_reply_at: "2026-08-24T15:01:00.000Z",
+            last_reply_sender: "agent",
+          }));
+          vi.advanceTimersByTime(750);
+        });
+      }
+    );
+
+    expect(fetchInboxCountsMock).toHaveBeenCalledWith(expect.anything(), currentAgent.id, undefined,
+      expect.objectContaining({ canal: "whatsapp" }));
+    expect(inboxProps?.counts).toEqual(conteosWhatsApp);
+    expect(fetchConversationsMock).not.toHaveBeenCalled();
   });
 
   it("una conversación que no estaba en la lista sí obliga a pedirla", async () => {

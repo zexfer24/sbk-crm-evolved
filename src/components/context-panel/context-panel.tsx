@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, Handshake, IdCard, MapPin, Pencil, Phone, Radio, Settings2, Trash2, X } from "lucide-react";
+import { Camera, Check, Handshake, IdCard, MapPin, Pencil, Phone, Radio, Settings2, Trash2, X } from "lucide-react";
 import { Button, TextArea, toast } from "@heroui/react";
 import type { Agent, Conversation, ConversationCartItem, Message, Note, Product, Tag } from "@/lib/types";
 import { createClient } from "@/lib/supabase/client";
@@ -112,6 +112,7 @@ export function ContextPanel({
   }
 
   const contact = conversation.contact;
+  const esInstagram = conversation.canal === "instagram";
   const isDealWon = conversation.dealStatus === "won";
   const cedula = contact.cedulaType && contact.cedulaNumber ? `${contact.cedulaType}-${contact.cedulaNumber}` : null;
   const location = [contact.city, contact.state].filter(Boolean).join(", ");
@@ -183,12 +184,15 @@ export function ContextPanel({
             estadoEnvio: ultimoEnvio?.estado ?? null,
           })}
           fullWidth
-          isDisabled={isDealWon}
+          isDisabled={isDealWon || !contact.phoneNumber}
           onPress={() => setIsCloseSaleOpen(true)}
         >
           <Handshake size={16} />
           {isDealWon ? "Venta cerrada" : "Cerrar venta"}
         </Button>
+        {esInstagram && !contact.phoneNumber && !isDealWon && (
+          <p className="crm-context-fact">El cierre de venta requiere un teléfono.</p>
+        )}
       </div>
 
       <CloseSaleModal
@@ -214,11 +218,18 @@ export function ContextPanel({
       <div className="crm-context-body">
         <section className="crm-context-section">
           <p className="crm-context-name">
-            {contact.displayName ?? contact.profileName ?? "Contacto"}
+            {contact.displayName ?? contact.profileName ??
+              (contact.instagramUsername ? `@${contact.instagramUsername}` : "Contacto")}
           </p>
+          {esInstagram && contact.instagramUsername && (
+            <p className="crm-context-fact">
+              <Camera size={13} aria-hidden="true" />
+              <span className="lm-num">@{contact.instagramUsername}</span>
+            </p>
+          )}
           <p className="crm-context-fact">
             <Phone size={13} />
-            <span className="lm-num">{contact.phoneNumber}</span>
+            <span className="lm-num">{contact.phoneNumber || "Sin teléfono"}</span>
           </p>
           <p className="crm-context-fact">
             <Radio size={13} />
@@ -285,7 +296,7 @@ export function ContextPanel({
           // 26/10/2026: el buscador ocupaba media columna aunque no se usara;
           // ahora se pliega y recuerda por visor si quedó abierto.
           desplegable
-          onAdjuntarFoto={onAdjuntarFotoInventario ? adjuntarFotoDelRepuesto : undefined}
+          onAdjuntarFoto={!esInstagram && onAdjuntarFotoInventario ? adjuntarFotoDelRepuesto : undefined}
           // 6/11/2026: gestionar las fotos desde el buscador; la RLS de
           // product_photos solo deja a supervisor y admin, el botón se alinea.
           puedeEditarFotos={puedeEditarFotos(currentAgent.role)}

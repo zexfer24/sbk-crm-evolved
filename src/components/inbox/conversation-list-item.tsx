@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { Clock, Pin } from "lucide-react";
+import { Camera, Clock, MessageCircle, Pin } from "lucide-react";
 import type { ConversationSummary } from "@/lib/types";
 import { awaitingReply, contactName, initials } from "@/lib/dashboard";
 import { formatConversationTimestamp } from "@/lib/format";
@@ -67,7 +67,8 @@ export function ConversationListItem({
   const isUnread = computeIsUnread(conversation);
   // El check habla de lo que mandamos nosotros. En un mensaje entrante no
   // hay nada que confirmar: el estado es del emisor, y ahí el emisor es el cliente.
-  const showCheck = conversation.lastMessageDirection === "outbound";
+  const esInstagram = conversation.canal === "instagram";
+  const showCheck = !esInstagram && conversation.lastMessageDirection === "outbound";
   const tags = conversation.contact.tags;
 
   // Cuando la conversación aparece por algo que se dijo adentro, la línea de
@@ -178,9 +179,11 @@ export function ConversationListItem({
           </span>
         )}
 
-        {conversation.assignedAgent && (
-          <span className="crm-thread-agent">{conversation.assignedAgent.displayName}</span>
-        )}
+        <span className="crm-thread-agent crm-thread-channel">
+          {esInstagram ? <Camera size={12} aria-hidden="true" /> : <MessageCircle size={12} aria-hidden="true" />}
+          {esInstagram ? "Instagram" : "WhatsApp"}
+          {conversation.assignedAgent && ` · ${conversation.assignedAgent.displayName}`}
+        </span>
       </span>
     </button>
   );

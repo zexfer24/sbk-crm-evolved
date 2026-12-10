@@ -55,11 +55,13 @@ export function useSebaSuggestion({
   conversationId,
   agent,
   lastAgentMessageAt,
+  habilitada = true,
 }: {
   conversationId: string;
   agent: Agent;
   /** Fecha del último mensaje REAL de un asesor en este chat (no notas internas). */
   lastAgentMessageAt: string | null;
+  habilitada?: boolean;
 }): SebaSuggestionApi {
   // `undefined` = leyendo; `null` = no se pudo leer (falla cerrado: sin sugerencia).
   const [modo, setModo] = useState<SebaV2Mode | null | undefined>(undefined);
@@ -71,11 +73,12 @@ export function useSebaSuggestion({
   /** Borradores sobre los que ya se intentó resolver algo: nunca dos veces el mismo. */
   const attempted = useRef(new Set<string>());
 
-  const enabled = modo === "copiloto";
+  const enabled = habilitada && modo === "copiloto";
 
   // El modo, una sola vez. Efecto inline con `.then()` y bandera `cancelado`
   // (react-hooks/set-state-in-effect, CLAUDE.md 22/9/2026).
   useEffect(() => {
+    if (!habilitada) return;
     let cancelado = false;
     fetchSebaV2Config(createClient())
       .then((config) => {
@@ -88,7 +91,7 @@ export function useSebaSuggestion({
     return () => {
       cancelado = true;
     };
-  }, []);
+  }, [habilitada]);
 
   // Lectura: al activarse, al cambiar de chat y al reconectar el canal.
   useEffect(() => {

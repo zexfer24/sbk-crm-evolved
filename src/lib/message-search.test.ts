@@ -101,6 +101,21 @@ describe("snippetAround — la bandeja da para una línea", () => {
 });
 
 describe("searchConversationsByMessage", () => {
+  it("manda el canal al RPC para que lo aplique antes del tope", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
+    const client = { rpc } as unknown as SupabaseClient;
+
+    await searchConversationsByMessage(client, "bujia", { canal: "instagram" });
+    expect(rpc).toHaveBeenLastCalledWith("search_conversations_by_message", {
+      p_query: "bujia", p_limit: 40, p_canal: "instagram",
+    });
+
+    await searchConversationsByMessage(client, "bujia", 12);
+    expect(rpc).toHaveBeenLastCalledWith("search_conversations_by_message", {
+      p_query: "bujia", p_limit: 12,
+    });
+  });
+
   function fakeSupabase(rows: unknown[]) {
     const rpc = vi.fn().mockResolvedValue({ data: rows, error: null });
     return { client: { rpc } as unknown as SupabaseClient, rpc };

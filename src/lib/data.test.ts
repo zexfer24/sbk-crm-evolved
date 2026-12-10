@@ -216,9 +216,18 @@ describe("searchConversationSummaries", () => {
   function fakeContactsSearch() {
     let capturedFilter: string | undefined;
     let capturedLimit: number | undefined;
+    let capturedCanal: string | undefined;
 
     const builder = {
       select: () => builder,
+      is: (column: string, value: null) => {
+        capturedCanal = `${column}.is.${value}`;
+        return builder;
+      },
+      not: (column: string, operator: string, value: null) => {
+        capturedCanal = `${column}.not.${operator}.${value}`;
+        return builder;
+      },
       or: (filter: string) => {
         capturedFilter = filter;
         return builder;
@@ -242,6 +251,7 @@ describe("searchConversationSummaries", () => {
       client: client as unknown as SupabaseClient,
       getFilter: () => capturedFilter,
       getLimit: () => capturedLimit,
+      getCanal: () => capturedCanal,
     };
   }
 
@@ -250,7 +260,7 @@ describe("searchConversationSummaries", () => {
 
     await searchConversationSummaries(client, "José", []);
 
-    expect(getFilter()).toBe('search_text.ilike."%jose%"');
+    expect(getFilter()).toBe('search_text.ilike."%jose%",instagram_username.ilike."%jose%"');
   });
 
   it("aplana también la ñ, igual que el diccionario unaccent de Postgres", async () => {
@@ -258,7 +268,7 @@ describe("searchConversationSummaries", () => {
 
     await searchConversationSummaries(client, "Muñeca", []);
 
-    expect(getFilter()).toBe('search_text.ilike."%muneca%"');
+    expect(getFilter()).toBe('search_text.ilike."%muneca%",instagram_username.ilike."%muneca%"');
   });
 
   it("un término que ya venía en minúsculas y sin acentos no cambia", async () => {
@@ -266,7 +276,19 @@ describe("searchConversationSummaries", () => {
 
     await searchConversationSummaries(client, "bujia", []);
 
-    expect(getFilter()).toBe('search_text.ilike."%bujia%"');
+    expect(getFilter()).toBe('search_text.ilike."%bujia%",instagram_username.ilike."%bujia%"');
+  });
+
+  it("busca @usuario en Instagram y excluye ese criterio en WhatsApp", async () => {
+    const instagram = fakeContactsSearch();
+    await searchConversationSummaries(instagram.client, "@Maria.Rojas", [], { canal: "instagram" });
+    expect(instagram.getCanal()).toBe("instagram_channel_id.not.is.null");
+    expect(instagram.getFilter()).toContain('instagram_username.ilike."%maria.rojas%"');
+
+    const whatsapp = fakeContactsSearch();
+    await searchConversationSummaries(whatsapp.client, "José", [], { canal: "whatsapp" });
+    expect(whatsapp.getCanal()).toBe("instagram_channel_id.is.null");
+    expect(whatsapp.getFilter()).toBe('search_text.ilike."%jose%"');
   });
 
   it("pide como mucho CONTACT_SEARCH_LIMIT contactos", async () => {

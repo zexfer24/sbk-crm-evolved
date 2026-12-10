@@ -24,7 +24,7 @@ interface ReadConversation {
   // número con los envíos y `markWhatsappRead` necesita el teléfono para saber
   // de qué fila es.
   contact: { phone_number: string | null } | null;
-  channel: { phone_number_id: string | null; status: string };
+  channel: { phone_number_id: string | null; status: string } | null;
 }
 
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -43,7 +43,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     .maybeSingle();
   const conversation = conversationRow as unknown as ReadConversation | null;
 
-  const isRealChannel = conversation?.channel.status === "connected" && conversation.channel.phone_number_id;
+  const isRealChannel = conversation?.channel?.status === "connected" && conversation.channel.phone_number_id;
   const credentials = whatsappCredentials();
 
   // Canal simulado, o falta la credencial del proveedor (8/10/2026: Meta o 360dialog): no hay a quién avisarle.
@@ -63,7 +63,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     // que solo tiene mensajes salientes (la IA saludó primero, por ejemplo).
     if (wamid) {
       await markWhatsappRead(
-        conversation.channel.phone_number_id!,
+        isRealChannel,
         credentials,
         wamid,
         conversation.contact?.phone_number ?? null

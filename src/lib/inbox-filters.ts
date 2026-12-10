@@ -456,6 +456,8 @@ function matchesSearch(
   if (!query) return true;
   if (normalizeForSearch(contactName(conversation)).includes(query)) return true;
   if (conversation.contact.phoneNumber.toLowerCase().includes(query)) return true;
+  if (conversation.contact.instagramUsername &&
+      normalizeForSearch("@" + conversation.contact.instagramUsername).includes(query)) return true;
   return messageHitIds?.has(conversation.id) ?? false;
 }
 

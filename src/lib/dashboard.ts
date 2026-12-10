@@ -664,12 +664,13 @@ export function ticketQueue(
 
 /** Estructural a propósito: sirve igual para la fila de bandeja, la venta o la conversación completa. */
 export function contactName(conversation: {
-  contact: { displayName: string | null; profileName: string | null; phoneNumber: string };
+  contact: { displayName: string | null; profileName: string | null; phoneNumber: string; instagramUsername?: string | null };
 }): string {
   return (
     conversation.contact.displayName ??
     conversation.contact.profileName ??
-    conversation.contact.phoneNumber
+    (conversation.contact.instagramUsername ? `@${conversation.contact.instagramUsername}`
+      : conversation.contact.phoneNumber || "Contacto")
   );
 }
 

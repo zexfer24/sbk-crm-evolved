@@ -26,6 +26,7 @@ import type {
   AgentTurnAction,
   AiLesson,
   BoardConversation,
+  CanalBuzon,
   CatalogCorrection,
   CatalogLink,
   CatalogNoticeType,
@@ -41,6 +42,7 @@ import type {
   ConversationQuote,
   ConversationSummary,
   HourlyActivity,
+  InstagramChannel,
   KnowledgeCategory,
   KnowledgeEntry,
   Message,
@@ -85,11 +87,7 @@ interface RawTag {
   color: Tag["color"];
 }
 
-export interface RawContact {
-  id: string;
-  phone_number: string;
-  display_name: string | null;
-  profile_name: string | null;
+export interface RawContact extends RawContactName {
   avatar_url: string | null;
   cedula_type: Contact["cedulaType"];
   cedula_number: string | null;
@@ -123,7 +121,8 @@ interface RawAgentRef {
 
 interface RawContactName {
   id: string;
-  phone_number: string;
+  phone_number: string | null;
+  instagram_username?: string | null;
   display_name: string | null;
   profile_name: string | null;
 }
@@ -135,6 +134,7 @@ export interface RawContactSummary extends RawContactName {
 
 interface RawBoardConversation {
   id: string;
+  instagram_channel_id?: string | null;
   status: Conversation["status"];
   unread_count: number;
   manually_unread: boolean;
@@ -181,6 +181,7 @@ interface RawSale {
 
 interface RawConversation {
   id: string;
+  instagram_channel_id?: string | null;
   status: Conversation["status"];
   unread_count: number;
   manually_unread: boolean;
@@ -212,7 +213,8 @@ interface RawConversation {
   /** De qué anuncio "Click to WhatsApp" vino, para el banner de la cabecera del chat (T3.2, 5/9/2026). */
   referral: Conversation["referral"];
   contact: RawContact;
-  channel: RawChannel;
+  channel: RawChannel | null;
+  instagram_channel?: InstagramChannel | null;
   assigned_agent: RawAgent | null;
 }
 
@@ -307,10 +309,7 @@ function mapTag(row: RawTag): Tag {
 
 export function mapContact(row: RawContact): Contact {
   return {
-    id: row.id,
-    phoneNumber: row.phone_number,
-    displayName: row.display_name,
-    profileName: row.profile_name,
+    ...mapContactName(row),
     avatarUrl: row.avatar_url,
     cedulaType: row.cedula_type,
     cedulaNumber: row.cedula_number,
@@ -329,7 +328,8 @@ function mapAgentRef(row: RawAgentRef | null): AgentRef | null {
 function mapContactName(row: RawContactName): ContactName {
   return {
     id: row.id,
-    phoneNumber: row.phone_number,
+    phoneNumber: row.phone_number ?? "",
+    ...(row.instagram_username ? { instagramUsername: row.instagram_username } : {}),
     displayName: row.display_name,
     profileName: row.profile_name,
   };
@@ -346,6 +346,7 @@ export function mapContactSummary(row: RawContactSummary): ContactSummary {
 function mapBoardConversation(row: RawBoardConversation): BoardConversation {
   return {
     id: row.id,
+    canal: row.instagram_channel_id ? "instagram" : "whatsapp",
     contact: mapContactName(row.contact),
     status: row.status,
     unreadCount: row.unread_count,
@@ -422,10 +423,24 @@ function mapChannelHealth(row: RawChannelHealth): WhatsappChannelHealth {
 }
 
 function mapConversation(row: RawConversation): Conversation {
+  const canal = row.instagram_channel_id ? "instagram" : "whatsapp";
+  // Si el embebido del buzón no está disponible, el hilo sigue siendo legible
+  // y se presenta como desconectado para evitar elegir otro transporte.
+  const channel: Conversation["channel"] = row.instagram_channel_id
+    ? row.instagram_channel ?? {
+        id: row.instagram_channel_id,
+        label: "Instagram",
+        status: "disconnected",
+      }
+    : row.channel
+      ? mapChannel(row.channel)
+      : { id: "", label: "WhatsApp", status: "disconnected" };
+
   return {
     id: row.id,
+    canal,
     contact: mapContact(row.contact),
-    channel: mapChannel(row.channel),
+    channel,
     status: row.status,
     unreadCount: row.unread_count,
     manuallyUnread: row.manually_unread,
@@ -543,7 +558,7 @@ function mapTemplate(row: RawTemplate): WhatsappTemplate {
  * conversación.
  */
 const CONVERSATION_BOARD_COLUMNS = `
-  id, status, unread_count, manually_unread, ai_enabled, deal_status, deal_verified,
+  id, instagram_channel_id, status, unread_count, manually_unread, ai_enabled, deal_status, deal_verified,
   last_customer_message_at, last_message_at, last_reply_at, last_reply_sender, has_reply, created_at,
   journey_stage, intent, active_tool, welcome_sent_at
 `;
@@ -561,7 +576,7 @@ const CONVERSATION_BOARD_COLUMNS = `
  */
 const CONVERSATION_BOARD_SELECT = `
   ${CONVERSATION_BOARD_COLUMNS},
-  contact:contacts(id, phone_number, display_name, profile_name),
+  contact:contacts(id, phone_number, instagram_username, display_name, profile_name),
   assigned_agent:agents!conversations_assigned_agent_id_fkey(id, display_name)
 `;
 
@@ -577,23 +592,24 @@ const CONVERSATION_BOARD_SELECT = `
 const CONVERSATION_LIST_SELECT = `
   ${CONVERSATION_BOARD_COLUMNS},
   last_message_preview, last_message_direction, last_message_status, escalation_area,
-  contact:contacts(id, phone_number, display_name, profile_name, avatar_url,
+  contact:contacts(id, phone_number, instagram_username, display_name, profile_name, avatar_url,
     contact_tags(tag:tags(id, label, color))),
   assigned_agent:agents!conversations_assigned_agent_id_fkey(id, display_name)
 `;
 
 /** La conversación entera, para el chat abierto: canal, ficha del contacto y venta. */
 const CONVERSATION_DETAIL_SELECT = `
-  id, status, unread_count, manually_unread, ai_enabled, deal_status, deal_closed_at,
+  id, instagram_channel_id, status, unread_count, manually_unread, ai_enabled, deal_status, deal_closed_at,
   deal_payment_proof_url, deal_verified, deal_verified_at, deal_payment_method,
   last_customer_message_at, last_message_at, last_reply_at, last_reply_sender, last_message_preview,
   last_message_direction, last_message_status, has_reply, created_at,
   journey_stage, intent, active_tool, welcome_sent_at, referral, escalation_area,
   order:orders(total_amount, currency),
-  contact:contacts(id, phone_number, display_name, profile_name, avatar_url,
+  contact:contacts(id, phone_number, instagram_username, display_name, profile_name, avatar_url,
     cedula_type, cedula_number, state, city, address,
     contact_tags(tag:tags(id, label, color))),
   channel:whatsapp_channels(id, label, phone_number, phone_number_id, status),
+  instagram_channel:instagram_channels(id, label, status),
   assigned_agent:agents!conversations_assigned_agent_id_fkey(id, display_name, full_name, avatar_url, role, is_active),
   deal_verified_by:agents!conversations_deal_verified_by_fkey(id, display_name, full_name, avatar_url, role, is_active),
   deal_closed_by:agents!conversations_deal_closed_by_fkey(id, display_name, full_name, avatar_url, role, is_active)
@@ -650,6 +666,7 @@ function cursorFromRow(row: CursorableRow): ConversationCursor {
 export const TAG_FILTER_CONTACT_LIMIT = 1000;
 
 export interface FetchConversationsOptions {
+  canal?: CanalBuzon;
   /**
    * Cuántas conversaciones traer, de la más reciente hacia atrás.
    *
@@ -955,10 +972,21 @@ function dayCutGroup(since: string): string[] {
   ];
 }
 
+/** Limita el canal antes de ordenar, contar, paginar o recortar coincidencias. */
+function acotarCanal<T extends {
+  is(columna: string, valor: null): T;
+  not(columna: string, operador: "is", valor: null): T;
+}>(consulta: T, canal: CanalBuzon): T {
+  if (canal === "whatsapp") return consulta.is("instagram_channel_id", null);
+  if (canal === "instagram") return consulta.not("instagram_channel_id", "is", null);
+  return consulta;
+}
+
 async function fetchConversationRows<Raw extends CursorableRow>(
   supabase: SupabaseClient,
   select: string,
   {
+    canal = "todos",
     limit,
     cursor,
     order = "recent",
@@ -1058,6 +1086,7 @@ async function fetchConversationRows<Raw extends CursorableRow>(
       .order("last_message_at", { ascending, nullsFirst: ascending })
       .order("id", { ascending });
 
+    request = acotarCanal(request, canal);
     if (activeOnly) request = request.neq("status", "closed");
     if (unassignedOnly) request = request.is("assigned_agent_id", null);
     if (awaitingReplyOnly) request = request.eq("awaiting_reply", true);
@@ -1287,12 +1316,13 @@ interface RawUnassignedCandidate {
  */
 async function fetchUnassignedConversationIds(
   supabase: SupabaseClient,
-  since?: string
+  since?: string,
+  canal?: CanalBuzon
 ): Promise<string[]> {
   const rows = await fetchConversationRows<RawUnassignedCandidate>(
     supabase,
     "id, last_message_at, awaiting_reply, conversation_handoffs(to_kind, created_at)",
-    { awaitingReplyOnly: true, embedLatestHandoff: true, since }
+    { awaitingReplyOnly: true, embedLatestHandoff: true, since, canal }
   );
 
   return rows
@@ -1320,9 +1350,9 @@ async function fetchUnassignedConversationIds(
  */
 export async function fetchUnassignedConversations(
   supabase: SupabaseClient,
-  { tagId, since }: { tagId?: string; since?: string } = {}
+  { tagId, since, canal }: { tagId?: string; since?: string; canal?: CanalBuzon } = {}
 ): Promise<ConversationSummary[]> {
-  const ids = await fetchUnassignedConversationIds(supabase, since);
+  const ids = await fetchUnassignedConversationIds(supabase, since, canal);
   // La etiqueta baja hasta la consulta y no se filtra después en el
   // componente: son dos cortes de base (los ids sin dueño y los contactos con
   // la etiqueta) y `fetchConversations` ya sabe combinarlos. Filtrarlo arriba
@@ -1332,7 +1362,7 @@ export async function fetchUnassignedConversations(
   // `ids` que trajo `fetchUnassignedConversationIds` ya salieron del mismo
   // corte de "hoy" — pedirlo de nuevo acá sería filtrar dos veces el mismo
   // conjunto por el mismo criterio.
-  return fetchConversations(supabase, { ids, tagId });
+  return fetchConversations(supabase, { ids, tagId, canal });
 }
 
 /**
@@ -1390,6 +1420,7 @@ export async function fetchConversationIdByPhone(
     .from("conversations")
     .select("id")
     .eq("contact_id", contact.id)
+    .is("instagram_channel_id", null)
     .order("last_message_at", { ascending: false, nullsFirst: false })
     .limit(1)
     .maybeSingle();
@@ -1505,11 +1536,13 @@ export async function fetchInboxCounts(
   supabase: SupabaseClient,
   viewerId: string,
   now: number = Date.now(),
-  { since }: { since?: string } = {}
+  { since, canal = "todos" }: { since?: string; canal?: CanalBuzon } = {}
 ): Promise<InboxCounts> {
   const cutoff = freeformWindowCutoff(now);
-  const count = () =>
-    supabase.from("conversations").select("id", { count: "exact", head: true });
+  const count = () => acotarCanal(
+    supabase.from("conversations").select("id", { count: "exact", head: true }),
+    canal
+  );
 
   // "Habló hoy o no leída" (D1 del plan "Nada sin leer, un solo catálogo y
   // la factura Saint", 18/9/2026): el mismo grupo de CUATRO términos que
@@ -1595,7 +1628,7 @@ export async function fetchInboxCounts(
     // Al final por el mismo motivo que "unread": no compite con los índices
     // que las otras cinco acaban de usar. Devuelve ids, no un conteo — ver
     // el comentario de `unassigned` en InboxCounts.
-    fetchUnassignedConversationIds(supabase, since),
+    fetchUnassignedConversationIds(supabase, since, canal),
   ]);
 
   const first = [pending, pendingStale, mine, unread, mineUnread, escalated].find((r) => r.error);
@@ -1639,14 +1672,14 @@ export async function fetchPinnedIds(
   return new Set((data ?? []).map((row) => row.conversation_id as string));
 }
 
-/** Tope de contactos que aporta la búsqueda por nombre o número. */
+/** Tope de contactos que aporta la búsqueda por nombre, usuario o número. */
 export const CONTACT_SEARCH_LIMIT = 40;
 
 /**
  * Las conversaciones que responden a una búsqueda, estén o no cargadas en la
  * bandeja. Con la lista paginada, buscar solo sobre lo que está en pantalla
  * escondería justo lo que se busca: lo viejo. Se combinan los dos caminos
- * que ya existen —el contacto (nombre, número) acá y el contenido de los
+ * que ya existen —el contacto (nombre, usuario, número) acá y el contenido de los
  * mensajes vía `search_conversations_by_message`, cuyos ids llegan en
  * `messageHitIds`— y se devuelven como filas de lista normales.
  *
@@ -1665,22 +1698,27 @@ export const CONTACT_SEARCH_LIMIT = 40;
 export async function searchConversationSummaries(
   supabase: SupabaseClient,
   query: string,
-  messageHitIds: string[]
+  messageHitIds: string[],
+  { canal = "todos" }: { canal?: CanalBuzon } = {}
 ): Promise<ConversationSummary[]> {
-  const term = pgrstLiteral(`%${normalizeForSearch(query)}%`);
+  const normalizado = normalizeForSearch(query).trim();
+  const filtros = [`search_text.ilike.${pgrstLiteral(`%${normalizado}%`)}`];
+  const usuario = normalizado.replace(/^@/, "");
+  if (canal !== "whatsapp" && /^[a-z0-9_.]+$/.test(usuario)) {
+    const literal = pgrstLiteral(`%${usuario.replaceAll("_", "\\_")}%`);
+    filtros.push(`instagram_username.ilike.${literal}`);
+  }
 
-  const { data, error } = await supabase
-    .from("contacts")
-    .select("id")
-    .or(`search_text.ilike.${term}`)
+  const { data, error } = await acotarCanal(supabase.from("contacts").select("id"), canal)
+    .or(filtros.join(","))
     .limit(CONTACT_SEARCH_LIMIT);
 
   if (error) throw error;
   const contactIds = ((data ?? []) as { id: string }[]).map((row) => row.id);
 
   const [byContact, byMessage] = await Promise.all([
-    fetchConversations(supabase, { contactIds, limit: CONTACT_SEARCH_LIMIT }),
-    fetchConversations(supabase, { ids: messageHitIds }),
+    fetchConversations(supabase, { contactIds, limit: CONTACT_SEARCH_LIMIT, canal }),
+    fetchConversations(supabase, { ids: messageHitIds, canal }),
   ]);
 
   const seen = new Set(byContact.map((c) => c.id));

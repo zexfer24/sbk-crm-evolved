@@ -17,7 +17,7 @@ import { whatsappCredentials } from "@/lib/whatsapp/provider";
 // ---------------------------------------------------------------------------
 
 interface TypingConversation {
-  channel: { phone_number_id: string | null; status: string };
+  channel: { phone_number_id: string | null; status: string } | null;
 }
 
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
@@ -36,7 +36,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
     .maybeSingle();
   const conversation = conversationRow as unknown as TypingConversation | null;
 
-  const isRealChannel = conversation?.channel.status === "connected" && conversation.channel.phone_number_id;
+  const isRealChannel = conversation?.channel?.status === "connected" && conversation.channel.phone_number_id;
   const credentials = whatsappCredentials();
 
   // 9/10/2026: 360dialog limita los POST por destinatario ("Too many requests
@@ -58,7 +58,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
 
     const wamid = lastInbound?.whatsapp_message_id as string | null | undefined;
     if (wamid) {
-      await sendTypingIndicator(conversation.channel.phone_number_id!, credentials, wamid);
+      await sendTypingIndicator(isRealChannel, credentials, wamid);
     }
   }
 

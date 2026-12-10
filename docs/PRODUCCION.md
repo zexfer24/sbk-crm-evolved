@@ -3976,3 +3976,46 @@ renovación más de 30 minutos después de su inicio. En 72 horas se observaron 
 respuestas `refresh_token_not_found` y 266 renovaciones exitosas. Ningún rechazo pudo
 vincularse a un inicio reciente ni al intervalo del reporte. Para una nueva incidencia,
 correlacionar la hora de inicio y la del cierre con los resultados de `/token` en GoTrue.
+
+## 29. WhatsApp e Instagram en la bandeja (10/12/2026)
+
+El selector en la cabecera de **Bandeja** cambia la vista y los contadores.
+Instagram admite DMs nuevos y respuestas manuales de texto en la ventana
+ordinaria de 24 h. Los adjuntos entrantes se muestran como referencias. Las
+respuestas registradas por el CRM y los ecos recibidos de Meta comparten
+una sola fila. El piloto usa una cuenta profesional y empieza a guardar
+mensajes cuando se activa el webhook.
+
+1. Calcula las migraciones pendientes con `<produccion>..HEAD`. Aplica
+   `20261210010000_instagram_buzon.sql` con `psql -1 -v ON_ERROR_STOP=1`
+   antes de desplegar el código que consulta las nuevas columnas. Verifica
+   `supabase/tests/instagram_buzon.sql` y `supabase/tests/permisos_funciones.sql`
+   en la base de pruebas.
+2. En Meta, autoriza la cuenta profesional con **Instagram API with Instagram
+   Login** y los permisos `instagram_business_basic` e
+   `instagram_business_manage_messages`. Confirma el nivel de acceso para
+   recibir mensajes de clientes y el enrutamiento de conversaciones si la
+   cuenta ya usa otra herramienta. Usa la versión Graph aprobada en la app.
+3. Configura en el servidor `INSTAGRAM_ACCOUNT_ID`, `INSTAGRAM_APP_SECRET`,
+   `INSTAGRAM_VERIFY_TOKEN`, `INSTAGRAM_ACCESS_TOKEN` e
+   `INSTAGRAM_GRAPH_VERSION`. El identificador debe corresponder a la cuenta
+   profesional en los eventos de Meta. Guarda el token y los secretos en
+   Dokploy. Renueva el token de la cuenta antes de que venza y actualízalo
+   allí. Registra el ID, la etiqueta y el usuario público en
+   `public.instagram_channels` con acceso administrativo.
+4. Publica el callback HTTPS `/api/webhooks/instagram`, valida el desafío
+   y suscribe el campo `messages` en la app y para la cuenta profesional.
+   Cambia el registro del canal a `connected` antes del primer DM de prueba.
+5. Desde otra cuenta, envía un DM y confirma que aparece en **Instagram** y
+   **Ambos canales**, con el contacto sin teléfono y el pendiente visible.
+   Responde en el CRM y comprueba el mensaje en Instagram. Responde también
+   desde la app de Instagram y confirma que el eco actualiza el hilo.
+   Repite con un DM reenviado por Meta y comprueba una sola burbuja.
+   Valida un mensaje normal de WhatsApp en la misma bandeja.
+
+Si Meta acepta un envío y la conexión se corta antes de confirmarlo, comprueba
+el hilo y la app de Instagram antes de volver a escribir. Si hay que pausar
+la integración, cambia el canal a `disconnected` y desactiva su suscripción en
+Meta. Conserva las tablas para preservar el historial.
+
+Referencia de Meta [Instagram Messaging](https://developers.facebook.com/documentation/business-messaging/instagram-messaging/).

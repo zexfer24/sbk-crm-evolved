@@ -1,6 +1,7 @@
 import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { fetchCurrentAgent } from "@/lib/data";
+import { responderInstagram } from "@/lib/instagram/enviar";
 import { log, errorText } from "@/lib/log";
 import type { MessageType } from "@/lib/types";
 import { signedUrlForSending } from "@/lib/media-link";
@@ -38,8 +39,12 @@ interface SendMessageBody {
 /** Lo único que el envío necesita de la conversación: a quién y por qué canal. */
 interface SendConversation {
   id: string;
-  contact: { phone_number: string };
-  channel: { phone_number_id: string | null; status: string };
+  status: string;
+  last_customer_message_at: string | null;
+  instagram_channel_id: string | null;
+  contact: { phone_number: string | null; instagram_scoped_id: string | null } | null;
+  channel: { phone_number_id: string | null; status: string } | null;
+  instagram: { instagram_account_id: string; status: string } | null;
 }
 
 /**
@@ -66,7 +71,10 @@ async function sendWithRetry(send: () => Promise<{ whatsappMessageId: string }>)
 }
 
 export async function POST(request: Request) {
-  const body = (await request.json()) as SendMessageBody;
+  const body = (await request.json().catch(() => null)) as SendMessageBody | null;
+  if (!body || !["text", "template", "media"].includes(body.kind)) {
+    return NextResponse.json({ error: "Solicitud inválida." }, { status: 400 });
+  }
   const { conversationId, kind, content, isInternalNote, templateName, templateLanguage, mediaUrl } =
     body;
   const mediaType = body.mediaType as "image" | "video" | "audio" | "document" | "sticker" | undefined;
@@ -100,7 +108,12 @@ export async function POST(request: Request) {
   // completa con sus siete relaciones.
   const { data: conversationRow, error: conversationError } = await supabase
     .from("conversations")
-    .select("id, contact:contacts(phone_number), channel:whatsapp_channels(phone_number_id, status)")
+    .select(`
+      id, status, last_customer_message_at, instagram_channel_id,
+      contact:contacts(phone_number, instagram_scoped_id),
+      channel:whatsapp_channels(phone_number_id, status),
+      instagram:instagram_channels(instagram_account_id, status)
+    `)
     .eq("id", conversationId)
     .maybeSingle();
   const conversation = conversationRow as unknown as SendConversation | null;
@@ -108,7 +121,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Conversación no encontrada." }, { status: 404 });
   }
 
-  // Nota interna: nunca sale por WhatsApp, solo queda registrada en el CRM.
+  // La nota interna se registra en el CRM antes de elegir cómo enviar por el canal.
   if (isInternalNote) {
     const { data: note, error } = await supabase
       .from("messages")
@@ -128,7 +141,27 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, id: note.id });
   }
 
-  const isRealChannel = conversation.channel.status === "connected" && conversation.channel.phone_number_id;
+  if (conversation.instagram_channel_id) {
+    return responderInstagram({
+      conversacionId: conversation.id,
+      agenteId: agent.id,
+      cuentaId: conversation.instagram?.instagram_account_id ?? null,
+      usuarioId: conversation.contact?.instagram_scoped_id ?? null,
+      estadoCanal: conversation.instagram?.status ?? null,
+      ultimoMensajeCliente: conversation.last_customer_message_at,
+      cerrada: conversation.status === "closed",
+      tipo: kind,
+      contenido: content,
+      cita: replyToMessageId,
+    });
+  }
+
+  if (!conversation.channel || !conversation.contact) {
+    return NextResponse.json({ error: "No se encontró el canal de la conversación." }, { status: 404 });
+  }
+  const canalWhatsapp = conversation.channel;
+  const telefono = conversation.contact.phone_number ?? "";
+  const isRealChannel = canalWhatsapp.status === "connected" && canalWhatsapp.phone_number_id;
 
   // Falta de configuración: mejor un error inmediato que un mensaje que se
   // guarda y muere en silencio en segundo plano.
@@ -148,17 +181,17 @@ export async function POST(request: Request) {
   //
   // Se le dice qué hacer, no sólo que no se puede. El único arreglo posible
   // está fuera del CRM: pedirle el número al cliente por otra vía.
-  if (isRealChannel && !isDeliverablePhoneNumber(conversation.contact.phone_number)) {
+  if (isRealChannel && !isDeliverablePhoneNumber(telefono)) {
     log.warn("send.contacto_sin_telefono", {
       conversationId,
       // Es la razón exacta por la que no se puede enviar y no es un teléfono
       // —de serlo, no estaríamos acá— así que va entera al registro.
-      guardado: conversation.contact.phone_number,
+      guardado: telefono,
     });
     return NextResponse.json(
       {
         error:
-          `Este chat no tiene un número de WhatsApp válido (quedó guardado como "${conversation.contact.phone_number}"), ` +
+          `Este chat no tiene un número de WhatsApp válido (quedó guardado como "${telefono}"), ` +
           "así que no hay a dónde entregar el mensaje. Pídele el número al cliente por otra vía y corrígelo en su ficha.",
       },
       { status: 422 }
@@ -217,8 +250,8 @@ export async function POST(request: Request) {
 
   if (isRealChannel) {
     const messageId = inserted.id as string;
-    const phoneNumberId = conversation.channel.phone_number_id!;
-    const toPhoneNumber = conversation.contact.phone_number;
+    const phoneNumberId = isRealChannel;
+    const toPhoneNumber = telefono;
 
     after(async () => {
       try {

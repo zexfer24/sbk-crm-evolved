@@ -253,6 +253,89 @@ function irATodos() {
   irA("Todos");
 }
 
+describe("InboxSidebar — canal en el encabezado", () => {
+  it("recupera un pulso durante una página vacía y vuelve a habilitar el cursor", async () => {
+    const primeraPagina = Array.from({ length: INBOX_PAGE_SIZE }, (_, indice) => ({
+      ...pendingConversation({
+        id: `ig-${indice}`,
+        lastMessageAt: new Date(Date.UTC(2026, 11, 10, 15, 0, 0) - indice * 60_000).toISOString(),
+      }),
+      canal: "instagram" as const,
+    }));
+    const paginaSiguiente = { ...pendingConversation({ id: "ig-ultimo" }), canal: "instagram" as const };
+    let resolverPrimera!: (value: Conversation[]) => void;
+    const primeraEnVuelo = new Promise<Conversation[]>((resolver) => { resolverPrimera = resolver; });
+    vi.mocked(fetchConversations)
+      .mockReturnValueOnce(primeraEnVuelo)
+      .mockResolvedValueOnce(primeraPagina)
+      .mockResolvedValueOnce([paginaSiguiente]);
+    const props: ComponentProps<typeof InboxSidebar> = {
+      conversations: [],
+      selectedId: null,
+      onSelect: vi.fn(),
+      currentAgent: ANA,
+      allTags: [],
+      bcvRate: null,
+      canal: "instagram",
+    };
+    const vista = render(<InboxSidebar {...props} livePulse={0} />);
+    await waitFor(() => expect(fetchConversations).toHaveBeenCalledTimes(1));
+    vista.rerender(<InboxSidebar {...props} livePulse={1} />);
+    expect(fetchConversations).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolverPrimera([]));
+    fireEvent.click(await screen.findByRole("button", { name: /cargar más/i }));
+    await waitFor(() => expect(visibleIds(vista.container)).toContain("ig-ultimo"));
+    expect(fetchConversations).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({
+      canal: "instagram",
+      cursor: { id: primeraPagina.at(-1)?.id, lastMessageAt: primeraPagina.at(-1)?.lastMessageAt },
+    }));
+  });
+
+  it("solicita pendientes y todos del canal activo sin mostrar filas del otro", async () => {
+    const whatsapp = pendingConversation({ id: "cliente-wa", unreadCount: 1 });
+    const instagram = { ...pendingConversation({ id: "cliente-ig", unreadCount: 1 }), canal: "instagram" as const };
+    vi.mocked(fetchConversations).mockImplementation(async (_supabase, opciones) => {
+      if (opciones?.canal === "instagram") return [instagram];
+      if (opciones?.canal === "whatsapp") return [whatsapp];
+      return [whatsapp, instagram];
+    });
+    const cambiarCanal = vi.fn();
+    const props: ComponentProps<typeof InboxSidebar> = {
+      conversations: [whatsapp, instagram],
+      selectedId: null,
+      onSelect: vi.fn(),
+      currentAgent: ANA,
+      allTags: [],
+      bcvRate: null,
+      canal: "todos",
+      onCanalChange: cambiarCanal,
+    };
+    const vista = render(<InboxSidebar {...props} />);
+    const selector = screen.getByRole("combobox", { name: "Canal de la bandeja" });
+    expect(selector.closest(".crm-inbox-head")).toBeTruthy();
+    expect(selector.closest(".crm-inbox-tools")).toBeNull();
+    fireEvent.change(selector, { target: { value: "instagram" } });
+    expect(cambiarCanal).toHaveBeenCalledWith("instagram");
+
+    vista.rerender(<InboxSidebar {...props} canal="instagram" />);
+    await waitFor(() => expect(fetchConversations).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ canal: "instagram", awaitingReplyOnly: true })
+    ));
+    expect(visibleIds(vista.container)).toEqual(["cliente-ig"]);
+    irATodos();
+    await waitFor(() => expect(fetchConversations).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ canal: "instagram", limit: INBOX_PAGE_SIZE })
+    ));
+
+    vista.rerender(<InboxSidebar {...props} canal="whatsapp" />);
+    await waitFor(() => expect(fetchConversations).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ canal: "whatsapp", limit: INBOX_PAGE_SIZE })
+    ));
+    expect(visibleIds(vista.container)).toEqual(["cliente-wa"]);
+  });
+});
+
 describe("InboxSidebar — qué filtros ve cada rol", () => {
   it("al administrador le ofrece las siete píldoras, en ese orden", () => {
     renderSidebar(JEFA);
